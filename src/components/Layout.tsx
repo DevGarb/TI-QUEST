@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { BarChart3, BookOpen, Crown, Gamepad2, Gift, Home, ListChecks, LogOut, Network, RotateCcw, Swords, Trophy, Users } from 'lucide-react';
 import { useGame } from '../store/gameStore';
@@ -31,6 +32,12 @@ export default function Layout() {
   const active = useActiveCharacter();
   const progress = useCharacterProgress(active?.id);
   const isGM = session.role === 'GAME_MASTER';
+  const [resetArmed, setResetArmed] = useState(false);
+  useEffect(() => {
+    if (!resetArmed) return;
+    const t = setTimeout(() => setResetArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [resetArmed]);
 
   const items = isGM ? [...NAV, ...GM_NAV] : NAV;
 
@@ -62,15 +69,16 @@ export default function Layout() {
         </nav>
         <div className="space-y-2 border-t border-line p-3">
           <button
-            className="btn-ghost w-full text-xs"
+            className={`w-full text-xs ${resetArmed ? 'btn-amber' : 'btn-ghost'}`}
             onClick={() => {
-              if (confirm('Restaurar os dados de demonstração? Todo o progresso local será apagado.')) {
-                resetDemo();
-                navigate('/characters');
-              }
+              // Confirmação em dois cliques (confirm() nativo não funciona em todos os ambientes).
+              if (!resetArmed) return setResetArmed(true);
+              setResetArmed(false);
+              resetDemo();
+              navigate('/characters');
             }}
           >
-            <RotateCcw className="h-3.5 w-3.5" /> Resetar demo
+            <RotateCcw className="h-3.5 w-3.5" /> {resetArmed ? 'Clique de novo para apagar' : 'Resetar demo'}
           </button>
           <p className="px-1 text-center text-[10px] text-slate-600">MVP local · dados fictícios</p>
         </div>
