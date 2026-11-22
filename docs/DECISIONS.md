@@ -31,3 +31,14 @@ Registro das hipóteses assumidas na implementação (instrução prioritária d
 - **D04 / D18** Sistema de chamados de origem (GRTI?) e forma de acesso — ver `INTEGRACAO_GRTI.md`.
 - **D08** Login: SSO corporativo (Google/Microsoft) ou contas próprias.
 - **D20** Política de visibilidade dos dados individuais.
+
+## Integração com o GRTI (após análise do repositório `DevGarb/GRTI`)
+
+| # | Decisão | Motivo |
+|---|---|---|
+| T18 | GRTI = fonte da verdade operacional; TI QUEST só **lê** eventos validados | Evita dois sistemas de pontuação concorrentes |
+| T19 | Integração via **outbox no Postgres + pull pelo n8n**, não pelos webhooks atuais | Webhooks são disparados pelo navegador e não cobrem o fechamento por IA nem o POP→chamado |
+| T20 | Login futuro = Supabase Auth do GRTI; `admin` → GM, `tecnico`/`desenvolvedor` → Player | Resolve D08 sem nova base de usuários |
+| T21 | TI QUEST não concede recompensa financeira; o MVP em R$ continua só no GRTI | D06 e para não duplicar premiação |
+
+Nova pendência: **D21** — XP de chamado `Fechado` no GRTI entra automático (recomendado) ou passa por nova validação do GM? Ver `INTEGRACAO_GRTI.md` §4.
