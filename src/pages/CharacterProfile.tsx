@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Lock, Pencil, ScrollText } from 'lucide-react';
+import { ArrowLeft, BookOpen, Lock, Pencil, ScrollText } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { useCharacterProgress } from '../store/selectors';
 import { CLASSES, CLASS_LIST } from '../domain/classes';
 import { AVATARS } from '../domain/avatars';
 import { computeAttributes } from '../domain/progression';
+import { pagesByAuthor } from '../domain/grimoire';
 import type { ClassId } from '../domain/types';
 import { Avatar, AttributeBars, ClassBadge, LevelBadge, Panel, XpBar, classColor } from '../components/ui';
 
@@ -14,6 +15,7 @@ export default function CharacterProfile() {
   const character = useGame((s) => s.characters.find((c) => c.id === id));
   const session = useGame((s) => s.session);
   const allLedger = useGame((s) => s.ledger);
+  const grimoire = useGame((s) => s.grimoire);
   const progress = useCharacterProgress(id);
   const [editing, setEditing] = useState(false);
 
@@ -52,7 +54,14 @@ export default function CharacterProfile() {
                 </div>
                 <LevelBadge level={progress.level} />
               </div>
-              <ClassBadge classId={character.classId} />
+              <div className="flex flex-wrap gap-2">
+                <ClassBadge classId={character.classId} />
+                {(pagesByAuthor(grimoire)[character.id] ?? 0) > 0 && (
+                  <Link to="/grimorio" className="chip border-gilt/50 text-gilt hover:bg-gilt/10">
+                    <BookOpen className="h-3 w-3" /> {pagesByAuthor(grimoire)[character.id]} no Grimório
+                  </Link>
+                )}
+              </div>
               <p className="text-sm text-slate-300">{cls.tagline}</p>
               <XpBar progress={progress} showNumbers={canSeePrivate} />
               {(isOwner || isGM) && (

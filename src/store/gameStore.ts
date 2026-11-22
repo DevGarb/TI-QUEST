@@ -2,9 +2,11 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Character, ClassId, Quest, UserRole, XpLedgerEntry } from '../domain/types';
 import { SEED_CHARACTERS, SEED_QUESTS, buildSeedLedger } from '../domain/seed';
+import type { GrimoireEntry } from '../domain/grimoire';
+import { SEED_GRIMOIRE } from '../domain/grimoireSeed';
 
 export const STORAGE_KEY = 'ti-quest:state';
-export const STORAGE_VERSION = 1;
+export const STORAGE_VERSION = 2;
 
 export type Session = { role: UserRole; characterId: string | null };
 
@@ -23,6 +25,8 @@ type GameState = {
   characters: Character[];
   quests: Quest[];
   ledger: XpLedgerEntry[];
+  /** P.O.P.s (fonte futura: GRTI). Somente leitura no MVP. */
+  grimoire: GrimoireEntry[];
 
   loginAsPlayer: (characterId: string) => void;
   loginAsGameMaster: () => void;
@@ -42,6 +46,7 @@ const initialData = () => ({
   characters: structuredClone(SEED_CHARACTERS),
   quests: structuredClone(SEED_QUESTS),
   ledger: buildSeedLedger(),
+  grimoire: structuredClone(SEED_GRIMOIRE),
 });
 
 function slug(s: string) {
@@ -112,7 +117,7 @@ export const useGame = create<GameState>()(
       name: STORAGE_KEY,
       version: STORAGE_VERSION,
       storage: createJSONStorage(() => localStorage),
-      partialize: (s) => ({ session: s.session, characters: s.characters, quests: s.quests, ledger: s.ledger }),
+      partialize: (s) => ({ session: s.session, characters: s.characters, quests: s.quests, ledger: s.ledger, grimoire: s.grimoire }),
       // Versão incompatível → recomeça da seed em vez de quebrar a UI.
       migrate: (persisted, version) => (version === STORAGE_VERSION ? persisted : initialData()) as GameState,
     },

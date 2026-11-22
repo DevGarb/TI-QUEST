@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { BarChart3, Crown, Gamepad2, Gift, Home, ListChecks, LogOut, Network, RotateCcw, Swords, Trophy, Users } from 'lucide-react';
+import { BarChart3, BookOpen, Crown, Gamepad2, Gift, Home, ListChecks, LogOut, Network, RotateCcw, Swords, Trophy, Users } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { Avatar, LevelBadge, classColor } from './ui';
@@ -12,6 +12,7 @@ const NAV: NavItem[] = [
   { to: '/characters', label: 'Personagens', icon: Users },
   { to: '/missions', label: 'Missões', icon: ListChecks },
   { to: '/skills', label: 'Árvore de Skills', icon: Network },
+  { to: '/grimorio', label: 'Grimório', icon: BookOpen },
   { to: '/battle/pve', label: 'Batalha PvE', icon: Gamepad2 },
   { to: '/battle/pvp', label: 'Duelo PvP', icon: Swords },
   { to: '/rewards', label: 'Conquistas', icon: Gift },

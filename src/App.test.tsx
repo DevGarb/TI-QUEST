@@ -32,4 +32,13 @@ describe('jornada principal (Fase 1)', () => {
     renderAt('/gm');
     expect(screen.queryByText('Console do Game Master')).not.toBeInTheDocument();
   });
+
+  it('grimório: abre o livro, navega até um capítulo e mostra a assinatura do autor', () => {
+    renderAt('/grimorio');
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir o Grimório da Guilda' }));
+    expect(screen.getByRole('heading', { name: 'Sumário' })).toBeInTheDocument();
+    expect(screen.queryByText(/Onboarding de Equipamentos/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Substituição de Toner e Baixa no Almoxarifado'));
+    expect(screen.getByTestId('grimoire-signature')).toHaveTextContent('Felipe');
+  });
 });
