@@ -1,0 +1,33 @@
+# Decisões técnicas — TI QUEST
+
+Registro das hipóteses assumidas na implementação (instrução prioritária do GDD). Cada item referencia a pendência correspondente (D01–D20) quando houver.
+
+## Fase 0 / Fase 1
+
+| # | Decisão | Motivo | Pendência |
+|---|---|---|---|
+| T01 | React 18 + Vite 6 + TS strict (`noUncheckedIndexedAccess`) + Tailwind 3 + Zustand 5 | Stack proposta no GDD §14.1; versões estáveis e compatíveis entre si | — |
+| T02 | `src/domain` sem dependência de React | CombatEngine/Progression precisam ser puras e testáveis (§14.2) e reaproveitáveis em um backend Node futuro | D17 |
+| T03 | **XP não é armazenado no personagem** — é sempre `Σ ledger` | Fonte única da verdade; impossível divergir do histórico auditável | — |
+| T04 | Ledger idempotente por `characterId + sourceType + sourceId` | "A mesma missão não pode premiar XP duas vezes" (§17.7). Missão em grupo credita cada participante uma vez | D15 |
+| T05 | XP de `QUEST`/`ADJUSTMENT` exige `approvedBy`; valor negativo só em `ADJUSTMENT` com justificativa | XP operacional só após validação (§14.2); estorno documentado, nunca apagar | D15 |
+| T06 | Curva de XP: acumulado para o nível n = `50·n·(n−1)`; nível máximo 60 | Simples, previsível, testável | **D01** |
+| T07 | Atributos = base da classe + 1 por nível acima do 1 (teto 100) | Placeholder até a árvore de skills (Fase 4) influenciar atributos | D10 |
+| T08 | Persistência: `localStorage`, chave `ti-quest:state`, `version: 1`; versão incompatível → recarrega a seed | Protótipo sem servidor e sem quebrar a UI após mudança de schema | — |
+| T09 | Sessão demo: escolher perfil de jogador ou "Game Master" — sem senha | Perfis locais demo | **D08** |
+| T10 | Na criação, o usuário escolhe a classe; depois disso **só o GM altera** | GDD: "classe vinculada ao cargo cadastrado pelo GM". Criação aberta facilita a demo | D14 |
+| T11 | Avatares: 8 ícones originais com gradiente (sem upload, sem retratos) | Evita assets de terceiros e dados pessoais | **D19**, D07 |
+| T12 | Histórico de XP visível só ao dono e ao GM; nível/classe são públicos | Governança §11.2 | **D20**, D12 |
+| T13 | Danilo = "Líder Técnico", sem privilégios; aviso explícito no perfil | Regra de hierarquia §2.1 | **D14** |
+| T14 | Fuso de exibição `America/Fortaleza`; timestamps em ISO 8601 | §14.4 | D13 |
+| T15 | Seed: ledger inicial gerado pela mesma função `grantXp` usada em produção | A demo não pode "furar" a regra de validação | — |
+| T16 | Rotas futuras existem com placeholder "Não implementado · Fase X" | Navegação completa sem simular funcionalidade inexistente | — |
+| T17 | Sem logotipo oficial; nome "Grupo Ramos" apenas em texto | Logo depende de arquivo e regras de uso | **D07** |
+
+## Perguntas de negócio ainda abertas (prioridade alta)
+
+- **D01** Tabela de XP por tipo/dificuldade de missão.
+- **D02** Pesos do checklist semanal (20/25/25/20/10).
+- **D04 / D18** Sistema de chamados de origem (GRTI?) e forma de acesso — ver `INTEGRACAO_GRTI.md`.
+- **D08** Login: SSO corporativo (Google/Microsoft) ou contas próprias.
+- **D20** Política de visibilidade dos dados individuais.

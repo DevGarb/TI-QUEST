@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+
+body {
+  @apply bg-void text-slate-200 font-sans antialiased;
+  background-image:
+    radial-gradient(circle at 15% 0%, rgba(34, 211, 238, 0.08), transparent 40%),
+    radial-gradient(circle at 85% 100%, rgba(168, 85, 247, 0.08), transparent 45%),
+    linear-gradient(rgba(30, 42, 68, 0.25) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(30, 42, 68, 0.25) 1px, transparent 1px);
+  background-size: auto, auto, 40px 40px, 40px 40px;
+  background-attachment: fixed;
+}
+
+@layer components {
+  .hud-panel {
+    @apply relative rounded-xl border border-line bg-panel/90 backdrop-blur;
+    clip-path: polygon(0 12px, 12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+  }
+  .hud-title { @apply font-display text-xs font-semibold uppercase tracking-[0.2em] text-neon-cyan; }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-semibold transition
+      focus:outline-none focus-visible:ring-2 focus-visible:ring-neon-cyan disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .btn-primary { @apply btn bg-neon-cyan/15 text-neon-cyan shadow-glow-cyan hover:bg-neon-cyan/25; }
+  .btn-amber { @apply btn bg-neon-amber/15 text-neon-amber shadow-glow-amber hover:bg-neon-amber/25; }
+  .btn-ghost { @apply btn border border-line text-slate-300 hover:border-neon-cyan/50 hover:text-white; }
+  .input {
+    @apply w-full rounded-md border border-line bg-panel-2 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500
+      focus:border-neon-cyan focus:outline-none focus:ring-1 focus:ring-neon-cyan;
+  }
+  .chip { @apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide; }
+}
