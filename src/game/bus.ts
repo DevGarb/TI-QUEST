@@ -1,0 +1,34 @@
+import type { PlaceId } from './villageMap';
+
+/** Eventos trocados entre a cena Phaser e a interface React. */
+export type InteractTarget =
+  | { kind: 'place'; id: PlaceId }
+  | { kind: 'npc'; id: string }
+  | { kind: 'mob'; id: string };
+
+type Events = {
+  /** Texto do aviso "E · ..." (null = nada à frente). */
+  hint: string | null;
+  interact: InteractTarget;
+  /** React → jogo: liga/desliga o controle do personagem (janela aberta). */
+  input: boolean;
+};
+
+type Handler<T> = (payload: T) => void;
+
+class Bus {
+  private handlers = new Map<keyof Events, Set<Handler<never>>>();
+
+  on<K extends keyof Events>(event: K, fn: Handler<Events[K]>): () => void {
+    let set = this.handlers.get(event);
+    if (!set) this.handlers.set(event, (set = new Set()));
+    set.add(fn as Handler<never>);
+    return () => set!.delete(fn as Handler<never>);
+  }
+
+  emit<K extends keyof Events>(event: K, payload: Events[K]) {
+    this.handlers.get(event)?.forEach((fn) => (fn as Handler<Events[K]>)(payload));
+  }
+}
+
+export const gameBus = new Bus();

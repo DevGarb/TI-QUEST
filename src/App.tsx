@@ -5,6 +5,7 @@ import Characters from './pages/Characters';
 import CharacterProfile from './pages/CharacterProfile';
 import ComingSoon from './pages/ComingSoon';
 import Grimoire from './pages/Grimoire';
+import World from './pages/World';
 import { useGame } from './store/gameStore';
 
 function GmOnly({ children }: { children: JSX.Element }) {
@@ -16,6 +17,7 @@ function GmOnly({ children }: { children: JSX.Element }) {
 export default function App() {
   return (
     <Routes>
+      <Route path="mundo" element={<World />} />
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="characters" element={<Characters />} />

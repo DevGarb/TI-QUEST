@@ -1,0 +1,338 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Navigate, useNavigate } from 'react-router-dom';
+import { BookOpen, Compass, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
+import { useGame } from '../store/gameStore';
+import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
+import { CLASSES } from '../domain/classes';
+import { levelFromXp, totalXp } from '../domain/progression';
+import type { Quest } from '../domain/types';
+import { gameBus, type InteractTarget } from '../game/bus';
+import { buildVillage } from '../game/villageMap';
+import type { WorldData } from '../game/VillageScene';
+import Grimoire from './Grimoire';
+import CharacterProfile from './CharacterProfile';
+
+// O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
+const GameCanvas = lazy(() => import('../game/GameCanvas'));
+
+type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'salao' | 'arena' | 'masmorra';
+type Dialog = { speaker: string; lines: string[] };
+
+const OPEN = new Set(['AVAILABLE', 'ASSIGNED', 'IN_PROGRESS', 'AWAITING_VALIDATION']);
+const DIFFICULTY: Record<Quest['difficulty'], string> = { EASY: 'Fraco', MEDIUM: 'Comum', HARD: 'Perigoso', BOSS: 'Chefe' };
+const STATUS: Partial<Record<Quest['status'], string>> = {
+  AVAILABLE: 'Disponível', ASSIGNED: 'Atribuída', IN_PROGRESS: 'Em andamento', AWAITING_VALIDATION: 'Aguardando o Mestre', APPROVED: 'Concluída',
+};
+
+const MENU: Array<{ id: PanelId; label: string; key: string; icon: typeof User }> = [
+  { id: 'ficha', label: 'Ficha', key: 'C', icon: User },
+  { id: 'missoes', label: 'Missões', key: 'M', icon: ScrollText },
+  { id: 'grimorio', label: 'Grimório', key: 'G', icon: BookOpen },
+  { id: 'skills', label: 'Skills', key: 'K', icon: Network },
+];
+
+export default function World() {
+  const active = useActiveCharacter();
+  const role = useGame((s) => s.session.role);
+  if (role === 'GAME_MASTER') return <Navigate to="/" replace />;
+  if (!active) return <Navigate to="/characters" replace />;
+  return <WorldScreen />;
+}
+
+function WorldScreen() {
+  const active = useActiveCharacter()!;
+  const characters = useGame((s) => s.characters);
+  const quests = useGame((s) => s.quests);
+  const ledger = useGame((s) => s.ledger);
+  const logout = useGame((s) => s.logout);
+  const progress = useCharacterProgress(active.id);
+  const navigate = useNavigate();
+
+  const [panel, setPanel] = useState<PanelId | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const mobs = useMemo(() => quests.filter((q) => (q.type === 'TICKET' || q.type === 'BOSS') && OPEN.has(q.status)), [quests]);
+
+  // Os dados do mundo são montados uma vez ao entrar.
+  const [worldData] = useState<WorldData>(() => ({
+    map: buildVillage(),
+    player: { id: active.id, name: active.employeeDisplayName, classId: active.classId },
+    npcs: characters
+      .filter((c) => c.id !== active.id && c.isActive)
+      .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: levelFromXp(totalXp(ledger, c.id)) })),
+    mobs: mobs.map((q) => ({ id: q.id, title: q.title, difficulty: q.difficulty })),
+  }));
+
+  const paused = panel !== null || dialog !== null;
+  useEffect(() => gameBus.emit('input', !paused), [paused]);
+  useEffect(() => gameBus.on('hint', setHint), []);
+
+  const onInteract = useCallback(
+    (t: InteractTarget) => {
+      if (t.kind === 'place') {
+        const map: Record<string, PanelId> = { taverna: 'missoes', biblioteca: 'grimorio', torre: 'torre', salao: 'salao', arena: 'arena', masmorra: 'masmorra' };
+        setPanel(map[t.id]!);
+      } else if (t.kind === 'npc') {
+        const c = characters.find((x) => x.id === t.id);
+        if (!c) return;
+        const lvl = levelFromXp(totalXp(ledger, c.id));
+        setDialog({
+          speaker: c.employeeDisplayName,
+          lines: [
+            `Saudações! Sou ${c.employeeDisplayName}, ${CLASSES[c.classId].name}, nível ${lvl}.`,
+            c.title ? `Na guilda me chamam de “${c.title}”.` : 'Ainda não conquistei um título nesta temporada.',
+            CLASSES[c.classId].tagline,
+          ],
+        });
+      } else {
+        const q = quests.find((x) => x.id === t.id);
+        if (!q) return;
+        setDialog({
+          speaker: q.difficulty === 'BOSS' ? 'Chefe à vista!' : 'Um monstro bloqueia o caminho',
+          lines: [`${q.title} — ${DIFFICULTY[q.difficulty]}, ${q.region}.`, 'A batalha por turnos chega na próxima fase. Por enquanto, resolva o chamado de verdade e peça a validação ao Mestre.'],
+        });
+      }
+    },
+    [characters, ledger, quests],
+  );
+  useEffect(() => gameBus.on('interact', onInteract), [onInteract]);
+
+  // Atalhos de teclado.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (e.key === 'Escape') {
+        if (dialog) setDialog(null);
+        else if (panel) setPanel(null);
+        else setMenuOpen((v) => !v);
+        return;
+      }
+      if (dialog && (e.key === 'e' || e.key === 'E' || e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        setDialog(null);
+        return;
+      }
+      if (dialog) return;
+      const item = MENU.find((m) => m.key.toLowerCase() === e.key.toLowerCase());
+      if (item) setPanel((p) => (p === item.id ? null : item.id));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dialog, panel]);
+
+  const cls = CLASSES[active.classId];
+
+  return (
+    <div className="fixed inset-0 overflow-hidden bg-[#1b2a14] font-fell text-parchment">
+      <Suspense fallback={<div className="grid h-full place-items-center font-tome text-xl text-gilt">Abrindo os portões da vila…</div>}>
+        <GameCanvas data={worldData} />
+      </Suspense>
+
+      {/* HUD: personagem */}
+      <div className="pointer-events-none absolute left-0 top-0 p-3 sm:p-4" style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
+        <div className="hud-frame pointer-events-auto flex items-center gap-3 px-3 py-2">
+          <div className="grid h-11 w-11 place-items-center rounded-md border-2 border-gilt/70 bg-black/40 font-tome text-lg font-bold text-gilt" aria-label={`Nível ${progress.level}`}>
+            {progress.level}
+          </div>
+          <div className="min-w-0">
+            <p className="truncate font-tome text-sm font-bold text-parchment">{active.employeeDisplayName}</p>
+            <p className="truncate text-xs italic text-parchment/70">{cls.name}</p>
+            <div className="mt-1 h-1.5 w-36 overflow-hidden rounded-full bg-black/50 ring-1 ring-gilt/40" role="progressbar" aria-valuenow={progress.intoLevel} aria-valuemax={progress.needed} aria-label="Experiência">
+              <div className="h-full bg-gradient-to-r from-[#c9a24a] to-[#f6e3a1]" style={{ width: `${progress.ratio * 100}%` }} />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* HUD: temporada */}
+      <div className="pointer-events-none absolute right-0 top-0 p-3 sm:p-4" style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
+        <div className="hud-frame px-3 py-2 text-right">
+          <p className="font-tome text-xs font-bold uppercase tracking-widest text-gilt">Season 1</p>
+          <p className="text-xs italic text-parchment/80">A Era das Guildas</p>
+        </div>
+      </div>
+
+      {/* Aviso de interação */}
+      {hint && !paused && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-28 flex justify-center px-4">
+          <div className="hud-frame flex items-center gap-2 px-4 py-2 text-sm">
+            <kbd className="rounded border border-gilt/60 bg-black/40 px-1.5 font-tome text-xs text-gilt">E</kbd>
+            <span>{hint}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Ajuda de controles */}
+      {!paused && (
+        <p className="pointer-events-none absolute bottom-4 left-4 hidden text-xs italic text-parchment/70 [text-shadow:0_1px_2px_#000] md:block">
+          Setas ou WASD para andar · E para interagir · clique para ir até um lugar
+        </p>
+      )}
+
+      {/* Menu flutuante */}
+      <nav className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 p-4" style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }} aria-label="Menu do jogo">
+        {menuOpen && (
+          <div className="hud-frame flex flex-wrap justify-center gap-1 p-2">
+            {MENU.map(({ id, label, key, icon: Icon }) => (
+              <button key={id} onClick={() => { setPanel(id); setMenuOpen(false); }} className="group flex w-20 flex-col items-center gap-1 rounded-md px-2 py-2 text-xs text-parchment transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
+                <Icon className="h-5 w-5 text-gilt" />
+                {label}
+                <span className="font-tome text-[10px] text-parchment/50">{key}</span>
+              </button>
+            ))}
+            <button onClick={() => { logout(); navigate('/characters'); }} className="flex w-20 flex-col items-center gap-1 rounded-md px-2 py-2 text-xs text-parchment/80 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
+              <LogOut className="h-5 w-5 text-parchment/60" />
+              Trocar
+              <span className="font-tome text-[10px] text-parchment/50">herói</span>
+            </button>
+          </div>
+        )}
+        <button
+          onClick={() => setMenuOpen((v) => !v)}
+          aria-expanded={menuOpen}
+          aria-label={menuOpen ? 'Fechar menu' : 'Abrir menu'}
+          className="grid h-14 w-14 place-items-center rounded-full border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] text-gilt shadow-[0_6px_18px_rgba(0,0,0,.6)] transition hover:scale-105 focus:outline-none focus-visible:ring-4 focus-visible:ring-gilt/50"
+        >
+          {menuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+        </button>
+      </nav>
+
+      {dialog && <DialogBox dialog={dialog} onClose={() => setDialog(null)} />}
+      {panel && (
+        <PanelWindow title={PANEL_TITLES[panel]} onClose={() => setPanel(null)} wide={panel === 'grimorio' || panel === 'ficha'}>
+          <PanelContent id={panel} characterId={active.id} mobs={mobs} />
+        </PanelWindow>
+      )}
+    </div>
+  );
+}
+
+const PANEL_TITLES: Record<PanelId, string> = {
+  ficha: 'Ficha do Personagem',
+  missoes: 'Quadro de Missões · Taverna',
+  grimorio: 'Biblioteca Antiga',
+  skills: 'Árvore de Skills',
+  torre: 'Torre do Arauto',
+  salao: 'Salão do Mestre',
+  arena: 'Arena dos Duelos',
+  masmorra: 'Masmorra dos Incidentes',
+};
+
+function PanelWindow({ title, onClose, wide, children }: { title: string; onClose: () => void; wide?: boolean; children: ReactNode }) {
+  return (
+    <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/55 p-3 sm:p-6" onClick={onClose}>
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+        className={`hud-frame flex max-h-full w-full flex-col ${wide ? 'max-w-6xl' : 'max-w-2xl'}`}
+      >
+        <header className="flex items-center justify-between gap-3 border-b border-gilt/30 px-5 py-3">
+          <h2 className="font-tome text-lg font-bold text-gilt">{title}</h2>
+          <button onClick={onClose} className="rounded p-1 text-parchment/80 hover:text-parchment focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt" aria-label="Fechar (Esc)">
+            <X className="h-5 w-5" />
+          </button>
+        </header>
+        <div className="min-h-0 overflow-y-auto p-4 sm:p-5">{children}</div>
+      </section>
+    </div>
+  );
+}
+
+function PanelContent({ id, characterId, mobs }: { id: PanelId; characterId: string; mobs: Quest[] }) {
+  switch (id) {
+    case 'ficha':
+      return <div className="font-sans"><CharacterProfile id={characterId} embedded /></div>;
+    case 'missoes':
+      return <QuestBoard characterId={characterId} />;
+    case 'grimorio':
+      return <div className="font-sans"><Grimoire /></div>;
+    case 'torre':
+      return <TowerPanel mobs={mobs} />;
+    case 'salao':
+      return <Notice icon={<Compass className="h-8 w-8" />}>As portas do Salão só se abrem para o Mestre da Guilda. É ali que as missões são criadas e validadas.</Notice>;
+    case 'arena':
+      return <Notice icon={<Swords className="h-8 w-8" />}>A Arena ainda está sendo erguida. Os duelos 1x1 chegam numa próxima fase, sem valer XP profissional.</Notice>;
+    case 'masmorra':
+      return <Notice icon={<Swords className="h-8 w-8" />}>A Masmorra guarda os incidentes mais perigosos. O combate por turnos com d20 chega na próxima fase.</Notice>;
+    case 'skills':
+      return <Notice icon={<Network className="h-8 w-8" />}>A Árvore de Skills ainda não foi implementada. Seus pontos de skill ficam guardados até lá.</Notice>;
+  }
+}
+
+function Notice({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-4 py-4 text-[17px] leading-relaxed text-parchment/90">
+      <span className="text-gilt">{icon}</span>
+      <p>{children}</p>
+    </div>
+  );
+}
+
+function QuestBoard({ characterId }: { characterId: string }) {
+  const quests = useGame((s) => s.quests).filter((q) => q.assignedCharacterIds.includes(characterId) && q.status !== 'CANCELLED');
+  if (quests.length === 0) return <Notice icon={<ScrollText className="h-8 w-8" />}>Nenhum pergaminho com o seu nome no quadro. O Mestre distribui missões na revisão semanal.</Notice>;
+  const order = (q: Quest) => (q.status === 'APPROVED' ? 1 : 0);
+  return (
+    <ul className="grid gap-4 sm:grid-cols-2">
+      {[...quests].sort((a, b) => order(a) - order(b)).map((q, i) => (
+        <li
+          key={q.id}
+          className={`parchment relative rounded-sm px-5 pb-4 pt-6 shadow-[0_8px_16px_rgba(0,0,0,.45)] ${q.status === 'APPROVED' ? 'opacity-70' : ''}`}
+          style={{ transform: `rotate(${(i % 3) - 1}deg)` }}
+        >
+          <span className="absolute left-1/2 top-1.5 h-3 w-3 -translate-x-1/2 rounded-full bg-[#8e1b12] shadow" aria-hidden />
+          <p className="font-tome text-base font-bold leading-snug text-ink">{q.title}</p>
+          <p className="mt-1 text-sm italic text-ink/70">{q.region}</p>
+          <p className="mt-2 text-[15px] leading-snug text-ink/90">{q.description}</p>
+          <div className="mt-3 flex items-center justify-between text-sm text-ink">
+            <span className="italic">{STATUS[q.status] ?? q.status}</span>
+            <span className="font-tome font-bold text-[#7a1f12]">+{q.xpReward} XP</span>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TowerPanel({ mobs }: { mobs: Quest[] }) {
+  if (mobs.length === 0) return <Notice icon={<Compass className="h-8 w-8" />}>Nenhum monstro rondando a Torre. Todos os chamados estão resolvidos.</Notice>;
+  return (
+    <div className="space-y-3">
+      <p className="text-[17px] italic text-parchment/85">Cada chamado aberto vira um monstro rondando a porta da Torre. Eles somem quando o Mestre valida a missão.</p>
+      <ul className="divide-y divide-gilt/20">
+        {mobs.map((q) => (
+          <li key={q.id} className="flex items-center justify-between gap-3 py-3">
+            <div className="min-w-0">
+              <p className="truncate font-tome text-sm font-bold text-parchment">{q.title}</p>
+              <p className="text-sm italic text-parchment/70">{q.region}</p>
+            </div>
+            <span className={`shrink-0 rounded border px-2 py-0.5 font-tome text-xs ${q.difficulty === 'BOSS' ? 'border-[#b06be8] text-[#d3a8f5]' : 'border-gilt/50 text-gilt'}`}>{DIFFICULTY[q.difficulty]}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function DialogBox({ dialog, onClose }: { dialog: Dialog; onClose: () => void }) {
+  return (
+    <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center p-3 sm:p-6" style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }}>
+      <div role="dialog" aria-label={dialog.speaker} className="hud-frame w-full max-w-3xl px-6 py-4">
+        <p className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">{dialog.speaker}</p>
+        <div className="mt-2 space-y-1 text-[17px] leading-relaxed text-parchment">
+          {dialog.lines.map((l) => <p key={l}>{l}</p>)}
+        </div>
+        <div className="mt-3 flex justify-end">
+          <button onClick={onClose} className="rounded border border-gilt/60 px-3 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
+            Continuar ▸
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

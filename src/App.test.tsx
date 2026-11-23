@@ -1,8 +1,12 @@
-import { describe, expect, it, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import App from './App';
 import { useGame } from './store/gameStore';
+import { gameBus } from './game/bus';
+
+// O Phaser precisa de canvas/WebGL reais; nos testes o mundo é substituído por um marcador.
+vi.mock('./game/GameCanvas', () => ({ default: () => <div data-testid="game-canvas" /> }));
 
 function renderAt(path: string) {
   return render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
@@ -14,11 +18,31 @@ describe('jornada principal (Fase 1)', () => {
     useGame.getState().resetDemo();
   });
 
-  it('seleciona personagem e vê dashboard com missões', () => {
+  it('seleciona personagem, entra no mundo e abre missões pelo menu', async () => {
     renderAt('/characters');
     fireEvent.click(screen.getAllByRole('button', { name: 'Jogar' })[0]!);
-    expect(screen.getByText('Bem-vindo à Central GR')).toBeInTheDocument();
+    expect(await screen.findByTestId('game-canvas')).toBeInTheDocument();
+    expect(screen.getByText('Isabelle')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir menu' }));
+    fireEvent.click(screen.getByRole('button', { name: /Missões/ }));
+    expect(screen.getByRole('dialog', { name: /Quadro de Missões/ })).toBeInTheDocument();
     expect(screen.getByText('Loop de Autenticação (GPO)')).toBeInTheDocument();
+  });
+
+  it('interagir com a Biblioteca no mundo abre o Grimório', async () => {
+    useGame.getState().loginAsPlayer('char_felipe');
+    renderAt('/mundo');
+    await screen.findByTestId('game-canvas');
+    act(() => gameBus.emit('interact', { kind: 'place', id: 'biblioteca' }));
+    expect(screen.getByRole('button', { name: 'Abrir o Grimório da Guilda' })).toBeInTheDocument();
+  });
+
+  it('falar com um colega mostra o diálogo', async () => {
+    useGame.getState().loginAsPlayer('char_felipe');
+    renderAt('/mundo');
+    await screen.findByTestId('game-canvas');
+    act(() => gameBus.emit('interact', { kind: 'npc', id: 'char_danilo' }));
+    expect(screen.getByRole('dialog', { name: 'Danilo' })).toHaveTextContent('Líder Técnico');
   });
 
   it('jogador não vê histórico de XP de outro jogador', () => {

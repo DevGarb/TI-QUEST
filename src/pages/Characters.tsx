@@ -53,7 +53,7 @@ export default function Characters() {
                   className="btn-primary flex-1"
                   onClick={() => {
                     loginAsPlayer(c.id);
-                    navigate('/');
+                    navigate('/mundo');
                   }}
                 >
                   Jogar

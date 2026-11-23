@@ -1,0 +1,196 @@
+/**
+ * Vila da Guilda — mapa da Season 1 (fantasia), gerado por código.
+ * Puro (sem Phaser): pode ser testado e, no futuro, trocado por um mapa do Tiled.
+ */
+
+export const TILE = {
+  GRASS: 0,
+  FLOWERS: 1,
+  PATH: 2,
+  WATER: 3,
+  TREE: 4,
+  WALL: 5,
+  WINDOW: 6,
+  DOOR: 7,
+  ROOF_RED: 8,
+  ROOF_BLUE: 9,
+  ROOF_PURPLE: 10,
+  ROOF_STONE: 11,
+  FENCE: 12,
+  ROCK: 13,
+  CAVE: 14,
+  BRIDGE: 15,
+  FOUNTAIN: 16,
+  SAND: 17,
+  GATE: 18,
+} as const;
+export type TileId = (typeof TILE)[keyof typeof TILE];
+export const TILE_COUNT = 19;
+
+/** Tiles por onde não se anda. */
+export const BLOCKING = new Set<number>([
+  TILE.WATER, TILE.TREE, TILE.WALL, TILE.WINDOW, TILE.DOOR, TILE.ROOF_RED, TILE.ROOF_BLUE,
+  TILE.ROOF_PURPLE, TILE.ROOF_STONE, TILE.FENCE, TILE.ROCK, TILE.CAVE, TILE.FOUNTAIN, TILE.GATE,
+]);
+
+export type PlaceId = 'taverna' | 'biblioteca' | 'torre' | 'salao' | 'arena' | 'masmorra';
+
+export type Place = {
+  id: PlaceId;
+  name: string;
+  /** Verbo do aviso: "Entrar na Taverna". */
+  action: string;
+  /** Tile que dispara a interação (porta, portão, entrada da caverna). */
+  door: Pos;
+};
+
+export type Pos = { x: number; y: number };
+
+export type VillageMap = {
+  width: number;
+  height: number;
+  tiles: number[][];
+  places: Place[];
+  spawn: Pos;
+  /** Onde ficam os colegas (NPCs), por id de classe. */
+  npcSpots: Record<string, Pos>;
+  /** Área de onde surgem os monstros dos chamados abertos (frente da Torre). */
+  mobArea: { x: number; y: number; w: number; h: number };
+};
+
+export const VILLAGE_W = 48;
+export const VILLAGE_H = 34;
+
+/** PRNG determinístico (mulberry32) — o mapa é sempre o mesmo. */
+function rng(seed: number) {
+  let a = seed;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function buildVillage(): VillageMap {
+  const W = VILLAGE_W;
+  const H = VILLAGE_H;
+  const t: number[][] = Array.from({ length: H }, () => Array<number>(W).fill(TILE.GRASS));
+  const set = (x: number, y: number, v: number) => {
+    if (x >= 0 && y >= 0 && x < W && y < H) t[y]![x] = v;
+  };
+  const rect = (x: number, y: number, w: number, h: number, v: number) => {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) set(i, j, v);
+  };
+  const vline = (x: number, y1: number, y2: number, v: number) => rect(x, y1, 1, y2 - y1 + 1, v);
+  const hline = (y: number, x1: number, x2: number, v: number) => rect(x1, y, x2 - x1 + 1, 1, v);
+
+  const random = rng(20261122);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (random() < 0.07) set(x, y, TILE.FLOWERS);
+
+  // Floresta nas bordas.
+  rect(0, 0, W, 2, TILE.TREE);
+  rect(0, H - 2, W, 2, TILE.TREE);
+  rect(0, 0, 2, H, TILE.TREE);
+  rect(W - 2, 0, 2, H, TILE.TREE);
+
+  // Rio a leste, com ponte na estrada principal.
+  rect(36, 2, 2, H - 4, TILE.WATER);
+
+  // Estradas.
+  hline(17, 3, W - 4, TILE.PATH);
+  vline(21, 8, 30, TILE.PATH);
+  rect(36, 17, 2, 1, TILE.BRIDGE);
+
+  // Praça central com fonte.
+  rect(15, 14, 14, 7, TILE.PATH);
+  rect(17, 15, 2, 2, TILE.FOUNTAIN);
+
+  const places: Place[] = [];
+  const building = (id: PlaceId, name: string, action: string, x: number, y: number, w: number, roofRows: number, wallRows: number, roof: number) => {
+    rect(x, y, w, roofRows, roof);
+    rect(x, y + roofRows, w, wallRows, TILE.WALL);
+    for (let i = x + 1; i < x + w - 1; i += 2) set(i, y + roofRows, TILE.WINDOW);
+    const door = { x: x + Math.floor(w / 2), y: y + roofRows + wallRows - 1 };
+    set(door.x, door.y, TILE.DOOR);
+    // Caminho da porta até a estrada principal.
+    vline(door.x, door.y + 1, 16, TILE.PATH);
+    places.push({ id, name, action, door });
+  };
+
+  building('taverna', 'Taverna da Guilda', 'Entrar na Taverna', 5, 6, 9, 3, 2, TILE.ROOF_RED);
+  building('salao', 'Salão do Mestre', 'Entrar no Salão do Mestre', 17, 3, 9, 3, 2, TILE.ROOF_PURPLE);
+  building('biblioteca', 'Biblioteca Antiga', 'Entrar na Biblioteca', 27, 6, 7, 3, 2, TILE.ROOF_BLUE);
+  building('torre', 'Torre do Arauto', 'Entrar na Torre do Arauto', 40, 6, 5, 2, 6, TILE.ROOF_STONE);
+
+  // Arena: cercado com areia e portão voltado para a estrada.
+  rect(4, 21, 11, 8, TILE.FENCE);
+  rect(5, 22, 9, 6, TILE.SAND);
+  const gate = { x: 9, y: 21 };
+  set(gate.x, gate.y, TILE.GATE);
+  vline(9, 18, 20, TILE.PATH);
+  places.push({ id: 'arena', name: 'Arena dos Duelos', action: 'Entrar na Arena', door: gate });
+
+  // Masmorra: rochedo com entrada de caverna ao norte.
+  rect(39, 23, 7, 7, TILE.ROCK);
+  const cave = { x: 42, y: 23 };
+  set(cave.x, cave.y, TILE.CAVE);
+  vline(42, 18, 22, TILE.PATH);
+  places.push({ id: 'masmorra', name: 'Masmorra dos Incidentes', action: 'Descer à Masmorra', door: cave });
+
+  return {
+    width: W,
+    height: H,
+    tiles: t,
+    places,
+    spawn: { x: 21, y: 19 },
+    npcSpots: {
+      tecnomante: { x: 31, y: 12 },
+      guardiao: { x: 11, y: 19 },
+      engenheiro: { x: 8, y: 13 },
+      lider_tecnico: { x: 23, y: 10 },
+    },
+    mobArea: { x: 39, y: 15, w: 6, h: 5 },
+  };
+}
+
+export function isWalkable(map: VillageMap, p: Pos): boolean {
+  const row = map.tiles[p.y];
+  if (!row || p.x < 0 || p.x >= map.width) return false;
+  return !BLOCKING.has(row[p.x]!);
+}
+
+/** Casas alcançáveis a pé a partir de `from` (BFS, 4 direções). */
+export function reachable(map: VillageMap, from: Pos): Set<string> {
+  const seen = new Set<string>([`${from.x},${from.y}`]);
+  const queue: Pos[] = [from];
+  while (queue.length) {
+    const p = queue.shift()!;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const n = { x: p.x + dx, y: p.y + dy };
+      const k = `${n.x},${n.y}`;
+      if (!seen.has(k) && isWalkable(map, n)) {
+        seen.add(k);
+        queue.push(n);
+      }
+    }
+  }
+  return seen;
+}
+
+export type FacingDir = 'up' | 'down' | 'left' | 'right';
+
+/** Direção de `from` para um vizinho `to` (ou null se não forem vizinhos). */
+export function directionTo(from: Pos, to: Pos): FacingDir | null {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if (Math.abs(dx) + Math.abs(dy) !== 1) return null;
+  if (dx === 1) return 'right';
+  if (dx === -1) return 'left';
+  return dy === 1 ? 'down' : 'up';
+}
+
+export function placeAt(map: VillageMap, p: Pos): Place | undefined {
+  return map.places.find((pl) => pl.door.x === p.x && pl.door.y === p.y);
+}

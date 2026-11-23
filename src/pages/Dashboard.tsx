@@ -1,11 +1,11 @@
-import { Link } from 'react-router-dom';
-import { CalendarClock, Crown, Hourglass, MapPin, Shield, Sparkles } from 'lucide-react';
+import { Link, Navigate } from 'react-router-dom';
+import { CalendarClock, Crown, Hourglass, MapPin, Shield } from 'lucide-react';
 import { useGame } from '../store/gameStore';
-import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
+import { useActiveCharacter } from '../store/selectors';
 import { CLASSES } from '../domain/classes';
 import { levelProgress, totalXp } from '../domain/progression';
 import type { Quest } from '../domain/types';
-import { Avatar, ClassBadge, LevelBadge, Panel, QuestStatusChip, XpBar, classColor } from '../components/ui';
+import { Avatar, Panel, QuestStatusChip, XpBar } from '../components/ui';
 
 const OPEN = new Set(['AVAILABLE', 'ASSIGNED', 'IN_PROGRESS', 'AWAITING_VALIDATION']);
 
@@ -39,7 +39,7 @@ export default function Dashboard() {
   const active = useActiveCharacter();
   if (role === 'GAME_MASTER') return <GmDashboard />;
   if (!active) return <Welcome />;
-  return <PlayerDashboard />;
+  return <Navigate to="/mundo" replace />;
 }
 
 function Welcome() {
@@ -49,58 +49,6 @@ function Welcome() {
       <h1 className="mt-4 font-display text-3xl font-extrabold text-white">TI <span className="text-neon-cyan">QUEST</span></h1>
       <p className="mt-2 text-slate-400">Jornada da equipe de Tecnologia &amp; Inovação do Grupo Ramos.</p>
       <Link to="/characters" className="btn-primary mt-6">Escolher personagem</Link>
-    </div>
-  );
-}
-
-function PlayerDashboard() {
-  const c = useActiveCharacter()!;
-  const progress = useCharacterProgress(c.id);
-  const quests = useGame((s) => s.quests).filter((q) => q.assignedCharacterIds.includes(c.id));
-  const open = quests.filter((q) => OPEN.has(q.status));
-  const done = quests.filter((q) => q.status === 'APPROVED');
-  const cls = CLASSES[c.classId];
-
-  return (
-    <div className="space-y-6">
-      <div className="grid gap-6 lg:grid-cols-[1fr_1.4fr]">
-        <Panel>
-          <div className="flex items-center gap-4">
-            <Avatar avatarId={c.avatarId} size={84} ring={cls.color} />
-            <div className="min-w-0 flex-1">
-              <p className="text-xs uppercase tracking-widest text-slate-500">Bem-vindo à Central GR</p>
-              <h1 className={`truncate font-display text-2xl font-extrabold ${classColor.text[cls.color]}`}>{c.employeeDisplayName}</h1>
-              <ClassBadge classId={c.classId} />
-            </div>
-            <LevelBadge level={progress.level} />
-          </div>
-          <div className="mt-5"><XpBar progress={progress} /></div>
-          <div className="mt-5 grid grid-cols-3 gap-3 text-center">
-            <Stat label="Abertas" value={open.length} />
-            <Stat label="Aprovadas" value={done.length} />
-            <Stat label="Pontos de skill" value={c.skillPoints} />
-          </div>
-          <Link to={`/character/${c.id}`} className="btn-ghost mt-5 w-full">Ver perfil completo</Link>
-        </Panel>
-
-        <Panel title="Missões ativas" action={<Link to="/missions" className="text-xs text-neon-cyan hover:underline">Todas →</Link>}>
-          {open.length === 0 ? (
-            <p className="text-sm text-slate-500">Nenhuma missão aberta. O Game Master distribui missões na revisão semanal.</p>
-          ) : (
-            <ul className="divide-y divide-line">{open.map((q) => <QuestRow key={q.id} q={q} />)}</ul>
-          )}
-        </Panel>
-      </div>
-
-      <Panel title="Evento da temporada">
-        <div className="flex flex-wrap items-center gap-4">
-          <Sparkles className="h-8 w-8 text-neon-purple" />
-          <div className="flex-1">
-            <p className="font-semibold text-white">Temporada piloto · 4 semanas</p>
-            <p className="text-sm text-slate-400">Boss em destaque: <span className="text-neon-red">API 503 na integração de rastreamento</span>. Batalhas PvE chegam na Fase 3.</p>
-          </div>
-        </div>
-      </Panel>
     </div>
   );
 }

@@ -10,8 +10,9 @@ import { pagesByAuthor } from '../domain/grimoire';
 import type { ClassId } from '../domain/types';
 import { Avatar, AttributeBars, ClassBadge, LevelBadge, Panel, XpBar, classColor } from '../components/ui';
 
-export default function CharacterProfile() {
-  const { id } = useParams();
+export default function CharacterProfile({ id: idProp, embedded }: { id?: string; embedded?: boolean } = {}) {
+  const params = useParams();
+  const id = idProp ?? params.id;
   const character = useGame((s) => s.characters.find((c) => c.id === id));
   const session = useGame((s) => s.session);
   const allLedger = useGame((s) => s.ledger);
@@ -37,9 +38,11 @@ export default function CharacterProfile() {
 
   return (
     <div className="space-y-6">
-      <Link to="/characters" className="inline-flex items-center gap-1 text-sm text-slate-400 hover:text-white">
-        <ArrowLeft className="h-4 w-4" /> Personagens
-      </Link>
+      {!embedded && (
+        <Link to="/characters" className="inline-flex items-center gap-1 text-sm text-slate-400 hover:text-white">
+          <ArrowLeft className="h-4 w-4" /> Personagens
+        </Link>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
         <Panel>
@@ -56,7 +59,7 @@ export default function CharacterProfile() {
               </div>
               <div className="flex flex-wrap gap-2">
                 <ClassBadge classId={character.classId} />
-                {(pagesByAuthor(grimoire)[character.id] ?? 0) > 0 && (
+                {!embedded && (pagesByAuthor(grimoire)[character.id] ?? 0) > 0 && (
                   <Link to="/grimorio" className="chip border-gilt/50 text-gilt hover:bg-gilt/10">
                     <BookOpen className="h-3 w-3" /> {pagesByAuthor(grimoire)[character.id]} no Grimório
                   </Link>

@@ -76,3 +76,12 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .leaf-next, .leaf-prev { animation-duration: 1ms; }
 }
+
+/* ── HUD do mundo (Season 1) ─────────────────────────────── */
+@layer components {
+  .hud-frame {
+    @apply rounded-lg border-2 border-gilt/70 text-parchment;
+    background: linear-gradient(180deg, rgba(74, 33, 18, 0.94), rgba(38, 16, 8, 0.94));
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 0 0 3px rgba(201, 162, 74, 0.18), 0 8px 24px rgba(0, 0, 0, 0.55);
+  }
+}

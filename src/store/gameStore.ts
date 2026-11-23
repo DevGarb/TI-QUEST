@@ -6,7 +6,7 @@ import type { GrimoireEntry } from '../domain/grimoire';
 import { SEED_GRIMOIRE } from '../domain/grimoireSeed';
 
 export const STORAGE_KEY = 'ti-quest:state';
-export const STORAGE_VERSION = 2;
+export const STORAGE_VERSION = 3;
 
 export type Session = { role: UserRole; characterId: string | null };
 
