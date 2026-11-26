@@ -221,30 +221,6 @@ export const MOB_COLORS: Record<string, string> = {
 
 /* ───────────────────────── texturas do modo HD-2D (3D) ───────────────────────── */
 
-/** Árvore recortada (fundo transparente) 16×24 — 0: copa redonda, 1: pinheiro. */
-export function makeTreeSprite(variant: 0 | 1): HTMLCanvasElement {
-  const [c, ctx] = canvas(16, 24);
-  px(ctx, '#5a3a1e', 7, 17, 2, 7);
-  px(ctx, '#3f2814', 8, 17, 1, 7);
-  if (variant === 0) {
-    const rows: Array<[number, number]> = [[5, 6], [3, 10], [2, 12], [1, 14], [1, 14], [1, 14], [1, 14], [2, 12], [2, 12], [3, 10], [4, 8], [6, 4]];
-    rows.forEach(([x, w], i) => px(ctx, '#2f6b2a', x, 4 + i, w, 1));
-    for (let y = 4; y < 16; y++) for (let x = 1; x < 15; x++) {
-      const h = hash(x, y, 3);
-      if (ctx.getImageData(x, y, 1, 1).data[3] === 0) continue;
-      if (h > 0.8 && y < 11) px(ctx, '#4a9a3e', x, y);
-      else if (h < 0.15 || y > 13) px(ctx, '#1f4d1c', x, y);
-    }
-  } else {
-    for (let i = 0; i < 16; i++) {
-      const w = 2 + Math.floor(i * 0.75) + (i % 4 === 3 ? -2 : 0);
-      px(ctx, i % 4 < 2 ? '#2a5e36' : '#1f4a2b', 8 - Math.ceil(w / 2), 1 + i, w, 1);
-    }
-    px(ctx, '#3f7d4c', 7, 2, 1, 10);
-  }
-  return c;
-}
-
 /** Brilho redondo (lanternas, vagalumes, orbes). */
 export function makeGlowSprite(color: string): HTMLCanvasElement {
   const [c, ctx] = canvas(32, 32);
@@ -272,45 +248,5 @@ export function makeLanternSprite(): HTMLCanvasElement {
 export function tileCanvas(atlas: HTMLCanvasElement, id: number): HTMLCanvasElement {
   const [c, ctx] = canvas(TS, TS);
   ctx.drawImage(atlas, id * TS, 0, TS, TS, 0, 0, TS, TS);
-  return c;
-}
-
-/**
- * Fachada de prédio: parede + janelas + porta. Retorna a cor e o mapa de brilho
- * (só os vidros acesos), usado como emissive para o bloom.
- */
-export function makeFacade(atlas: HTMLCanvasElement, w: number, rows: number, doorCol: number): { color: HTMLCanvasElement; glow: HTMLCanvasElement } {
-  const [c, ctx] = canvas(w * TS, rows * TS);
-  const [g, gctx] = canvas(w * TS, rows * TS);
-  px(gctx, '#000000', 0, 0, w * TS, rows * TS);
-  for (let r = 0; r < rows; r++)
-    for (let col = 0; col < w; col++) {
-      const bottom = r === rows - 1;
-      let id: number = TILE.WALL;
-      if (bottom && col === doorCol) id = TILE.DOOR;
-      else if ((col % 2 === 1 && col < w - 1) && !(bottom && Math.abs(col - doorCol) <= 1)) id = TILE.WINDOW;
-      ctx.drawImage(atlas, id * TS, 0, TS, TS, col * TS, r * TS, TS, TS);
-      if (id === TILE.WINDOW) px(gctx, '#ffd27a', col * TS + 5, r * TS + 4, 6, 6);
-      if (id === TILE.DOOR) px(gctx, '#5a3a12', col * TS + 4, r * TS + 3, 8, 13);
-    }
-  return { color: c, glow: g };
-}
-
-/** Chão da vila inteiro numa textura: o que vira 3D (árvores, prédios, pedras) recebe o piso de baixo. */
-export function makeGroundCanvas(atlas: HTMLCanvasElement, tiles: number[][]): HTMLCanvasElement {
-  const h = tiles.length;
-  const w = tiles[0]!.length;
-  const [c, ctx] = canvas(w * TS, h * TS);
-  const under: Record<number, number> = {
-    [TILE.TREE]: TILE.GRASS, [TILE.FENCE]: TILE.GRASS, [TILE.ROCK]: TILE.GRASS, [TILE.CAVE]: TILE.PATH,
-    [TILE.WALL]: TILE.PATH, [TILE.WINDOW]: TILE.PATH, [TILE.DOOR]: TILE.PATH, [TILE.ROOF_RED]: TILE.PATH,
-    [TILE.ROOF_BLUE]: TILE.PATH, [TILE.ROOF_PURPLE]: TILE.PATH, [TILE.ROOF_STONE]: TILE.PATH,
-    [TILE.FOUNTAIN]: TILE.PATH, [TILE.GATE]: TILE.SAND,
-  };
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const id = under[tiles[y]![x]!] ?? tiles[y]![x]!;
-      ctx.drawImage(atlas, id * TS, 0, TS, TS, x * TS, y * TS, TS, TS);
-    }
   return c;
 }

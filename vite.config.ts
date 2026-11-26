@@ -8,6 +8,8 @@ export default defineConfig({
   server: { port: 3000 },
   build: {
     chunkSizeWarningLimit: 2000,
+    // Visualização num único HTML: imagens embutidas no código.
+    assetsInlineLimit: process.env.VITE_ROUTER === 'memory' ? 1_000_000 : 4096,
     // Visualização hospedada como um único HTML: sem chunks dinâmicos.
     rollupOptions: process.env.VITE_ROUTER === 'memory' ? { output: { inlineDynamicImports: true } } : {},
   },

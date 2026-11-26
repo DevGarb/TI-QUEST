@@ -76,4 +76,15 @@ describe('jornada principal (Fase 1)', () => {
     expect(panel).toHaveTextContent('Missão: PDI 30d — Cronograma com riscos');
     expect(panel).toHaveTextContent('Aulas da Academia');
   });
+
+  it('o menu do jogo mostra os créditos da arte', async () => {
+    useGame.getState().loginAsPlayer('char_felipe');
+    renderAt('/mundo');
+    await screen.findByTestId('game-canvas');
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir menu' }));
+    fireEvent.click(screen.getByRole('button', { name: /Créditos/ }));
+    const panel = screen.getByRole('dialog', { name: 'Créditos da Arte' });
+    expect(panel).toHaveTextContent('Liberated Pixel Cup');
+    expect(panel).toHaveTextContent('CC-BY-SA');
+  });
 });

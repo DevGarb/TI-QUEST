@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { BookOpen, Compass, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
+import { Award, BookOpen, Compass, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { CLASSES } from '../domain/classes';
@@ -13,11 +13,12 @@ import Grimoire from './Grimoire';
 import CharacterProfile from './CharacterProfile';
 import { TRAININGS, milestonesOf, type PdiStatus } from '../domain/pdi';
 import { ATTRIBUTE_LABELS } from '../domain/classes';
+import spriteCredits from '../assets/sprites/credits.json';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
 const GameCanvas = lazy(() => import('../game/GameCanvas'));
 
-type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'arena' | 'masmorra';
+type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra';
 type Dialog = { speaker: string; lines: string[] };
 
 const OPEN = new Set(['AVAILABLE', 'ASSIGNED', 'IN_PROGRESS', 'AWAITING_VALIDATION']);
@@ -185,6 +186,11 @@ function WorldScreen() {
                 <span className="font-tome text-[10px] text-parchment/50">{key}</span>
               </button>
             ))}
+            <button onClick={() => { setPanel('creditos'); setMenuOpen(false); }} className="flex w-20 flex-col items-center gap-1 rounded-md px-2 py-2 text-xs text-parchment/80 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
+              <Award className="h-5 w-5 text-parchment/60" />
+              Créditos
+              <span className="font-tome text-[10px] text-parchment/50">arte</span>
+            </button>
             <button onClick={() => { logout(); navigate('/characters'); }} className="flex w-20 flex-col items-center gap-1 rounded-md px-2 py-2 text-xs text-parchment/80 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
               <LogOut className="h-5 w-5 text-parchment/60" />
               Trocar
@@ -219,6 +225,7 @@ const PANEL_TITLES: Record<PanelId, string> = {
   skills: 'Árvore de Skills',
   torre: 'Torre do Arauto',
   academia: 'Academia Arcana · PDI e Treinamentos',
+  creditos: 'Créditos da Arte',
   arena: 'Arena dos Duelos',
   masmorra: 'Masmorra dos Incidentes',
 };
@@ -257,6 +264,8 @@ function PanelContent({ id, characterId, mobs }: { id: PanelId; characterId: str
       return <TowerPanel mobs={mobs} />;
     case 'academia':
       return <AcademyPanel characterId={characterId} />;
+    case 'creditos':
+      return <CreditsPanel />;
     case 'arena':
       return <Notice icon={<Swords className="h-8 w-8" />}>A Arena ainda está sendo erguida. Os duelos 1x1 chegam numa próxima fase, sem valer XP profissional.</Notice>;
     case 'masmorra':
@@ -341,6 +350,46 @@ function AcademyPanel({ characterId }: { characterId: string }) {
                 <p className="text-xs italic text-parchment/60">{t.format} · {t.minutes} min · {ATTRIBUTE_LABELS[t.attribute]}</p>
               </div>
               <span className="shrink-0 font-tome text-xs text-gilt">+{t.xp} XP</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+type Credit = { file: string; authors: string[]; licenses: string[]; urls: string[]; notes?: string };
+
+function CreditsPanel() {
+  const credits = spriteCredits as Credit[];
+  const authors = [...new Set(credits.flatMap((c) => c.authors))].sort((a, b) => a.localeCompare(b));
+  const licenses = [...new Set(credits.flatMap((c) => c.licenses))].sort();
+  return (
+    <div className="space-y-5 text-[15px] leading-relaxed text-parchment/90">
+      <p>
+        Os personagens usam arte do projeto <strong>Liberated Pixel Cup (LPC)</strong>, montada com o Universal LPC Spritesheet Character
+        Generator. Agradecemos a todos os artistas abaixo. Os cenários, monstros e efeitos foram feitos por código para o TI QUEST.
+      </p>
+      <section>
+        <h3 className="font-tome text-sm font-bold text-gilt">Artistas ({authors.length})</h3>
+        <p className="mt-1 text-sm">{authors.join(' · ')}</p>
+      </section>
+      <section>
+        <h3 className="font-tome text-sm font-bold text-gilt">Licenças</h3>
+        <p className="mt-1 text-sm">{licenses.join(' · ')}</p>
+        <p className="mt-1 text-xs italic text-parchment/60">Desenhos derivados desta arte seguem as mesmas licenças (compartilhamento pela mesma licença).</p>
+      </section>
+      <section>
+        <h3 className="font-tome text-sm font-bold text-gilt">Peças usadas</h3>
+        <ul className="mt-2 divide-y divide-gilt/15 text-sm">
+          {credits.map((c) => (
+            <li key={c.file} className="py-2">
+              <p className="font-semibold text-parchment">{c.file}</p>
+              <p className="text-parchment/75">{c.authors.join(', ')}</p>
+              <p className="text-xs italic text-parchment/55">{c.licenses.join(' / ')}</p>
+              {c.urls.slice(0, 2).map((u) => (
+                <a key={u} href={u} target="_blank" rel="noreferrer" className="block break-all text-xs text-gilt/80 underline hover:text-gilt">{u}</a>
+              ))}
             </li>
           ))}
         </ul>
