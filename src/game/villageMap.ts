@@ -33,7 +33,7 @@ export const BLOCKING = new Set<number>([
   TILE.ROOF_PURPLE, TILE.ROOF_STONE, TILE.FENCE, TILE.ROCK, TILE.CAVE, TILE.FOUNTAIN, TILE.GATE,
 ]);
 
-export type PlaceId = 'taverna' | 'biblioteca' | 'torre' | 'salao' | 'arena' | 'masmorra';
+export type PlaceId = 'taverna' | 'biblioteca' | 'torre' | 'academia' | 'arena' | 'masmorra';
 
 export type Place = {
   id: PlaceId;
@@ -46,11 +46,18 @@ export type Place = {
 
 export type Pos = { x: number; y: number };
 
+/** Geometria para o renderizador 3D (o grid de colisão continua em `tiles`). */
+export type Structure =
+  | { kind: 'building'; placeId: PlaceId; x: number; y: number; w: number; roofRows: number; wallRows: number; roof: number; door: Pos }
+  | { kind: 'water'; x: number; y: number; w: number; h: number }
+  | { kind: 'fountain'; x: number; y: number; w: number; h: number };
+
 export type VillageMap = {
   width: number;
   height: number;
   tiles: number[][];
   places: Place[];
+  structures: Structure[];
   spawn: Pos;
   /** Onde ficam os colegas (NPCs), por id de classe. */
   npcSpots: Record<string, Pos>;
@@ -95,8 +102,11 @@ export function buildVillage(): VillageMap {
   rect(0, 0, 2, H, TILE.TREE);
   rect(W - 2, 0, 2, H, TILE.TREE);
 
+  const structures: Structure[] = [];
+
   // Rio a leste, com ponte na estrada principal.
   rect(36, 2, 2, H - 4, TILE.WATER);
+  structures.push({ kind: 'water', x: 36, y: 2, w: 2, h: H - 4 });
 
   // Estradas.
   hline(17, 3, W - 4, TILE.PATH);
@@ -106,6 +116,7 @@ export function buildVillage(): VillageMap {
   // Praça central com fonte.
   rect(15, 14, 14, 7, TILE.PATH);
   rect(17, 15, 2, 2, TILE.FOUNTAIN);
+  structures.push({ kind: 'fountain', x: 17, y: 15, w: 2, h: 2 });
 
   const places: Place[] = [];
   const building = (id: PlaceId, name: string, action: string, x: number, y: number, w: number, roofRows: number, wallRows: number, roof: number) => {
@@ -117,10 +128,11 @@ export function buildVillage(): VillageMap {
     // Caminho da porta até a estrada principal.
     vline(door.x, door.y + 1, 16, TILE.PATH);
     places.push({ id, name, action, door });
+    structures.push({ kind: 'building', placeId: id, x, y, w, roofRows, wallRows, roof, door });
   };
 
   building('taverna', 'Taverna da Guilda', 'Entrar na Taverna', 5, 6, 9, 3, 2, TILE.ROOF_RED);
-  building('salao', 'Salão do Mestre', 'Entrar no Salão do Mestre', 17, 3, 9, 3, 2, TILE.ROOF_PURPLE);
+  building('academia', 'Academia Arcana', 'Entrar na Academia', 17, 3, 9, 3, 2, TILE.ROOF_PURPLE);
   building('biblioteca', 'Biblioteca Antiga', 'Entrar na Biblioteca', 27, 6, 7, 3, 2, TILE.ROOF_BLUE);
   building('torre', 'Torre do Arauto', 'Entrar na Torre do Arauto', 40, 6, 5, 2, 6, TILE.ROOF_STONE);
 
@@ -144,6 +156,7 @@ export function buildVillage(): VillageMap {
     height: H,
     tiles: t,
     places,
+    structures,
     spawn: { x: 21, y: 19 },
     npcSpots: {
       tecnomante: { x: 31, y: 12 },

@@ -8,14 +8,16 @@ import { levelFromXp, totalXp } from '../domain/progression';
 import type { Quest } from '../domain/types';
 import { gameBus, type InteractTarget } from '../game/bus';
 import { buildVillage } from '../game/villageMap';
-import type { WorldData } from '../game/VillageScene';
+import type { WorldData } from '../game/types';
 import Grimoire from './Grimoire';
 import CharacterProfile from './CharacterProfile';
+import { TRAININGS, milestonesOf, type PdiStatus } from '../domain/pdi';
+import { ATTRIBUTE_LABELS } from '../domain/classes';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
 const GameCanvas = lazy(() => import('../game/GameCanvas'));
 
-type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'salao' | 'arena' | 'masmorra';
+type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'arena' | 'masmorra';
 type Dialog = { speaker: string; lines: string[] };
 
 const OPEN = new Set(['AVAILABLE', 'ASSIGNED', 'IN_PROGRESS', 'AWAITING_VALIDATION']);
@@ -72,7 +74,7 @@ function WorldScreen() {
   const onInteract = useCallback(
     (t: InteractTarget) => {
       if (t.kind === 'place') {
-        const map: Record<string, PanelId> = { taverna: 'missoes', biblioteca: 'grimorio', torre: 'torre', salao: 'salao', arena: 'arena', masmorra: 'masmorra' };
+        const map: Record<string, PanelId> = { taverna: 'missoes', biblioteca: 'grimorio', torre: 'torre', academia: 'academia', arena: 'arena', masmorra: 'masmorra' };
         setPanel(map[t.id]!);
       } else if (t.kind === 'npc') {
         const c = characters.find((x) => x.id === t.id);
@@ -216,7 +218,7 @@ const PANEL_TITLES: Record<PanelId, string> = {
   grimorio: 'Biblioteca Antiga',
   skills: 'Árvore de Skills',
   torre: 'Torre do Arauto',
-  salao: 'Salão do Mestre',
+  academia: 'Academia Arcana · PDI e Treinamentos',
   arena: 'Arena dos Duelos',
   masmorra: 'Masmorra dos Incidentes',
 };
@@ -253,8 +255,8 @@ function PanelContent({ id, characterId, mobs }: { id: PanelId; characterId: str
       return <div className="font-sans"><Grimoire /></div>;
     case 'torre':
       return <TowerPanel mobs={mobs} />;
-    case 'salao':
-      return <Notice icon={<Compass className="h-8 w-8" />}>As portas do Salão só se abrem para o Mestre da Guilda. É ali que as missões são criadas e validadas.</Notice>;
+    case 'academia':
+      return <AcademyPanel characterId={characterId} />;
     case 'arena':
       return <Notice icon={<Swords className="h-8 w-8" />}>A Arena ainda está sendo erguida. Os duelos 1x1 chegam numa próxima fase, sem valer XP profissional.</Notice>;
     case 'masmorra':
@@ -296,6 +298,54 @@ function QuestBoard({ characterId }: { characterId: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+const PDI_STATUS: Record<PdiStatus, { label: string; cls: string }> = {
+  PENDENTE: { label: 'Selado', cls: 'text-ink/50' },
+  EM_ANDAMENTO: { label: 'Em andamento', cls: 'text-[#7a1f12]' },
+  CONCLUIDO: { label: 'Concluído', cls: 'text-[#2f6b2a]' },
+};
+
+function AcademyPanel({ characterId }: { characterId: string }) {
+  const quests = useGame((s) => s.quests);
+  const milestones = milestonesOf(characterId);
+  return (
+    <div className="space-y-6">
+      <section>
+        <h3 className="font-tome text-base font-bold text-gilt">Sua Jornada · PDI 30 / 60 / 90 dias</h3>
+        <p className="mt-1 text-sm italic text-parchment/70">Rascunho proposto: o Mestre valida as metas com você antes de valerem.</p>
+        <ol className="mt-3 grid gap-3 sm:grid-cols-3">
+          {milestones.map((m) => {
+            const quest = m.questId ? quests.find((q) => q.id === m.questId) : undefined;
+            const st = PDI_STATUS[m.status];
+            return (
+              <li key={m.id} className="parchment rounded-sm px-4 pb-3 pt-4 shadow-[0_6px_14px_rgba(0,0,0,.4)]">
+                <p className="font-tome text-sm font-bold text-ink">Marco dos {m.day} dias</p>
+                <p className="mt-1 text-[15px] leading-snug text-ink/90">{m.goal}</p>
+                <p className={`mt-2 text-sm italic ${st.cls}`}>{st.label}</p>
+                {quest && <p className="mt-1 text-xs italic text-ink/70">Missão: {quest.title} · {STATUS[quest.status] ?? quest.status}</p>}
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+      <section>
+        <h3 className="font-tome text-base font-bold text-gilt">Aulas da Academia</h3>
+        <p className="mt-1 text-sm italic text-parchment/70">Treinamentos em forma de lições, laboratórios e desafios. Cada um desenvolve um atributo. Abertura em breve.</p>
+        <ul className="mt-3 divide-y divide-gilt/20">
+          {TRAININGS.map((t) => (
+            <li key={t.id} className="flex items-center justify-between gap-3 py-2.5">
+              <div className="min-w-0">
+                <p className="truncate text-[15px] text-parchment">{t.title}</p>
+                <p className="text-xs italic text-parchment/60">{t.format} · {t.minutes} min · {ATTRIBUTE_LABELS[t.attribute]}</p>
+              </div>
+              <span className="shrink-0 font-tome text-xs text-gilt">+{t.xp} XP</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
   );
 }
 

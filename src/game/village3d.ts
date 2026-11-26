@@ -1,0 +1,737 @@
+/**
+ * Vila da Guilda em HD-2D: personagens em pixel art dentro de um diorama 3D
+ * (three.js), com luz noturna, lanternas, vagalumes, bloom e desfoque de miniatura.
+ * A lógica de jogo fica no GridWorld; aqui só se desenha e se lê a entrada.
+ */
+import * as THREE from 'three';
+import { BloomEffect, EffectComposer, EffectPass, KernelSize, RenderPass, TiltShiftEffect, VignetteEffect, type Effect } from 'postprocessing';
+import { gameBus, type InteractTarget } from './bus';
+import { GridWorld, type Target } from './gridWorld';
+import { TILE, type FacingDir, type Pos, type Structure } from './villageMap';
+import type { WorldData } from './types';
+import {
+  CLASS_PALETTES, MOB_COLORS, TS, makeCharacterSheet, makeFacade, makeGlowSprite, makeGroundCanvas,
+  makeLanternSprite, makeMobSheet, makeTileset, makeTreeSprite, tileCanvas,
+} from './pixelArt';
+
+const PLAYER = 'player';
+const PITCH = THREE.MathUtils.degToRad(38);
+const TILT = -0.32; // inclinação dos sprites em direção à câmera (look HD-2D)
+const ROW: Record<FacingDir, number> = { down: 0, left: 1, right: 2, up: 3 };
+const WALK_CYCLE = [0, 1, 2, 1];
+const KEYS: Record<string, FacingDir> = {
+  ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+};
+
+function tex(source: HTMLCanvasElement, repeat?: [number, number]): THREE.CanvasTexture {
+  const t = new THREE.CanvasTexture(source);
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
+  t.generateMipmaps = false;
+  t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repeat[0], repeat[1]);
+  }
+  return t;
+}
+
+type ActorView = { mesh: THREE.Mesh; texture: THREE.Texture; shadow: THREE.Mesh; label?: THREE.Sprite; kind: 'player' | 'npc' | 'mob' };
+
+export type Village3DOptions = { lowPower?: boolean; /** Não reduzir a qualidade automaticamente. */ lockQuality?: boolean };
+
+export class Village3D {
+  private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(30, 1, 0.1, 220);
+  private world: GridWorld;
+  private views = new Map<string, ActorView>();
+  private clickables: THREE.Object3D[] = [];
+  private animated: Array<(t: number, dt: number) => void> = [];
+  private camTarget = new THREE.Vector3();
+  private held: FacingDir[] = [];
+  /** Toque rápido: garante ao menos um passo mesmo se a tecla for solta antes do próximo quadro. */
+  private tapped: FacingDir | null = null;
+  private inputEnabled = true;
+  private raf = 0;
+  private last = 0;
+  private hintTimer = 0;
+  private lastHint: string | null = '';
+  private disposers: Array<() => void> = [];
+  private atlas = makeTileset();
+  private lowPower: boolean;
+  private tiltShift: TiltShiftEffect | null = null;
+  private moon!: THREE.DirectionalLight;
+  private fpsSamples: number[] = [];
+  private qualityLocked = false;
+
+  constructor(private host: HTMLElement, private data: WorldData, opts: Village3DOptions = {}) {
+    this.lowPower = opts.lowPower ?? false;
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
+    this.renderer.setPixelRatio(this.lowPower ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = !this.lowPower;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.touchAction = 'none';
+    host.appendChild(this.renderer.domElement);
+
+    this.composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType });
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    const effects: Effect[] = [
+      new BloomEffect({ luminanceThreshold: 0.62, luminanceSmoothing: 0.25, intensity: 1.5, mipmapBlur: true }),
+      new VignetteEffect({ offset: 0.32, darkness: 0.62 }),
+    ];
+    if (!this.lowPower) {
+      this.tiltShift = new TiltShiftEffect({ offset: 0.06, focusArea: 0.5, feather: 0.32, kernelSize: KernelSize.MEDIUM });
+      effects.splice(1, 0, this.tiltShift);
+    }
+    this.qualityLocked = opts.lockQuality ?? false;
+    this.composer.addPass(new EffectPass(this.camera, ...effects));
+
+    this.world = new GridWorld(data.map);
+    this.buildWorld();
+    this.buildActors();
+    this.bindInput();
+
+    const ro = new ResizeObserver(() => this.resize());
+    ro.observe(host);
+    this.disposers.push(() => ro.disconnect());
+    this.resize();
+
+    const p = this.world.renderPos(PLAYER);
+    this.camTarget.set(p.x + 0.5, 0, p.y + 0.5);
+    this.world.onPlayerChange = () => this.updateHint();
+    this.world.onArrive = (pos) => this.emitInteract(pos);
+    this.disposers.push(gameBus.on('input', (on) => {
+      this.inputEnabled = on;
+      if (!on) this.held = [];
+    }));
+    this.updateHint();
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.loop);
+  }
+
+  /* ───────────────────────── cenário ───────────────────────── */
+
+  private buildWorld() {
+    const { map } = this.data;
+    const s = this.scene;
+    s.background = new THREE.Color('#141632');
+    s.fog = new THREE.Fog('#1b1d3f', 28, 70);
+
+    // Luz noturna: céu azulado, lua fria e brilho quente das lanternas.
+    s.add(new THREE.HemisphereLight('#7c86d8', '#2b2018', 0.9));
+    const moon = new THREE.DirectionalLight('#aab8ff', 1.25);
+    this.moon = moon;
+    moon.position.set(map.width / 2 - 14, 30, map.height / 2 + 18);
+    moon.target.position.set(map.width / 2, 0, map.height / 2);
+    moon.castShadow = !this.lowPower;
+    moon.shadow.mapSize.set(2048, 2048);
+    Object.assign(moon.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 90 });
+    moon.shadow.bias = -0.0008;
+    s.add(moon, moon.target);
+
+    // Chão da vila + gramado infinito em volta.
+    const groundTex = tex(makeGroundCanvas(this.atlas, map.tiles));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(map.width, map.height), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(map.width / 2, 0, map.height / 2);
+    ground.receiveShadow = true;
+    s.add(ground);
+    const outer = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), new THREE.MeshStandardMaterial({ color: '#2c4a22', roughness: 1 }));
+    outer.rotation.x = -Math.PI / 2;
+    outer.position.set(map.width / 2, -0.02, map.height / 2);
+    s.add(outer);
+
+    for (const st of map.structures) this.buildStructure(st);
+    this.buildTrees();
+    this.buildFences();
+    this.buildRocks();
+    this.buildBridge();
+    this.buildAcademyBackdrop();
+    this.buildLights();
+    this.buildParticles();
+  }
+
+  private buildStructure(st: Structure) {
+    if (st.kind === 'water') {
+      const t = tex(tileCanvas(this.atlas, TILE.WATER), [st.w, st.h]);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(st.w, st.h), new THREE.MeshStandardMaterial({ map: t, emissive: '#1d4f9a', emissiveIntensity: 0.45, roughness: 0.25, metalness: 0.1 }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(st.x + st.w / 2, 0.015, st.y + st.h / 2);
+      m.receiveShadow = true;
+      this.scene.add(m);
+      this.animated.push((time) => { t.offset.set(Math.sin(time * 0.4) * 0.05, -time * 0.12); });
+      return;
+    }
+    if (st.kind === 'fountain') {
+      const cx = st.x + st.w / 2;
+      const cz = st.y + st.h / 2;
+      const stone = new THREE.MeshStandardMaterial({ map: tex(tileCanvas(this.atlas, TILE.ROCK), [2, 1]), roughness: 0.9 });
+      const basin = new THREE.Mesh(new THREE.CylinderGeometry(st.w / 2, st.w / 2 + 0.1, 0.4, 8), stone);
+      basin.position.set(cx, 0.2, cz);
+      basin.castShadow = basin.receiveShadow = true;
+      const water = new THREE.Mesh(new THREE.CylinderGeometry(st.w / 2 - 0.15, st.w / 2 - 0.15, 0.05, 8), new THREE.MeshStandardMaterial({ color: '#3a78c2', emissive: '#2a6fd0', emissiveIntensity: 0.8 }));
+      water.position.set(cx, 0.41, cz);
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 1.2, 6), stone);
+      pillar.position.set(cx, 0.9, cz);
+      pillar.castShadow = true;
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 2.4, 2.2) }));
+      orb.position.set(cx, 1.65, cz);
+      const light = new THREE.PointLight('#5ee6d8', 6, 7, 1.6);
+      light.position.copy(orb.position);
+      this.scene.add(basin, water, pillar, orb, light);
+      this.animated.push((time) => {
+        orb.position.y = 1.65 + Math.sin(time * 1.6) * 0.08;
+        light.intensity = 5.5 + Math.sin(time * 3.1) * 0.8;
+      });
+      return;
+    }
+    // Prédio: caixa com fachada pintada + telhado de duas águas (ou cone na torre).
+    const depth = st.roofRows + st.wallRows;
+    const tower = st.wallRows >= 5;
+    const rows = tower ? st.wallRows : st.wallRows + 1;
+    const facade = makeFacade(this.atlas, st.w, rows, st.door.x - st.x);
+    const wallTile = tileCanvas(this.atlas, TILE.WALL);
+    const side = new THREE.MeshStandardMaterial({ map: tex(wallTile, [depth, rows]), roughness: 0.95 });
+    const back = new THREE.MeshStandardMaterial({ map: tex(wallTile, [st.w, rows]), roughness: 0.95 });
+    const front = new THREE.MeshStandardMaterial({
+      map: tex(facade.color), emissiveMap: tex(facade.glow), emissive: new THREE.Color(2.2, 1.6, 0.8), roughness: 0.9,
+    });
+    const roofMat = new THREE.MeshStandardMaterial({ map: tex(tileCanvas(this.atlas, st.roof), [1, 1]), roughness: 0.85 });
+    roofMat.map!.wrapS = roofMat.map!.wrapT = THREE.RepeatWrapping;
+
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(st.w, rows, depth), [side, side, back, back, front, back]);
+    body.position.set(0, rows / 2, 0);
+    body.castShadow = body.receiveShadow = true;
+    g.add(body);
+
+    if (tower) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(Math.max(st.w, depth) * 0.78, 3.2, 4), roofMat);
+      cone.rotation.y = Math.PI / 4;
+      cone.position.set(0, rows + 1.6, 0);
+      cone.castShadow = true;
+      g.add(cone);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.2, 0.5) }));
+      beacon.position.set(0, rows + 3.4, 0);
+      g.add(beacon);
+      this.animated.push((time) => { beacon.scale.setScalar(1 + Math.sin(time * 2.3) * 0.18); });
+    } else {
+      const over = 0.35;
+      const hr = 1.2 + depth * 0.12;
+      const shape = new THREE.Shape([new THREE.Vector2(-depth / 2 - over, 0), new THREE.Vector2(depth / 2 + over, 0), new THREE.Vector2(0, hr)]);
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: st.w + over * 2, bevelEnabled: false });
+      geo.rotateY(Math.PI / 2);
+      geo.translate(-(st.w + over * 2) / 2, 0, 0);
+      const roof = new THREE.Mesh(geo, roofMat);
+      roof.position.set(0, rows, 0);
+      roof.castShadow = true;
+      g.add(roof);
+      if (st.placeId === 'taverna') {
+        const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.2, 0.5), side);
+        chimney.position.set(st.w / 2 - 1.2, rows + hr * 0.75, -depth / 4);
+        chimney.castShadow = true;
+        g.add(chimney);
+      }
+      if (st.placeId === 'academia') {
+        // Torrinhas da Academia Arcana.
+        for (const sx of [-1, 1]) {
+          const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, rows + 1.8, 8), side);
+          turret.position.set(sx * (st.w / 2), (rows + 1.8) / 2, depth / 2 - 0.4);
+          turret.castShadow = true;
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.6, 8), roofMat);
+          cap.position.set(sx * (st.w / 2), rows + 1.8 + 0.8, depth / 2 - 0.4);
+          cap.castShadow = true;
+          g.add(turret, cap);
+        }
+      }
+      if (st.placeId === 'biblioteca') {
+        // Livro aberto sobre a porta.
+        const book = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.12), new THREE.MeshStandardMaterial({ color: '#efe1bf', emissive: new THREE.Color(1.4, 1.1, 0.6), emissiveIntensity: 0.6 }));
+        book.position.set(st.door.x - st.x - st.w / 2 + 0.5, rows - 0.15, depth / 2 + 0.12);
+        book.rotation.x = -0.15;
+        g.add(book);
+      }
+    }
+    g.position.set(st.x + st.w / 2, 0, st.y + depth / 2);
+    g.traverse((o) => { o.userData.place = st.placeId; });
+    this.clickables.push(g);
+    this.scene.add(g);
+  }
+
+  private instanced(geo: THREE.BufferGeometry, mat: THREE.Material, items: THREE.Matrix4[], shadow = true) {
+    if (items.length === 0) return;
+    const m = new THREE.InstancedMesh(geo, mat, items.length);
+    items.forEach((mx, i) => m.setMatrixAt(i, mx));
+    m.castShadow = shadow && !this.lowPower;
+    m.receiveShadow = true;
+    this.scene.add(m);
+  }
+
+  private buildTrees() {
+    const { tiles } = this.data.map;
+    const mats = [0, 1].map((v) => new THREE.MeshStandardMaterial({ map: tex(makeTreeSprite(v as 0 | 1)), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 }));
+    const lists: THREE.Matrix4[][] = [[], []];
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(TILT, 0, 0));
+    tiles.forEach((row, y) => row.forEach((id, x) => {
+      if (id !== TILE.TREE) return;
+      const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+      const r = h - Math.floor(h);
+      const s = 1.6 + r * 0.7;
+      const variant = r > 0.55 ? 1 : 0;
+      lists[variant]!.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5 + (r - 0.5) * 0.3, (s * 1.5) / 2, y + 0.55), q, new THREE.Vector3(s, s * 1.5, 1)));
+    }));
+    const geo = new THREE.PlaneGeometry(1, 1);
+    lists.forEach((items, i) => this.instanced(geo, mats[i]!, items));
+  }
+
+  private buildFences() {
+    const { tiles } = this.data.map;
+    const is = (x: number, y: number) => tiles[y]?.[x] === TILE.FENCE || tiles[y]?.[x] === TILE.GATE;
+    const wood = new THREE.MeshStandardMaterial({ color: '#7a4f28', roughness: 1 });
+    const posts: THREE.Matrix4[] = [];
+    const rails: THREE.Matrix4[] = [];
+    const id = new THREE.Quaternion();
+    const rot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+    tiles.forEach((row, y) => row.forEach((t, x) => {
+      if (t === TILE.GATE) {
+        for (const dx of [-0.42, 0.42]) posts.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5 + dx, 0.85, y + 0.5), id, new THREE.Vector3(1.4, 2.8, 1.4)));
+        rails.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5, 1.75, y + 0.5), id, new THREE.Vector3(1.15, 1.6, 1.4)));
+        return;
+      }
+      if (t !== TILE.FENCE) return;
+      posts.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5, 0.3, y + 0.5), id, new THREE.Vector3(1, 1, 1)));
+      for (const h of [0.22, 0.42]) {
+        if (is(x - 1, y) || is(x + 1, y)) rails.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5, h, y + 0.5), id, new THREE.Vector3(1, 1, 1)));
+        if (is(x, y - 1) || is(x, y + 1)) rails.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5, h, y + 0.5), rot, new THREE.Vector3(1, 1, 1)));
+      }
+    }));
+    this.instanced(new THREE.BoxGeometry(0.12, 0.6, 0.12), wood, posts);
+    this.instanced(new THREE.BoxGeometry(1, 0.07, 0.07), wood, rails);
+  }
+
+  private buildRocks() {
+    const { tiles } = this.data.map;
+    const rock = new THREE.MeshStandardMaterial({ map: tex(tileCanvas(this.atlas, TILE.ROCK), [1, 1]), roughness: 1, flatShading: true });
+    const items: THREE.Matrix4[] = [];
+    tiles.forEach((row, y) => row.forEach((t, x) => {
+      if (t !== TILE.ROCK && t !== TILE.CAVE) return;
+      const h = Math.sin(x * 7.1 + y * 3.7) * 1000;
+      const r = h - Math.floor(h);
+      const height = t === TILE.CAVE ? 1.5 : 0.9 + r * 1.4;
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r * 0.6, 0));
+      items.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5, height / 2, y + 0.5), q, new THREE.Vector3(1.05, height, 1.05)));
+      if (t === TILE.CAVE) {
+        const mouth = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.95), new THREE.MeshBasicMaterial({ color: '#07060a' }));
+        mouth.position.set(x + 0.5, 0.48, y - 0.04);
+        mouth.rotation.y = Math.PI;
+        const eyes = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.06), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.3, 0.2) }));
+        eyes.position.set(x + 0.5, 0.62, y - 0.05);
+        eyes.rotation.y = Math.PI;
+        // A entrada fica voltada para o norte (onde chega o caminho).
+        const g = new THREE.Group();
+        g.add(mouth, eyes);
+        g.traverse((o) => { o.userData.place = 'masmorra'; });
+        this.clickables.push(g);
+        this.scene.add(g);
+        this.animated.push((time) => { (eyes.material as THREE.MeshBasicMaterial).color.setRGB(2 + Math.sin(time * 2) * 1.2, 0.25, 0.2); });
+      }
+    }));
+    const geo = new THREE.DodecahedronGeometry(0.55, 0);
+    geo.scale(1, 1 / 1.1, 1);
+    this.instanced(geo, rock, items);
+  }
+
+  private buildBridge() {
+    const { tiles } = this.data.map;
+    const wood = new THREE.MeshStandardMaterial({ color: '#8a5a2b', roughness: 0.9 });
+    tiles.forEach((row, y) => row.forEach((t, x) => {
+      if (t !== TILE.BRIDGE) return;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.1, 1), wood);
+      deck.position.set(x + 0.5, 0.06, y + 0.5);
+      deck.receiveShadow = deck.castShadow = true;
+      this.scene.add(deck);
+      for (const dz of [-0.48, 0.48]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.08, 0.08), wood);
+        rail.position.set(x + 0.5, 0.42, y + 0.5 + dz);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.1), wood);
+        post.position.set(x + 0.5, 0.25, y + 0.5 + dz);
+        rail.castShadow = post.castShadow = true;
+        this.scene.add(rail, post);
+      }
+    }));
+  }
+
+  /** Silhueta da Academia ao norte, além da floresta (cenário). */
+  private buildAcademyBackdrop() {
+    const { map } = this.data;
+    const stone = new THREE.MeshStandardMaterial({ color: '#2a2b45', roughness: 1 });
+    const roof = new THREE.MeshStandardMaterial({ color: '#3a2a5a', roughness: 1 });
+    const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.7, 0.8) });
+    const towers: Array<[number, number, number]> = [[-9, 9, 1.3], [-5, 13, 1.6], [-1.5, 18, 1.9], [2, 14, 1.5], [6, 10, 1.3], [9.5, 7, 1.1], [-12, 6, 1]];
+    const cx = map.width / 2;
+    const z = -7;
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(18, 6, 4), stone);
+    hall.position.set(cx, 3, z + 1);
+    this.scene.add(hall);
+    for (const [dx, h, r] of towers) {
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.1, h, 10), stone);
+      t.position.set(cx + dx, h / 2, z);
+      const c = new THREE.Mesh(new THREE.ConeGeometry(r * 1.35, h * 0.35, 10), roof);
+      c.position.set(cx + dx, h + h * 0.175, z);
+      this.scene.add(t, c);
+      for (let k = 0; k < 3; k++) {
+        const w = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.5), glow);
+        w.position.set(cx + dx + (k - 1) * r * 0.5, h * (0.45 + k * 0.15), z + r + 0.02);
+        this.scene.add(w);
+      }
+    }
+  }
+
+  private buildLights() {
+    const lampGlow = tex(makeGlowSprite('#ffb347'));
+    for (const place of this.data.map.places) {
+      const x = place.door.x + 1.5;
+      const z = place.door.y + 1.35;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.5, 6), new THREE.MeshStandardMaterial({ color: '#2b2118' }));
+      post.position.set(x, 0.75, z);
+      post.castShadow = true;
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 0.22), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.8, 1.8, 0.7) }));
+      lamp.position.set(x, 1.6, z);
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: lampGlow, color: new THREE.Color(1.6, 1.1, 0.6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      halo.scale.set(1.4, 1.4, 1);
+      halo.position.copy(lamp.position);
+      const light = new THREE.PointLight('#ffb062', 9, 8, 1.7);
+      light.position.set(x, 1.7, z);
+      this.scene.add(post, lamp, halo, light);
+      const seed = x * 3.3 + z;
+      this.animated.push((time) => { light.intensity = 8.2 + Math.sin(time * 7 + seed) * 0.6 + Math.sin(time * 13 + seed) * 0.4; });
+    }
+  }
+
+  private buildParticles() {
+    const { map } = this.data;
+    // Lanternas flutuantes.
+    const lantern = tex(makeLanternSprite());
+    const lanterns: THREE.Sprite[] = [];
+    const count = this.lowPower ? 14 : 30;
+    for (let i = 0; i < count; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: lantern, color: new THREE.Color(1.9, 1.4, 0.9), transparent: true, depthWrite: false }));
+      sp.scale.set(0.4, 0.5, 1);
+      sp.position.set(4 + Math.random() * (map.width - 8), 3 + Math.random() * 7, -4 + Math.random() * (map.height + 2));
+      sp.userData.speed = 0.12 + Math.random() * 0.15;
+      sp.userData.phase = Math.random() * 10;
+      lanterns.push(sp);
+      this.scene.add(sp);
+    }
+    // Vagalumes.
+    const n = this.lowPower ? 60 : 160;
+    const pos = new Float32Array(n * 3);
+    const base = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      base[i * 3] = 3 + Math.random() * (map.width - 6);
+      base[i * 3 + 1] = 0.3 + Math.random() * 1.6;
+      base[i * 3 + 2] = 3 + Math.random() * (map.height - 6);
+    }
+    pos.set(base);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const fireflies = new THREE.Points(geo, new THREE.PointsMaterial({
+      map: tex(makeGlowSprite('#d9ff7a')), color: new THREE.Color(2.2, 2.6, 1.1), size: 0.22, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    this.scene.add(fireflies);
+    this.animated.push((time, dt) => {
+      for (const sp of lanterns) {
+        sp.position.y += sp.userData.speed * dt;
+        sp.position.x += Math.sin(time * 0.5 + sp.userData.phase) * 0.004;
+        if (sp.position.y > 12) sp.position.y = 3;
+      }
+      for (let i = 0; i < n; i++) {
+        pos[i * 3] = base[i * 3]! + Math.sin(time * 0.7 + i) * 0.35;
+        pos[i * 3 + 1] = base[i * 3 + 1]! + Math.sin(time * 1.3 + i * 1.7) * 0.25;
+        pos[i * 3 + 2] = base[i * 3 + 2]! + Math.cos(time * 0.6 + i * 0.9) * 0.35;
+      }
+      geo.attributes.position!.needsUpdate = true;
+    });
+  }
+
+  /* ───────────────────────── personagens ───────────────────────── */
+
+  private buildActors() {
+    const { map, player, npcs, mobs } = this.data;
+    const sheets = new Map<string, HTMLCanvasElement>();
+    const sheet = (k: string, make: () => HTMLCanvasElement) => sheets.get(k) ?? sheets.set(k, make()).get(k)!;
+    const shadowGeo = new THREE.CircleGeometry(0.32, 16);
+    const shadowMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.35, depthWrite: false });
+
+    const addView = (id: string, kind: ActorView['kind'], source: HTMLCanvasElement, cols: number, rows: number, size: number, label?: string) => {
+      const t = tex(source);
+      t.repeat.set(1 / cols, 1 / rows);
+      const mat = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissiveMap: t, emissive: new THREE.Color(0.55, 0.55, 0.6) });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
+      mesh.rotation.x = TILT;
+      mesh.castShadow = !this.lowPower;
+      mesh.userData.actor = id;
+      const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+      shadow.rotation.x = -Math.PI / 2;
+      this.scene.add(mesh, shadow);
+      this.clickables.push(mesh);
+      const view: ActorView = { mesh, texture: t, shadow, kind };
+      if (label) view.label = this.makeLabel(label);
+      this.views.set(id, view);
+    };
+
+    this.world.add({ id: PLAYER, kind: 'player', pos: { ...map.spawn }, speed: 4.5 });
+    addView(PLAYER, 'player', sheet(player.classId, () => makeCharacterSheet(CLASS_PALETTES[player.classId] ?? CLASS_PALETTES.guardiao!)), 3, 4, 1.25);
+
+    for (const npc of npcs) {
+      const spot = map.npcSpots[npc.classId];
+      if (!spot) continue;
+      const id = `npc:${npc.id}`;
+      this.world.add({ id, kind: 'npc', pos: { ...spot }, speed: 2, wander: { home: spot, radius: 1, every: 2.6, timer: Math.random() * 2 } });
+      addView(id, 'npc', sheet(npc.classId, () => makeCharacterSheet(CLASS_PALETTES[npc.classId] ?? CLASS_PALETTES.guardiao!)), 3, 4, 1.25, `${npc.name} · Nv ${npc.level}`);
+    }
+
+    const a = map.mobArea;
+    const free: Pos[] = [];
+    for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) if (this.world.isFree({ x, y })) free.push({ x, y });
+    mobs.slice(0, free.length).forEach((mob, i) => {
+      const pos = free[(i * 7) % free.length]!;
+      const id = `mob:${mob.id}`;
+      const diff = MOB_COLORS[mob.difficulty] ? mob.difficulty : 'MEDIUM';
+      this.world.add({ id, kind: 'mob', pos: { ...pos }, speed: 1.5, wander: { home: pos, radius: 2, every: 1.1, timer: Math.random() } });
+      addView(id, 'mob', sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, diff === 'BOSS' ? 1.5 : 1.05);
+    });
+  }
+
+  private makeLabel(text: string): THREE.Sprite {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 96;
+    const ctx = c.getContext('2d')!;
+    ctx.font = '600 44px "IM Fell English", Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = 'rgba(20,12,6,.9)';
+    ctx.strokeText(text, 256, 48);
+    ctx.fillStyle = '#f6e3a1';
+    ctx.fillText(text, 256, 48);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+    sp.scale.set(2.6, 0.49, 1);
+    sp.renderOrder = 10;
+    this.scene.add(sp);
+    return sp;
+  }
+
+  private syncActors(time: number) {
+    for (const [id, v] of this.views) {
+      const a = this.world.get(id)!;
+      const p = this.world.renderPos(id);
+      const x = p.x + 0.5;
+      const z = p.y + 0.5;
+      const size = (v.mesh.geometry as THREE.PlaneGeometry).parameters.height;
+      const bob = v.kind === 'mob' ? Math.abs(Math.sin(time * 3 + x)) * 0.06 : 0;
+      v.mesh.position.set(x, size / 2 - 0.04 + bob, z);
+      v.shadow.position.set(x, 0.02, z + 0.05);
+      if (v.kind === 'mob') {
+        v.texture.offset.set(Math.floor(time * 2.2 + x) % 2 / 2, 0);
+      } else {
+        const moving = a.progress < 1;
+        const col = moving ? WALK_CYCLE[Math.floor(a.progress * 4) % 4]! : 1;
+        v.texture.offset.set(col / 3, 1 - (ROW[a.facing] + 1) / 4);
+      }
+      v.label?.position.set(x, size + 0.35, z);
+    }
+  }
+
+  /* ───────────────────────── entrada e interação ───────────────────────── */
+
+  private bindInput() {
+    const typing = (e: KeyboardEvent) => (e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]');
+    const down = (e: KeyboardEvent) => {
+      if (!this.inputEnabled || typing(e)) return;
+      const dir = KEYS[e.code];
+      if (dir) {
+        e.preventDefault();
+        if (!this.held.includes(dir)) this.held.push(dir);
+        if (!e.repeat) this.tapped = dir;
+        this.world.cancelPath(PLAYER);
+        return;
+      }
+      if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        this.emitInteract(this.world.facingPos(PLAYER));
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      const dir = KEYS[e.code];
+      if (dir) this.held = this.held.filter((d) => d !== dir);
+    };
+    const blur = () => { this.held = []; };
+    const raycaster = new THREE.Raycaster();
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const pointer = (e: PointerEvent) => {
+      if (!this.inputEnabled) return;
+      const r = this.renderer.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, this.camera);
+      const hit = raycaster.intersectObjects(this.clickables, true)[0];
+      let target: Pos | null = null;
+      const place = hit?.object.userData.place as string | undefined;
+      const actor = hit?.object.userData.actor as string | undefined;
+      if (place) target = this.data.map.places.find((p) => p.id === place)?.door ?? null;
+      else if (actor && actor !== PLAYER) target = { ...this.world.get(actor)!.pos };
+      if (!target) {
+        const pt = new THREE.Vector3();
+        if (!raycaster.ray.intersectPlane(groundPlane, pt)) return;
+        target = { x: Math.floor(pt.x), y: Math.floor(pt.z) };
+      }
+      this.world.goTo(PLAYER, target);
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    this.renderer.domElement.addEventListener('pointerdown', pointer);
+    this.disposers.push(() => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+      this.renderer.domElement.removeEventListener('pointerdown', pointer);
+    });
+  }
+
+  private toInteract(t: Target | null): InteractTarget | null {
+    if (!t) return null;
+    if (t.kind === 'place') return { kind: 'place', id: t.id as never };
+    return { kind: t.kind, id: t.id.slice(t.kind.length + 1) };
+  }
+
+  private emitInteract(pos: Pos) {
+    const t = this.toInteract(this.world.targetAt(pos));
+    if (t) gameBus.emit('interact', t);
+  }
+
+  private hintFor(t: InteractTarget | null): string | null {
+    if (!t) return null;
+    if (t.kind === 'place') return this.data.map.places.find((p) => p.id === t.id)?.action ?? null;
+    if (t.kind === 'npc') return `Falar com ${this.data.npcs.find((n) => n.id === t.id)?.name ?? 'colega'}`;
+    return `Enfrentar: ${this.data.mobs.find((m) => m.id === t.id)?.title ?? 'monstro'}`;
+  }
+
+  private updateHint() {
+    const hint = this.hintFor(this.toInteract(this.world.targetAt(this.world.facingPos(PLAYER))));
+    if (hint !== this.lastHint) {
+      this.lastHint = hint;
+      gameBus.emit('hint', hint);
+    }
+  }
+
+  /* ───────────────────────── laço principal ───────────────────────── */
+
+  private resize() {
+    const w = this.host.clientWidth || 1;
+    const h = this.host.clientHeight || 1;
+    this.renderer.setSize(w, h, false);
+    this.composer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private loop = (now: number) => {
+    this.raf = requestAnimationFrame(this.loop);
+    if (document.hidden) {
+      this.last = now;
+      return;
+    }
+    const frame = (now - this.last) / 1000;
+    const dt = Math.min(0.25, frame);
+    this.last = now;
+    const time = now / 1000;
+    this.adaptQuality(frame);
+
+    // Lógica em passos fixos: a velocidade do herói não depende dos quadros por segundo.
+    const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
+    for (let i = 0; i < steps; i++) {
+      const dir = this.held[this.held.length - 1] ?? this.tapped;
+      if (this.inputEnabled && dir && !this.world.isMoving(PLAYER)) {
+        this.world.tryStep(PLAYER, dir);
+        this.tapped = null;
+      }
+      this.world.update(dt / steps);
+    }
+    this.hintTimer -= dt;
+    if (this.hintTimer <= 0) {
+      this.hintTimer = 0.25;
+      this.updateHint();
+    }
+    this.syncActors(time);
+    for (const f of this.animated) f(time, dt);
+
+    // Câmera: segue o herói com suavidade, em ângulo de diorama.
+    const p = this.world.renderPos(PLAYER);
+    const { width, height } = this.data.map;
+    const goal = new THREE.Vector3(THREE.MathUtils.clamp(p.x + 0.5, 6, width - 6), 0, THREE.MathUtils.clamp(p.y + 0.5, 4, height - 3));
+    this.camTarget.lerp(goal, 1 - Math.pow(0.0015, dt));
+    const dist = this.camera.aspect < 1 ? 25 : 19;
+    this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(PITCH) * dist, this.camTarget.z + Math.cos(PITCH) * dist);
+    this.camera.lookAt(this.camTarget.x, 0.6, this.camTarget.z);
+
+    this.composer.render(dt);
+  };
+
+  /** Começa em qualidade alta; se ficar lento de verdade, desliga sombras, miniatura e reduz a resolução. */
+  private adaptQuality(frame: number) {
+    if (this.qualityLocked || this.lowPower || frame <= 0) return;
+    this.fpsSamples.push(frame);
+    if (this.fpsSamples.length < 90) return;
+    const avg = this.fpsSamples.reduce((a, b) => a + b, 0) / this.fpsSamples.length;
+    this.fpsSamples = [];
+    if (avg > 1 / 28) {
+      this.lowPower = true;
+      this.renderer.setPixelRatio(1);
+      this.renderer.shadowMap.enabled = false;
+      this.moon.castShadow = false;
+      if (this.tiltShift) this.tiltShift.blendMode.opacity.value = 0;
+      this.resize();
+    } else {
+      this.qualityLocked = true; // máquina aguenta: para de medir
+    }
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.raf);
+    this.disposers.forEach((f) => f());
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+      for (const mat of mats) {
+        for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
+        mat.dispose();
+      }
+    });
+    this.composer.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}
+
+/**
+ * Qualidade inicial. `?qualidade=alta` ou `?qualidade=leve` na URL forçam um modo;
+ * sem isso, celulares começam leves e o resto começa alto e se adapta.
+ */
+export function qualityPreference(): { lowPower: boolean; lockQuality: boolean } {
+  const q = new URLSearchParams(window.location.search).get('qualidade');
+  if (q === 'alta') return { lowPower: false, lockQuality: true };
+  if (q === 'leve') return { lowPower: true, lockQuality: true };
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  return { lowPower: coarse, lockQuality: false };
+}
+
+export const TILE_PX = TS;

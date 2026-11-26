@@ -35,7 +35,7 @@ describe('Vila da Guilda', () => {
       expect(isWalkable(map, p.door)).toBe(false);
       expect(placeAt(map, p.door)?.id).toBe(p.id);
     }
-    expect(map.places.map((p) => p.id).sort()).toEqual(['arena', 'biblioteca', 'masmorra', 'salao', 'taverna', 'torre']);
+    expect(map.places.map((p) => p.id).sort()).toEqual(['academia', 'arena', 'biblioteca', 'masmorra', 'taverna', 'torre']);
   });
 
   it('colegas e área dos monstros ficam em casas alcançáveis', () => {
@@ -56,5 +56,11 @@ describe('Vila da Guilda', () => {
     expect(directionTo({ x: 1, y: 1 }, { x: 1, y: 0 })).toBe('up');
     expect(directionTo({ x: 1, y: 1 }, { x: 2, y: 1 })).toBe('right');
     expect(directionTo({ x: 1, y: 1 }, { x: 3, y: 1 })).toBeNull();
+  });
+
+  it('cada lugar com porta tem um prédio 3D correspondente (exceto arena e masmorra)', () => {
+    const buildings = map.structures.filter((s) => s.kind === 'building');
+    expect(buildings.map((b) => b.placeId).sort()).toEqual(['academia', 'biblioteca', 'taverna', 'torre']);
+    for (const b of buildings) expect(map.places.find((p) => p.id === b.placeId)?.door).toEqual(b.door);
   });
 });

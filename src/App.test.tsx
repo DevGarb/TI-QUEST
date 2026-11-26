@@ -65,4 +65,15 @@ describe('jornada principal (Fase 1)', () => {
     fireEvent.click(screen.getByText('Substituição de Toner e Baixa no Almoxarifado'));
     expect(screen.getByTestId('grimoire-signature')).toHaveTextContent('Felipe');
   });
+
+  it('a Academia mostra a trilha de PDI do personagem e as aulas', async () => {
+    useGame.getState().loginAsPlayer('char_victor');
+    renderAt('/mundo');
+    await screen.findByTestId('game-canvas');
+    act(() => gameBus.emit('interact', { kind: 'place', id: 'academia' }));
+    const panel = screen.getByRole('dialog', { name: /Academia Arcana/ });
+    expect(panel).toHaveTextContent('Cronograma de projetos com riscos e responsáveis');
+    expect(panel).toHaveTextContent('Missão: PDI 30d — Cronograma com riscos');
+    expect(panel).toHaveTextContent('Aulas da Academia');
+  });
 });
