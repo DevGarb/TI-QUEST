@@ -10,6 +10,8 @@ import { gameBus, type InteractTarget } from './bus';
 import { GridWorld, type Target } from './gridWorld';
 import { TILE, type FacingDir, type Pos, type Structure } from './villageMap';
 import type { WorldData } from './types';
+import type { Appearance } from '../domain/appearance';
+import { LPC_SIZE, composeSheet } from './lpcComposer';
 import { hdBanner, hdFacade, hdGround, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, type WallStyle } from './hdArt';
 import {
   CLASS_PALETTES, MOB_COLORS, TS, makeCharacterSheet, makeGlowSprite,
@@ -43,11 +45,6 @@ function tex(source: HTMLCanvasElement, repeat?: [number, number]): THREE.Canvas
 type SheetKind = 'lpc' | 'proc' | 'mob';
 type ActorView = { mesh: THREE.Mesh; texture: THREE.Texture; shadow: THREE.Mesh; label?: THREE.Sprite; kind: 'player' | 'npc' | 'mob'; sheet: SheetKind; size: number; lift: number };
 
-// Folhas de personagem em pixel art (LPC). Um personagem sem folha usa a arte gerada por código.
-const LPC_SHEETS = import.meta.glob<string>('../assets/sprites/*.png', { eager: true, query: '?url', import: 'default' });
-function lpcSheetUrl(characterId: string): string | undefined {
-  return Object.entries(LPC_SHEETS).find(([path]) => path.endsWith(`/${characterId}.png`))?.[1];
-}
 // Modelos 3D opcionais dos prédios (exportados do Blockbench em .glb).
 const BUILDING_MODELS = import.meta.glob<string>('../assets/models/*.glb', { eager: true, query: '?url', import: 'default' });
 const LPC_ROW: Record<FacingDir, number> = { up: 0, left: 1, down: 2, right: 3 };
@@ -89,7 +86,7 @@ export class Village3D {
     this.renderer.setPixelRatio(this.lowPower ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = !this.lowPower;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.touchAction = 'none';
     host.appendChild(this.renderer.domElement);
@@ -121,6 +118,7 @@ export class Village3D {
     this.camTarget.set(p.x + 0.5, 0, p.y + 0.5);
     this.world.onPlayerChange = () => this.updateHint();
     this.world.onArrive = (pos) => this.emitInteract(pos);
+    this.disposers.push(gameBus.on('cast', ({ color }) => this.castPower(color)));
     this.disposers.push(gameBus.on('input', (on) => {
       this.inputEnabled = on;
       if (!on) this.held = [];
@@ -533,7 +531,7 @@ export class Village3D {
     const shadowMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.35, depthWrite: false });
 
     const loader = new THREE.TextureLoader();
-    const addView = (id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string) => {
+    const addView = (id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc = false) => {
       let t: THREE.Texture;
       if (typeof source === 'string') {
         t = loader.load(source);
@@ -551,7 +549,7 @@ export class Village3D {
       shadow.rotation.x = -Math.PI / 2;
       this.scene.add(mesh, shadow);
       this.clickables.push(mesh);
-      const sheetKind: SheetKind = kind === 'mob' ? 'mob' : typeof source === 'string' ? 'lpc' : 'proc';
+      const sheetKind: SheetKind = kind === 'mob' ? 'mob' : lpc || typeof source === 'string' ? 'lpc' : 'proc';
       // Na folha LPC o personagem ocupa ~75% da altura do quadro e os pés ficam a ~4px da borda.
       const lift = sheetKind === 'lpc' ? -size * 0.06 : -0.04;
       const view: ActorView = { mesh, texture: t, shadow, kind, sheet: sheetKind, size, lift };
@@ -560,19 +558,31 @@ export class Village3D {
     };
 
     this.world.add({ id: PLAYER, kind: 'player', pos: { ...map.spawn }, speed: 4.5 });
-    const look = (characterId: string, classId: string, label?: string, id = characterId) => {
-      const url = lpcSheetUrl(characterId);
-      if (url) addView(id, id === PLAYER ? 'player' : 'npc', url, 9, 9, 2.1, label);
-      else addView(id, id === PLAYER ? 'player' : 'npc', sheet(classId, () => makeCharacterSheet(CLASS_PALETTES[classId] ?? CLASS_PALETTES.guardiao!)), 3, 4, 1.25, label);
+    // Herói com aparência LPC: a folha é montada no navegador e desenhada quando fica pronta.
+    const look = (appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => {
+      const kind = id === PLAYER ? 'player' : 'npc';
+      if (!appearance) {
+        addView(id, kind, sheet(classId, () => makeCharacterSheet(CLASS_PALETTES[classId] ?? CLASS_PALETTES.guardiao!)), 3, 4, 1.25, label);
+        return;
+      }
+      const target = document.createElement('canvas');
+      target.width = target.height = LPC_SIZE;
+      addView(id, kind, target, 9, 9, 2.1, label, true);
+      composeSheet(appearance)
+        .then((ready) => {
+          target.getContext('2d')!.drawImage(ready, 0, 0);
+          this.views.get(id)!.texture.needsUpdate = true;
+        })
+        .catch((err) => console.error('Falha ao montar o herói', err));
     };
-    look(player.id, player.classId, undefined, PLAYER);
+    look(player.appearance, player.classId, undefined, PLAYER);
 
     for (const npc of npcs) {
       const spot = map.npcSpots[npc.classId];
       if (!spot) continue;
       const id = `npc:${npc.id}`;
       this.world.add({ id, kind: 'npc', pos: { ...spot }, speed: 2, wander: { home: spot, radius: 1, every: 2.6, timer: Math.random() * 2 } });
-      look(npc.id, npc.classId, `${npc.name} · Nv ${npc.level}`, id);
+      look(npc.appearance, npc.classId, `${npc.name} · Nv ${npc.level}`, id);
     }
 
     const a = map.mobArea;
@@ -765,7 +775,7 @@ export class Village3D {
     }
     this.frameDt = dt;
     this.syncActors(time);
-    for (const f of this.animated) f(time, dt);
+    for (const f of [...this.animated]) f(time, dt);
 
     // Câmera: segue o herói com suavidade, em ângulo de diorama.
     const p = this.world.renderPos(PLAYER);
@@ -778,6 +788,57 @@ export class Village3D {
 
     this.composer.render(dt);
   };
+
+  /** Efeito visual de um poder: gesto de feitiço, anel de runas, faíscas subindo e clarão. */
+  private castPower(color: string) {
+    const now = performance.now() / 1000;
+    this.castUntil = now + CAST_TIME;
+    const p = this.world.renderPos(PLAYER);
+    const x = p.x + 0.5;
+    const z = p.y + 0.5;
+    const c = new THREE.Color(color).multiplyScalar(2.4);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.5, 40), new THREE.MeshBasicMaterial({ color: c, transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, 0.05, z);
+    const n = 70;
+    const pos = new Float32Array(n * 3);
+    const vel: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      pos.set([x + Math.cos(a) * 0.3, 0.3 + Math.random() * 0.6, z + Math.sin(a) * 0.3], i * 3);
+      vel.push(Math.cos(a) * (0.6 + Math.random()), 1.2 + Math.random() * 1.8, Math.sin(a) * (0.6 + Math.random()));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const sparks = new THREE.Points(geo, new THREE.PointsMaterial({ color: c, size: 0.16, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const light = new THREE.PointLight(color, 14, 7, 1.6);
+    light.position.set(x, 1.4, z);
+    this.scene.add(ring, sparks, light);
+    const start = now;
+    const fx = (time: number, dt: number) => {
+      const t = (time - start) / 1.2;
+      if (t >= 1) {
+        this.scene.remove(ring, sparks, light);
+        ring.geometry.dispose();
+        (ring.material as THREE.Material).dispose();
+        geo.dispose();
+        (sparks.material as THREE.Material).dispose();
+        this.animated.splice(this.animated.indexOf(fx), 1);
+        return;
+      }
+      ring.scale.setScalar(1 + t * 4);
+      (ring.material as THREE.MeshBasicMaterial).opacity = 1 - t;
+      for (let i = 0; i < n; i++) {
+        pos[i * 3] = pos[i * 3]! + vel[i * 3]! * dt;
+        pos[i * 3 + 1] = pos[i * 3 + 1]! + vel[i * 3 + 1]! * dt;
+        pos[i * 3 + 2] = pos[i * 3 + 2]! + vel[i * 3 + 2]! * dt;
+      }
+      geo.attributes.position!.needsUpdate = true;
+      (sparks.material as THREE.PointsMaterial).opacity = 1 - t;
+      light.intensity = 14 * (1 - t);
+    };
+    this.animated.push(fx);
+  }
 
   /** Começa em qualidade alta; se ficar lento de verdade, desliga sombras, miniatura e reduz a resolução. */
   private adaptQuality(frame: number) {

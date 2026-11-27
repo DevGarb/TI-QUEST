@@ -1,4 +1,5 @@
 // Modelo de dados — baseado na seção 14.3 do GDD (status: PROPOSTO).
+import type { Appearance } from './appearance';
 
 export type UserRole = 'PLAYER' | 'GAME_MASTER';
 
@@ -33,6 +34,8 @@ export type Character = {
   jobTitle: string;
   classId: ClassId;
   avatarId: string;
+  /** Aparência do herói (camadas LPC). Sem ela, usa o visual sugerido da classe. */
+  appearance?: Appearance;
   title?: string;
   isActive: boolean;
   skillPoints: number;

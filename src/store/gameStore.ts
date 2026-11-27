@@ -1,12 +1,13 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Character, ClassId, Quest, UserRole, XpLedgerEntry } from '../domain/types';
+import { CLASS_LOOK, normalizeAppearance, type Appearance } from '../domain/appearance';
 import { SEED_CHARACTERS, SEED_QUESTS, buildSeedLedger } from '../domain/seed';
 import type { GrimoireEntry } from '../domain/grimoire';
 import { SEED_GRIMOIRE } from '../domain/grimoireSeed';
 
 export const STORAGE_KEY = 'ti-quest:state';
-export const STORAGE_VERSION = 3;
+export const STORAGE_VERSION = 4;
 
 export type Session = { role: UserRole; characterId: string | null };
 
@@ -16,9 +17,10 @@ export type NewCharacterInput = {
   classId: ClassId;
   avatarId: string;
   title?: string;
+  appearance?: Appearance;
 };
 
-export type CharacterPatch = Partial<Pick<Character, 'employeeDisplayName' | 'avatarId' | 'title'>>;
+export type CharacterPatch = Partial<Pick<Character, 'employeeDisplayName' | 'avatarId' | 'title' | 'appearance'>>;
 
 type GameState = {
   session: Session;
@@ -80,6 +82,7 @@ export const useGame = create<GameState>()(
           jobTitle: input.jobTitle.trim() || 'Colaborador de TI',
           classId: input.classId,
           avatarId: input.avatarId,
+          appearance: normalizeAppearance(input.appearance ?? CLASS_LOOK[input.classId]),
           title: input.title?.trim() || undefined,
           isActive: true,
           skillPoints: 1,
@@ -100,6 +103,7 @@ export const useGame = create<GameState>()(
                     ? { employeeDisplayName: patch.employeeDisplayName.trim() }
                     : {}),
                   ...(patch.avatarId ? { avatarId: patch.avatarId } : {}),
+                  ...(patch.appearance ? { appearance: normalizeAppearance(patch.appearance) } : {}),
                   ...(patch.title !== undefined ? { title: patch.title.trim() || undefined } : {}),
                 }
               : c,

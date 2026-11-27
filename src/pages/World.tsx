@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Award, BookOpen, Compass, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
+import { Award, BookOpen, Compass, Lock, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { CLASSES } from '../domain/classes';
@@ -13,7 +13,10 @@ import Grimoire from './Grimoire';
 import CharacterProfile from './CharacterProfile';
 import { TRAININGS, milestonesOf, type PdiStatus } from '../domain/pdi';
 import { ATTRIBUTE_LABELS } from '../domain/classes';
-import spriteCredits from '../assets/sprites/credits.json';
+import spriteCredits from '../assets/lpc/credits.json';
+import { CLASS_LOOK } from '../domain/appearance';
+import { isUnlocked, powersOf, type Power } from '../domain/powers';
+import PowerIcon from '../components/PowerIcon';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
 const GameCanvas = lazy(() => import('../game/GameCanvas'));
@@ -61,10 +64,10 @@ function WorldScreen() {
   // Os dados do mundo são montados uma vez ao entrar.
   const [worldData] = useState<WorldData>(() => ({
     map: buildVillage(),
-    player: { id: active.id, name: active.employeeDisplayName, classId: active.classId },
+    player: { id: active.id, name: active.employeeDisplayName, classId: active.classId, appearance: active.appearance ?? CLASS_LOOK[active.classId] },
     npcs: characters
       .filter((c) => c.id !== active.id && c.isActive)
-      .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: levelFromXp(totalXp(ledger, c.id)) })),
+      .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: levelFromXp(totalXp(ledger, c.id)), appearance: c.appearance ?? CLASS_LOOK[c.classId] })),
     mobs: mobs.map((q) => ({ id: q.id, title: q.title, difficulty: q.difficulty })),
   }));
 
@@ -175,8 +178,11 @@ function WorldScreen() {
         </p>
       )}
 
+      {/* Barra de poderes */}
+      {!paused && <PowerBar classId={active.classId} level={progress.level} />}
+
       {/* Menu flutuante */}
-      <nav className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 p-4" style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }} aria-label="Menu do jogo">
+      <nav className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 p-4 [&>*]:pointer-events-auto" style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }} aria-label="Menu do jogo">
         {menuOpen && (
           <div className="hud-frame flex flex-wrap justify-center gap-1 p-2">
             {MENU.map(({ id, label, key, icon: Icon }) => (
@@ -433,5 +439,66 @@ function DialogBox({ dialog, onClose }: { dialog: Dialog; onClose: () => void })
         </div>
       </div>
     </div>
+  );
+}
+
+function PowerBar({ classId, level }: { classId: Parameters<typeof powersOf>[0]; level: number }) {
+  const powers = powersOf(classId);
+  const [toast, setToast] = useState<Power | null>(null);
+  const [cooldown, setCooldown] = useState<string | null>(null);
+
+  const cast = useCallback(
+    (p: Power) => {
+      if (!isUnlocked(p, level) || cooldown) return;
+      gameBus.emit('cast', { powerId: p.id, color: p.color });
+      setToast(p);
+      setCooldown(p.id);
+      window.setTimeout(() => setCooldown(null), 900);
+      window.setTimeout(() => setToast((t) => (t?.id === p.id ? null : t)), 2200);
+    },
+    [level, cooldown],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= powers.length) cast(powers[n - 1]!);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [powers, cast]);
+
+  return (
+    <>
+      {toast && (
+        <div className="pointer-events-none absolute inset-x-0 top-24 flex justify-center px-4">
+          <div className="hud-frame flex items-center gap-2 px-4 py-2" style={{ boxShadow: `0 0 24px ${toast.color}66` }}>
+            <PowerIcon power={toast} />
+            <span className="font-tome text-sm font-bold">{toast.name}</span>
+          </div>
+        </div>
+      )}
+      <div className="absolute bottom-20 right-3 flex gap-1.5 sm:bottom-4 sm:right-4" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }} aria-label="Poderes">
+        {powers.map((p, i) => {
+          const open = isUnlocked(p, level);
+          return (
+            <button
+              key={p.id}
+              onClick={() => cast(p)}
+              disabled={!open}
+              title={open ? `${p.name} — ${p.effect}` : `${p.name}: libera no nível ${p.unlockLevel}`}
+              aria-label={open ? `Lançar ${p.name} (tecla ${i + 1})` : `${p.name} bloqueado até o nível ${p.unlockLevel}`}
+              className={`hud-frame relative grid h-12 w-12 place-items-center !rounded-md transition sm:h-14 sm:w-14 ${open ? 'hover:brightness-125' : 'opacity-55'} ${cooldown === p.id ? 'scale-95' : ''}`}
+              style={open ? { boxShadow: `inset 0 0 14px ${p.color}44` } : undefined}
+            >
+              {open ? <PowerIcon power={p} className="h-6 w-6" /> : <Lock className="h-4 w-4 text-parchment/50" />}
+              <span className="absolute left-1 top-0.5 font-tome text-[10px] text-parchment/60">{i + 1}</span>
+              {!open && <span className="absolute bottom-0.5 right-1 font-tome text-[9px] text-gilt/80">Nv{p.unlockLevel}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </>
   );
 }

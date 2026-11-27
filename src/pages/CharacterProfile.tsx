@@ -1,14 +1,16 @@
-import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Lock, Pencil, ScrollText } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { useCharacterProgress } from '../store/selectors';
 import { CLASSES, CLASS_LIST } from '../domain/classes';
-import { AVATARS } from '../domain/avatars';
 import { computeAttributes } from '../domain/progression';
 import { pagesByAuthor } from '../domain/grimoire';
+import { CLASS_LOOK } from '../domain/appearance';
+import { isUnlocked, powersOf } from '../domain/powers';
+import SpritePreview from '../components/SpritePreview';
+import PowerIcon from '../components/PowerIcon';
 import type { ClassId } from '../domain/types';
-import { Avatar, AttributeBars, ClassBadge, LevelBadge, Panel, XpBar, classColor } from '../components/ui';
+import { AttributeBars, ClassBadge, LevelBadge, Panel, XpBar, classColor } from '../components/ui';
 
 export default function CharacterProfile({ id: idProp, embedded }: { id?: string; embedded?: boolean } = {}) {
   const params = useParams();
@@ -18,7 +20,6 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
   const allLedger = useGame((s) => s.ledger);
   const grimoire = useGame((s) => s.grimoire);
   const progress = useCharacterProgress(id);
-  const [editing, setEditing] = useState(false);
 
   if (!character) {
     return (
@@ -47,7 +48,9 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
       <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
         <Panel>
           <div className="flex flex-col gap-6 sm:flex-row">
-            <Avatar avatarId={character.avatarId} size={140} ring={cls.color} />
+            <div className={`grid h-[150px] w-[150px] shrink-0 place-items-center rounded-xl bg-black/40 ring-2 ${classColor.ring[cls.color]}`}>
+              <SpritePreview appearance={character.appearance ?? CLASS_LOOK[character.classId]} size={144} />
+            </div>
             <div className="min-w-0 flex-1 space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -68,13 +71,12 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
               <p className="text-sm text-slate-300">{cls.tagline}</p>
               <XpBar progress={progress} showNumbers={canSeePrivate} />
               {(isOwner || isGM) && (
-                <button className="btn-ghost text-xs" onClick={() => setEditing((v) => !v)}>
-                  <Pencil className="h-3.5 w-3.5" /> {editing ? 'Fechar edição' : 'Editar aparência'}
-                </button>
+                <Link className="btn-ghost text-xs" to={`/criar/${character.id}`}>
+                  <Pencil className="h-3.5 w-3.5" /> Editar aparência
+                </Link>
               )}
             </div>
           </div>
-          {editing && <EditCharacter id={character.id} onDone={() => setEditing(false)} />}
         </Panel>
 
         <Panel title="Atributos">
@@ -110,6 +112,24 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
           {isGM && <GmClassAssign id={character.id} current={character.classId} />}
         </Panel>
 
+        <Panel title="Poderes" className="lg:col-span-2">
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {powersOf(character.classId).map((p) => {
+              const open = isUnlocked(p, progress.level);
+              return (
+                <li key={p.id} className={`flex gap-3 rounded-lg border p-3 ${open ? 'border-line bg-panel-2' : 'border-line/60 opacity-60'}`}>
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-black/40">{open ? <PowerIcon power={p} /> : <Lock className="h-4 w-4 text-slate-500" />}</span>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-100">{p.name}{p.ultimate ? ' · Supremo' : ''}</p>
+                    <p className="text-sm text-slate-400">{p.effect}</p>
+                    <p className="text-xs text-slate-500">{open ? 'Liberado' : `Libera no nível ${p.unlockLevel}`} · Na TI: {p.realSkill}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Panel>
+
         <Panel title="Histórico de XP (ledger)" action={<ScrollText className="h-4 w-4 text-slate-500" />}>
           {!canSeePrivate ? (
             <p className="flex items-center gap-2 text-sm text-slate-500"><Lock className="h-4 w-4" /> Visível apenas ao próprio jogador e ao Game Master.</p>
@@ -136,41 +156,6 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
         </Panel>
       </div>
     </div>
-  );
-}
-
-function EditCharacter({ id, onDone }: { id: string; onDone: () => void }) {
-  const c = useGame((s) => s.characters.find((x) => x.id === id))!;
-  const update = useGame((s) => s.updateCharacter);
-  const [name, setName] = useState(c.employeeDisplayName);
-  const [title, setTitle] = useState(c.title ?? '');
-  const [avatarId, setAvatarId] = useState(c.avatarId);
-  return (
-    <form
-      className="mt-6 space-y-4 border-t border-line pt-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        update(id, { employeeDisplayName: name, title, avatarId });
-        onDone();
-      }}
-    >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="text-sm"><span className="mb-1 block text-slate-300">Nome exibido</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} /></label>
-        <label className="text-sm"><span className="mb-1 block text-slate-300">Título</span><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={40} /></label>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {AVATARS.map((a) => (
-          <button type="button" key={a.id} onClick={() => setAvatarId(a.id)} aria-pressed={avatarId === a.id} aria-label={a.label}
-            className={`rounded-xl p-0.5 ${avatarId === a.id ? 'ring-2 ring-neon-cyan' : 'opacity-60 hover:opacity-100'}`}>
-            <Avatar avatarId={a.id} size={40} />
-          </button>
-        ))}
-      </div>
-      <div className="flex justify-end gap-2">
-        <button type="button" className="btn-ghost" onClick={onDone}>Cancelar</button>
-        <button type="submit" className="btn-primary" disabled={name.trim().length < 2}>Salvar</button>
-      </div>
-    </form>
   );
 }
 

@@ -12,6 +12,8 @@ type Events = {
   interact: InteractTarget;
   /** React → jogo: liga/desliga o controle do personagem (janela aberta). */
   input: boolean;
+  /** React → jogo: lançar um poder (efeito visual no herói). */
+  cast: { powerId: string; color: string };
 };
 
 type Handler<T> = (payload: T) => void;

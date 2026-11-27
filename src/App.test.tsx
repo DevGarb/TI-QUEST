@@ -87,4 +87,20 @@ describe('jornada principal (Fase 1)', () => {
     expect(panel).toHaveTextContent('Liberated Pixel Cup');
     expect(panel).toHaveTextContent('CC-BY-SA');
   });
+
+  it('cria um herói com aparência e entra no mundo com ele', async () => {
+    renderAt('/characters');
+    fireEvent.click(screen.getByText('Novo personagem'));
+    expect(screen.getByRole('heading', { name: 'Criar Herói' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Nome do herói'), { target: { value: 'Marina' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardião da Infraestrutura' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Feminino' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chanel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Criar herói' }));
+    expect(await screen.findByTestId('game-canvas')).toBeInTheDocument();
+    const marina = useGame.getState().characters.find((c) => c.employeeDisplayName === 'Marina')!;
+    expect(marina.classId).toBe('guardiao');
+    expect(marina.appearance).toMatchObject({ body: 'female', outfit: 'leather' });
+    expect(screen.getByRole('button', { name: /Lançar Diagnóstico Rápido/ })).toBeInTheDocument();
+  });
 });

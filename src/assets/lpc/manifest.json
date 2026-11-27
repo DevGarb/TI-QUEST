@@ -1,0 +1,165 @@
+{
+ "body_male": {
+  "z": 10,
+  "material": "body",
+  "variants": null
+ },
+ "head_male": {
+  "z": 100,
+  "material": "body",
+  "variants": null
+ },
+ "tunic_male": {
+  "z": 35,
+  "material": "cloth",
+  "variants": null
+ },
+ "leather_male": {
+  "z": 60,
+  "material": null,
+  "variants": null
+ },
+ "pants_male": {
+  "z": 20,
+  "material": "cloth",
+  "variants": null
+ },
+ "shoes_male": {
+  "z": 15,
+  "material": "cloth",
+  "variants": null
+ },
+ "boots_male": {
+  "z": 25,
+  "material": "cloth",
+  "variants": null
+ },
+ "body_female": {
+  "z": 10,
+  "material": "body",
+  "variants": null
+ },
+ "head_female": {
+  "z": 100,
+  "material": "body",
+  "variants": null
+ },
+ "tunic_female": {
+  "z": 35,
+  "material": "cloth",
+  "variants": null
+ },
+ "leather_female": {
+  "z": 60,
+  "material": null,
+  "variants": null
+ },
+ "pants_female": {
+  "z": 20,
+  "material": "cloth",
+  "variants": null
+ },
+ "shoes_female": {
+  "z": 15,
+  "material": "cloth",
+  "variants": null
+ },
+ "boots_female": {
+  "z": 25,
+  "material": "cloth",
+  "variants": null
+ },
+ "eyes": {
+  "z": 105,
+  "material": null,
+  "variants": [
+   "brown",
+   "blue",
+   "green",
+   "gray"
+  ]
+ },
+ "hair_long": {
+  "z": 120,
+  "material": "hair",
+  "variants": null
+ },
+ "hair_parted": {
+  "z": 120,
+  "material": "hair",
+  "variants": null
+ },
+ "hair_plain": {
+  "z": 120,
+  "material": "hair",
+  "variants": null
+ },
+ "hair_bob": {
+  "z": 120,
+  "material": "hair",
+  "variants": null
+ },
+ "hair_messy1": {
+  "z": 120,
+  "material": "hair",
+  "variants": null
+ },
+ "hair_buzzcut": {
+  "z": 120,
+  "material": "hair",
+  "variants": null
+ },
+ "beard": {
+  "z": 110,
+  "material": "hair",
+  "variants": null
+ },
+ "robe_female": {
+  "z": 35,
+  "material": null,
+  "variants": [
+   "purple",
+   "blue",
+   "red",
+   "forest_green",
+   "black",
+   "white"
+  ]
+ },
+ "belt_robe_female": {
+  "z": 70,
+  "material": null,
+  "variants": [
+   "white"
+  ]
+ },
+ "cape_bg": {
+  "z": 5,
+  "material": "cloth",
+  "variants": null
+ },
+ "cape_fg": {
+  "z": 85,
+  "material": "cloth",
+  "variants": null
+ },
+ "hat_wizard": {
+  "z": 130,
+  "material": null,
+  "variants": [
+   "purple",
+   "blue",
+   "red",
+   "teal",
+   "black",
+   "forest"
+  ]
+ },
+ "glasses": {
+  "z": 115,
+  "material": null,
+  "variants": [
+   "black"
+  ]
+ }
+}

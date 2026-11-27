@@ -5,22 +5,26 @@ Densidade: **32 pixels por casa do mapa** (personagens em quadros de 64×64).
 
 | O quê | Ferramenta (grátis) | Onde entra no jogo |
 |---|---|---|
-| Personagens e animações | **Universal LPC Spritesheet Character Generator** (navegador) | `src/assets/sprites/<id_do_personagem>.png` |
+| Personagens e animações | **Universal LPC** (camadas) + tela **Criar Herói** do jogo | `src/assets/lpc/` (camadas) montadas no navegador |
 | Retoques em sprites (cor, acessório, expressão) | **Pixelorama** ou **LibreSprite** | o mesmo PNG, mantendo a grade de quadros |
 | Prédios 3D | **Blockbench** | `src/assets/models/<lugar>.glb` (ver `src/assets/models/LEIAME.md`) |
 | Texturas de parede, telhado, chão | Pixelorama/LibreSprite, ou código em `src/game/hdArt.ts` | `hdArt.ts` hoje; trocável por PNG |
 
-## Personagens (LPC)
+## Personagens (LPC) e a tela de criação
 
-As folhas atuais foram montadas por `tools/build_lpc_sprites.py`, que junta as camadas oficiais do LPC
-(corpo, cabeça, olhos, cabelo, roupa, capa, chapéu) e aplica as paletas de cor do próprio projeto.
+As camadas LPC (corpo, cabeça, olhos, 6 cabelos, barba, túnica, couro, manto, calça, sapato, bota, capa,
+chapéu de mago, óculos) ficam em `src/assets/lpc/`, uma folha por camada, preparadas por:
 
 ```
-python3 -I tools/build_lpc_sprites.py <repo_lpc> <pasta_saida>
+python3 -I tools/build_lpc_layers.py <repo_lpc> src/assets/lpc
 ```
 
-Para mudar a aparência de alguém, edite a receita em `CHARS` no script (peças e cores) e rode de novo.
-Também dá para montar no site do gerador e exportar — desde que a folha final siga este formato:
+O jogo **monta o herói no navegador** (`src/game/lpcComposer.ts`) a partir da aparência escolhida na tela
+**Criar Herói** (`/criar`), recolorindo pele, cabelo e tecidos com as paletas oficiais do LPC.
+Para acrescentar uma peça nova: inclua no `tools/build_lpc_layers.py`, rode o script e exponha a opção em
+`src/domain/appearance.ts`.
+
+Formato de cada folha (quadros 64×64):
 
 | Linhas | Animação | Quadros |
 |---|---|---|
@@ -28,11 +32,11 @@ Também dá para montar no site do gerador e exportar — desde que a folha fina
 | 4–7 | lançar feitiço (mesma ordem) | 7 |
 | 8 | levar dano | 6 |
 
-Um personagem sem folha própria (ex.: criado na hora) usa a arte gerada por código até ganhar a sua.
+Retoques feitos no Pixelorama/LibreSprite devem manter essa grade.
 
 ### Licença e créditos (obrigatório)
-A arte LPC é livre para uso, inclusive comercial, **com atribuição**: o jogo mostra os autores na tela
-**Menu → Créditos**, lida de `src/assets/sprites/credits.json` (gerado pelo script). Algumas peças são CC-BY-SA/GPL:
+A arte LPC é livre para uso, inclusive comercial, **com atribuição**: o jogo mostra os autores em
+**Menu → Créditos**, lidos de `src/assets/lpc/credits.json` (gerado pelo script). Algumas peças são CC-BY-SA/GPL:
 desenhos derivados delas seguem a mesma licença. Não remova a tela de créditos.
 
 ## Prédios (Blockbench)
