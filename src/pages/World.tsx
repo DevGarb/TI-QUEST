@@ -17,12 +17,16 @@ import spriteCredits from '../assets/lpc/credits.json';
 import { CLASS_LOOK } from '../domain/appearance';
 import { isUnlocked, powersOf, type Power } from '../domain/powers';
 import PowerIcon from '../components/PowerIcon';
+import { archetypeFor } from '../domain/monsters';
+import type { BattleResult } from './Battle';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
 const GameCanvas = lazy(() => import('../game/GameCanvas'));
+const BattleScreen = lazy(() => import('./Battle'));
 
 type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra';
-type Dialog = { speaker: string; lines: string[] };
+type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }> };
+type BattleSetup = { questId: string; practice: boolean };
 
 const OPEN = new Set(['AVAILABLE', 'ASSIGNED', 'IN_PROGRESS', 'AWAITING_VALIDATION']);
 const DIFFICULTY: Record<Quest['difficulty'], string> = { EASY: 'Fraco', MEDIUM: 'Comum', HARD: 'Perigoso', BOSS: 'Chefe' };
@@ -58,6 +62,7 @@ function WorldScreen() {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [battle, setBattle] = useState<BattleSetup | null>(null);
 
   const mobs = useMemo(() => quests.filter((q) => (q.type === 'TICKET' || q.type === 'BOSS') && OPEN.has(q.status)), [quests]);
 
@@ -68,12 +73,18 @@ function WorldScreen() {
     npcs: characters
       .filter((c) => c.id !== active.id && c.isActive)
       .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: levelFromXp(totalXp(ledger, c.id)), appearance: c.appearance ?? CLASS_LOOK[c.classId] })),
-    mobs: mobs.map((q) => ({ id: q.id, title: q.title, difficulty: q.difficulty })),
+    mobs: mobs.map((q) => ({ id: q.id, title: q.title, difficulty: q.difficulty, archetype: archetypeFor(`${q.title} ${q.region}`).id })),
   }));
 
-  const paused = panel !== null || dialog !== null;
+  const paused = panel !== null || dialog !== null || battle !== null;
+  const startBattle = useCallback((questId: string, practice: boolean) => {
+    setDialog(null);
+    setPanel(null);
+    setBattle({ questId, practice });
+  }, []);
   useEffect(() => gameBus.emit('input', !paused), [paused]);
   useEffect(() => gameBus.on('hint', setHint), []);
+  useEffect(() => gameBus.emit('overlay', battle !== null), [battle]);
 
   const onInteract = useCallback(
     (t: InteractTarget) => {
@@ -95,13 +106,18 @@ function WorldScreen() {
       } else {
         const q = quests.find((x) => x.id === t.id);
         if (!q) return;
+        const a = archetypeFor(`${q.title} ${q.region}`);
         setDialog({
           speaker: q.difficulty === 'BOSS' ? 'Chefe à vista!' : 'Um monstro bloqueia o caminho',
-          lines: [`${q.title} — ${DIFFICULTY[q.difficulty]}, ${q.region}.`, 'A batalha por turnos chega na próxima fase. Por enquanto, resolva o chamado de verdade e peça a validação ao Mestre.'],
+          lines: [`${a.name}, que ${a.epithet}. ${DIFFICULTY[q.difficulty]} · nasceu do chamado “${q.title}”.`, 'A batalha é recreativa: o XP vem quando o chamado for resolvido de verdade e o Mestre validar.'],
+          actions: [
+            { label: 'Enfrentar', primary: true, run: () => startBattle(q.id, false) },
+            { label: 'Treinar (todos os poderes)', run: () => startBattle(q.id, true) },
+          ],
         });
       }
     },
-    [characters, ledger, quests],
+    [characters, ledger, quests, startBattle],
   );
   useEffect(() => gameBus.on('interact', onInteract), [onInteract]);
 
@@ -109,6 +125,7 @@ function WorldScreen() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
+      if (battle) return;
       if (el.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (e.key === 'Escape') {
         if (dialog) setDialog(null);
@@ -116,7 +133,7 @@ function WorldScreen() {
         else setMenuOpen((v) => !v);
         return;
       }
-      if (dialog && (e.key === 'e' || e.key === 'E' || e.key === 'Enter' || e.key === ' ')) {
+      if (dialog && !dialog.actions && (e.key === 'e' || e.key === 'E' || e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
         setDialog(null);
         return;
@@ -127,7 +144,7 @@ function WorldScreen() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dialog, panel]);
+  }, [dialog, panel, battle]);
 
   const cls = CLASSES[active.classId];
 
@@ -217,9 +234,27 @@ function WorldScreen() {
       {dialog && <DialogBox dialog={dialog} onClose={() => setDialog(null)} />}
       {panel && (
         <PanelWindow title={PANEL_TITLES[panel]} onClose={() => setPanel(null)} wide={panel === 'grimorio' || panel === 'ficha'}>
-          <PanelContent id={panel} characterId={active.id} mobs={mobs} />
+          <PanelContent id={panel} characterId={active.id} mobs={mobs} onFight={(id) => startBattle(id, false)} />
         </PanelWindow>
       )}
+      {battle && (() => {
+        const q = quests.find((x) => x.id === battle.questId);
+        if (!q) return null;
+        return (
+          <Suspense fallback={<div className="fixed inset-0 z-30 grid place-items-center bg-black/80 font-tome text-xl text-gilt">Preparando a arena…</div>}>
+            <BattleScreen
+              quest={q}
+              character={active}
+              level={progress.level}
+              practice={battle.practice}
+              onExit={(r: BattleResult) => {
+                setBattle(null);
+                if (r === 'FLED') setHint(null);
+              }}
+            />
+          </Suspense>
+        );
+      })()}
     </div>
   );
 }
@@ -258,7 +293,7 @@ function PanelWindow({ title, onClose, wide, children }: { title: string; onClos
   );
 }
 
-function PanelContent({ id, characterId, mobs }: { id: PanelId; characterId: string; mobs: Quest[] }) {
+function PanelContent({ id, characterId, mobs, onFight }: { id: PanelId; characterId: string; mobs: Quest[]; onFight: (questId: string) => void }) {
   switch (id) {
     case 'ficha':
       return <div className="font-sans"><CharacterProfile id={characterId} embedded /></div>;
@@ -267,7 +302,7 @@ function PanelContent({ id, characterId, mobs }: { id: PanelId; characterId: str
     case 'grimorio':
       return <div className="font-sans"><Grimoire /></div>;
     case 'torre':
-      return <TowerPanel mobs={mobs} />;
+      return <TowerPanel mobs={mobs} characterId={characterId} onFight={onFight} />;
     case 'academia':
       return <AcademyPanel characterId={characterId} />;
     case 'creditos':
@@ -404,21 +439,32 @@ function CreditsPanel() {
   );
 }
 
-function TowerPanel({ mobs }: { mobs: Quest[] }) {
+function TowerPanel({ mobs, characterId, onFight }: { mobs: Quest[]; characterId: string; onFight: (questId: string) => void }) {
+  const battles = useGame((s) => s.battles);
   if (mobs.length === 0) return <Notice icon={<Compass className="h-8 w-8" />}>Nenhum monstro rondando a Torre. Todos os chamados estão resolvidos.</Notice>;
   return (
     <div className="space-y-3">
-      <p className="text-[17px] italic text-parchment/85">Cada chamado aberto vira um monstro rondando a porta da Torre. Eles somem quando o Mestre valida a missão.</p>
+      <p className="text-[17px] italic text-parchment/85">Cada chamado aberto vira um monstro rondando a porta da Torre. Vencer na arena é recreativo; o monstro só some quando o Mestre valida a missão real.</p>
       <ul className="divide-y divide-gilt/20">
-        {mobs.map((q) => (
-          <li key={q.id} className="flex items-center justify-between gap-3 py-3">
-            <div className="min-w-0">
-              <p className="truncate font-tome text-sm font-bold text-parchment">{q.title}</p>
-              <p className="text-sm italic text-parchment/70">{q.region}</p>
-            </div>
-            <span className={`shrink-0 rounded border px-2 py-0.5 font-tome text-xs ${q.difficulty === 'BOSS' ? 'border-[#b06be8] text-[#d3a8f5]' : 'border-gilt/50 text-gilt'}`}>{DIFFICULTY[q.difficulty]}</span>
-          </li>
-        ))}
+        {mobs.map((q) => {
+          const a = archetypeFor(`${q.title} ${q.region}`);
+          const won = battles.some((b) => b.questId === q.id && b.characterId === characterId && b.result === 'WON' && !b.practice);
+          return (
+            <li key={q.id} className="flex items-center justify-between gap-3 py-3">
+              <div className="min-w-0">
+                <p className="truncate font-tome text-sm font-bold text-parchment">{a.name}</p>
+                <p className="truncate text-sm italic text-parchment/70">{q.title}</p>
+                {won && <p className="text-xs text-[#8affc1]">Vencido na arena · falta a validação do Mestre</p>}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className={`rounded border px-2 py-0.5 font-tome text-xs ${q.difficulty === 'BOSS' ? 'border-[#b06be8] text-[#d3a8f5]' : 'border-gilt/50 text-gilt'}`}>{DIFFICULTY[q.difficulty]}</span>
+                <button onClick={() => onFight(q.id)} className="flex items-center gap-1 rounded border border-gilt/60 px-2 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
+                  <Swords className="h-3.5 w-3.5" /> Enfrentar
+                </button>
+              </div>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -432,9 +478,20 @@ function DialogBox({ dialog, onClose }: { dialog: Dialog; onClose: () => void })
         <div className="mt-2 space-y-1 text-[17px] leading-relaxed text-parchment">
           {dialog.lines.map((l) => <p key={l}>{l}</p>)}
         </div>
-        <div className="mt-3 flex justify-end">
+        <div className="mt-3 flex flex-wrap justify-end gap-2">
+          {dialog.actions?.map((a) => (
+            <button
+              key={a.label}
+              onClick={a.run}
+              autoFocus={a.primary}
+              className={`rounded px-3 py-1 font-tome text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt ${a.primary ? 'flex items-center gap-1 border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] text-gilt hover:brightness-125' : 'border border-gilt/60 text-gilt hover:bg-white/10'}`}
+            >
+              {a.primary && <Swords className="h-3.5 w-3.5" />}
+              {a.label}
+            </button>
+          ))}
           <button onClick={onClose} className="rounded border border-gilt/60 px-3 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
-            Continuar ▸
+            {dialog.actions ? 'Recuar' : 'Continuar ▸'}
           </button>
         </div>
       </div>

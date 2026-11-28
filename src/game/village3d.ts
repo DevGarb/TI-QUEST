@@ -12,6 +12,7 @@ import { TILE, type FacingDir, type Pos, type Structure } from './villageMap';
 import type { WorldData } from './types';
 import type { Appearance } from '../domain/appearance';
 import { LPC_SIZE, composeSheet } from './lpcComposer';
+import { makeMonsterSheet } from './monsterArt';
 import { hdBanner, hdFacade, hdGround, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, type WallStyle } from './hdArt';
 import {
   CLASS_PALETTES, MOB_COLORS, TS, makeCharacterSheet, makeGlowSprite,
@@ -73,6 +74,8 @@ export class Village3D {
   private atlas = makeTileset();
   private lowPower: boolean;
   private castUntil = 0;
+  /** Tela cheia por cima (batalha): para de desenhar a vila. */
+  private hiddenByOverlay = false;
   private frameDt = 0;
   private walkPhase = new Map<string, number>();
   private tiltShift: TiltShiftEffect | null = null;
@@ -123,6 +126,7 @@ export class Village3D {
       this.inputEnabled = on;
       if (!on) this.held = [];
     }));
+    this.disposers.push(gameBus.on('overlay', (on) => { this.hiddenByOverlay = on; }));
     this.updateHint();
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.loop);
@@ -593,7 +597,9 @@ export class Village3D {
       const id = `mob:${mob.id}`;
       const diff = MOB_COLORS[mob.difficulty] ? mob.difficulty : 'MEDIUM';
       this.world.add({ id, kind: 'mob', pos: { ...pos }, speed: 1.5, wander: { home: pos, radius: 2, every: 1.1, timer: Math.random() } });
-      addView(id, 'mob', sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, diff === 'BOSS' ? 1.5 : 1.05);
+      // Monstro do tipo do chamado (pixel art 32px); sem canvas 2D, usa a gosma simples.
+      const art = mob.archetype ? makeMonsterSheet(mob.archetype) : null;
+      addView(id, 'mob', art ?? sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, diff === 'BOSS' ? 2 : art ? 1.4 : 1.05);
     });
   }
 
@@ -748,7 +754,7 @@ export class Village3D {
 
   private loop = (now: number) => {
     this.raf = requestAnimationFrame(this.loop);
-    if (document.hidden) {
+    if (document.hidden || this.hiddenByOverlay) {
       this.last = now;
       return;
     }

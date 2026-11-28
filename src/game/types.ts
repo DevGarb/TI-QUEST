@@ -1,8 +1,9 @@
 import type { VillageMap } from './villageMap';
 import type { Appearance } from '../domain/appearance';
+import type { MonsterArchetypeId } from '../domain/monsters';
 
 export type WorldNpc = { id: string; name: string; classId: string; level: number; appearance?: Appearance };
-export type WorldMob = { id: string; title: string; difficulty: string };
+export type WorldMob = { id: string; title: string; difficulty: string; archetype?: MonsterArchetypeId };
 
 export type WorldData = {
   map: VillageMap;

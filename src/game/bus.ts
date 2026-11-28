@@ -14,6 +14,8 @@ type Events = {
   input: boolean;
   /** React → jogo: lançar um poder (efeito visual no herói). */
   cast: { powerId: string; color: string };
+  /** React → jogo: uma tela cheia cobre a vila (batalha); o 3D para de desenhar. */
+  overlay: boolean;
 };
 
 type Handler<T> = (payload: T) => void;
@@ -34,3 +36,6 @@ class Bus {
 }
 
 export const gameBus = new Bus();
+
+// Somente em desenvolvimento: permite testes automatizados de ponta a ponta acionarem eventos do jogo.
+if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as { __tiquestBus: Bus }).__tiquestBus = gameBus;

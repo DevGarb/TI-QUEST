@@ -7,7 +7,7 @@ import type { GrimoireEntry } from '../domain/grimoire';
 import { SEED_GRIMOIRE } from '../domain/grimoireSeed';
 
 export const STORAGE_KEY = 'ti-quest:state';
-export const STORAGE_VERSION = 4;
+export const STORAGE_VERSION = 5;
 
 export type Session = { role: UserRole; characterId: string | null };
 
@@ -20,6 +20,17 @@ export type NewCharacterInput = {
   appearance?: Appearance;
 };
 
+/** Registro recreativo de batalha (PvE). Não gera XP e não entra em avaliação. */
+export type BattleRecord = {
+  id: string;
+  characterId: string;
+  questId: string;
+  result: 'WON' | 'LOST' | 'FLED';
+  turns: number;
+  practice: boolean;
+  at: string;
+};
+
 export type CharacterPatch = Partial<Pick<Character, 'employeeDisplayName' | 'avatarId' | 'title' | 'appearance'>>;
 
 type GameState = {
@@ -29,6 +40,8 @@ type GameState = {
   ledger: XpLedgerEntry[];
   /** P.O.P.s (fonte futura: GRTI). Somente leitura no MVP. */
   grimoire: GrimoireEntry[];
+  /** Histórico recreativo das batalhas (separado do ledger de XP). */
+  battles: BattleRecord[];
 
   loginAsPlayer: (characterId: string) => void;
   loginAsGameMaster: () => void;
@@ -40,6 +53,8 @@ type GameState = {
   /** Somente GM. */
   assignClass: (id: string, classId: ClassId) => void;
 
+  recordBattle: (record: Omit<BattleRecord, 'id' | 'at'>) => void;
+
   resetDemo: () => void;
 };
 
@@ -49,6 +64,7 @@ const initialData = () => ({
   quests: structuredClone(SEED_QUESTS),
   ledger: buildSeedLedger(),
   grimoire: structuredClone(SEED_GRIMOIRE),
+  battles: [] as BattleRecord[],
 });
 
 function slug(s: string) {
@@ -115,15 +131,23 @@ export const useGame = create<GameState>()(
         set((s) => ({ characters: s.characters.map((c) => (c.id === id ? { ...c, classId } : c)) }));
       },
 
+      recordBattle: (record) =>
+        set((s) => ({
+          battles: [...s.battles, { ...record, id: `bat_${Date.now().toString(36)}_${s.battles.length}`, at: new Date().toISOString() }].slice(-200),
+        })),
+
       resetDemo: () => set(initialData()),
     }),
     {
       name: STORAGE_KEY,
       version: STORAGE_VERSION,
       storage: createJSONStorage(() => localStorage),
-      partialize: (s) => ({ session: s.session, characters: s.characters, quests: s.quests, ledger: s.ledger, grimoire: s.grimoire }),
-      // Versão incompatível → recomeça da seed em vez de quebrar a UI.
-      migrate: (persisted, version) => (version === STORAGE_VERSION ? persisted : initialData()) as GameState,
+      partialize: (s) => ({ session: s.session, characters: s.characters, quests: s.quests, ledger: s.ledger, grimoire: s.grimoire, battles: s.battles }),
+      // v4 → v5 só acrescenta o histórico de batalhas. Outra versão incompatível recomeça da seed.
+      migrate: (persisted, version) => {
+        if (version === 4) return { ...(persisted as object), battles: [] } as unknown as GameState;
+        return (version === STORAGE_VERSION ? persisted : initialData()) as GameState;
+      },
     },
   ),
 );

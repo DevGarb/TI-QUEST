@@ -9,8 +9,8 @@ type Dir = keyof typeof LPC_DIR_ROW;
  * `crop` = 'portrait' mostra só cabeça e tronco.
  */
 export default function SpritePreview({
-  appearance, size = 192, dir = 'down', mode = 'walk', crop = 'full', castKey = 0, className = '',
-}: { appearance: Appearance; size?: number; dir?: Dir; mode?: 'walk' | 'idle'; crop?: 'full' | 'portrait'; castKey?: number; className?: string }) {
+  appearance, size = 192, dir = 'down', mode = 'walk', crop = 'full', castKey = 0, fallen = false, className = '',
+}: { appearance: Appearance; size?: number; dir?: Dir; mode?: 'walk' | 'idle'; crop?: 'full' | 'portrait'; castKey?: number; fallen?: boolean; className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [sheet, setSheet] = useState<HTMLCanvasElement | null>(null);
 
@@ -27,13 +27,18 @@ export default function SpritePreview({
     ctx.imageSmoothingEnabled = false;
     const start = performance.now();
     const castStart = castKey ? performance.now() : -1;
+    const fallStart = fallen ? performance.now() : -1;
     let raf = 0;
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
       let row: number = LPC_DIR_ROW[dir];
       let col = 0;
       const castT = castStart >= 0 ? (now - castStart) / 700 : 2;
-      if (castT < 1) {
+      if (fallStart >= 0) {
+        // Linha 8: cair (6 quadros), segura no último.
+        row = 8;
+        col = Math.min(5, Math.floor(((now - fallStart) / 600) * 6));
+      } else if (castT < 1) {
         row += 4;
         col = Math.min(6, Math.floor(castT * 7));
       } else if (mode === 'walk') col = 1 + (Math.floor((now - start) / 95) % 8);
@@ -43,7 +48,7 @@ export default function SpritePreview({
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [sheet, dir, mode, crop, castKey]);
+  }, [sheet, dir, mode, crop, castKey, fallen]);
 
   return <canvas ref={ref} width={size} height={size} className={`[image-rendering:pixelated] ${className}`} style={{ width: size, height: size }} aria-hidden />;
 }

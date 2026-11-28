@@ -42,3 +42,17 @@ Registro das hipóteses assumidas na implementação (instrução prioritária d
 | T21 | TI QUEST não concede recompensa financeira; o MVP em R$ continua só no GRTI | D06 e para não duplicar premiação |
 
 Nova pendência: **D21** — XP de chamado `Fechado` no GRTI entra automático (recomendado) ou passa por nova validação do GM? Ver `INTEGRACAO_GRTI.md` §4.
+
+## Fase 3 — Batalha PvE contra os chamados
+
+| # | Decisão | Motivo |
+|---|---|---|
+| T22 | Combate **solo** por turnos com d20 e semente guardada no estado (determinístico, testável) | GDD §5.4 pede combate simples e testável; a semente permite repetir e testar batalhas |
+| T23 | Tipo do monstro vem do **assunto** do chamado (palavras-chave), força vem da **dificuldade** da missão | Não exige dado novo do GRTI; funciona com o título e a dificuldade que já existem |
+| T24 | Intenção do monstro sempre visível antes do turno dele | Decisão tática clara, sem sorte escondida |
+| T25 | Poderes de "party" adaptados para solo (ver `BATALHA.md`) | Ainda não há batalha em grupo; os textos voltam a falar de aliados quando houver |
+| T26 | Vitória **não** gera XP nem entra no ledger; histórico recreativo separado (`battles`) | GDD §5.1 e §6: XP só pela validação da missão real |
+| T27 | Modo **Treino** libera todos os poderes da classe | Os personagens da demo são nível 1–2 e só teriam 1 poder |
+| T28 | A vila 3D para de desenhar enquanto a batalha está aberta | Economiza GPU e bateria |
+
+Pendência nova: **D22** — números de combate (`RULES`, `MONSTER_STATS`) são proposta; balancear no piloto.

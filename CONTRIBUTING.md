@@ -44,13 +44,14 @@ Dicas:
 ```
 src/
   domain/      Regras puras, sem React (testáveis):
-               classes, progressão de XP, ledger, PDI, poderes, aparência, Grimório, seed
+               classes, progressão de XP, ledger, PDI, poderes, batalha, monstros, aparência, Grimório, seed
   store/       Estado global (Zustand) com persistência no localStorage
   game/        O mundo do jogo:
                villageMap (mapa e portas) · gridWorld (andar, colisão, caminho)
                village3d (renderização 3D HD-2D com three.js) · lpcComposer (monta os heróis)
                hdArt / pixelArt (texturas geradas por código) · bus (eventos jogo ⇄ interface)
-  pages/       Telas: World (o jogo), CharacterCreator, Characters, CharacterProfile, Grimoire, Dashboard (GM)
+               monsterArt (monstros em pixel art) · battleVfx (efeitos da batalha)
+  pages/       Telas: World (o jogo), Battle (batalha), CharacterCreator, Characters, CharacterProfile, Grimoire, Dashboard (GM)
   components/  Peças de interface reutilizáveis
   assets/      Camadas de arte LPC (lpc/) e modelos 3D opcionais (models/)
 tools/         Scripts de preparação de arte (Python)
@@ -108,11 +109,11 @@ Boas práticas:
 
 Boas primeiras tarefas (combine no PR ou com o gestor antes de começar):
 
-- **Batalha por turnos (PvE)**: enfrentar os monstros da Torre usando os poderes de `domain/powers.ts` e um d20.
 - **Árvore de skills**: tela com os nós de cada classe (`skillTrack` em `domain/classes.ts`).
 - **Aulas da Academia**: abrir uma lição de `domain/pdi.ts`, concluir e enviar para validação do GM.
 - **Ficha do Herói**: radar de atributos, origem do XP e mapa de atividade (inspirado no HackerDNA).
-- **Monstros em pixel art** no lugar das gosmas geradas por código.
+- **Missões e checklist (Fase 2)**: quadro de missões com filtros, evidência e validação do GM (em andamento com o Danilo).
+- **Retoques nos monstros** (`src/game/monsterArt.ts`) ou novos tipos de monstro em `src/domain/monsters.ts`.
 - **Modelos 3D dos prédios** no Blockbench (`src/assets/models/LEIAME.md`).
 
 Dúvidas: abra uma *issue* no GitHub ou fale com o gestor do setor.

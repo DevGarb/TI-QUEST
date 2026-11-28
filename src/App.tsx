@@ -29,7 +29,7 @@ export default function App() {
         <Route path="skills" element={<ComingSoon title="Árvore de Skills" phase="Fase 4" description="Nós interativos com pré-requisitos, custo em pontos e efeitos de combate." />} />
         <Route path="skills/:id" element={<ComingSoon title="Árvore de Skills" phase="Fase 4" description="Nós interativos com pré-requisitos, custo em pontos e efeitos de combate." />} />
         <Route path="grimorio" element={<Grimoire />} />
-        <Route path="battle/pve" element={<ComingSoon title="Batalha PvE" phase="Fase 3" description="Combate tático por turnos contra mobs de chamados. A vitória não concede XP operacional — só a validação da missão." />} />
+        <Route path="battle/pve" element={<Navigate to="/mundo" replace />} />
         <Route path="battle/pvp" element={<ComingSoon title="Duelo PvP 1x1" phase="Fase 5" description="Duelo local no mesmo navegador com atributos normalizados. Placar recreativo separado do XP profissional." />} />
         <Route path="rewards" element={<ComingSoon title="Conquistas" phase="P1" description="Títulos, badges e cosméticos. Sem recompensas reais (D06)." />} />
         <Route path="leaderboard" element={<ComingSoon title="Temporada" phase="P1" description="Placar recreativo com configurações de privacidade (D12)." />} />

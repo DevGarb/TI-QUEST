@@ -85,3 +85,21 @@ body {
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 0 0 3px rgba(201, 162, 74, 0.18), 0 8px 24px rgba(0, 0, 0, 0.55);
   }
 }
+
+/* Batalha */
+@keyframes battle-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+@keyframes battle-dissolve {
+  0% { opacity: 1; filter: brightness(1); transform: scale(1); }
+  30% { opacity: 1; filter: brightness(3) saturate(0); }
+  100% { opacity: 0; filter: brightness(4) saturate(0); transform: scale(1.15, 0.2) translateY(60%); }
+}
+@keyframes battle-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [class*='animate-[battle-float'] { animation: none !important; }
+}
