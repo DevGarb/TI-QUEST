@@ -143,7 +143,7 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
       if (res === 'FLED') onExit('FLED');
       else window.setTimeout(() => setResult({ res, loot, daily, xp }), 900);
     },
-    [practice, claimDailyReward, character.id, quest, settleLoot, recordBattle, onExit, addHuntPoints, ticket, claimTicketXp],
+    [practice, claimDailyReward, character.id, quest, settleLoot, recordBattle, onExit, addHuntPoints, ticket, claimTicketXp, monster?.difficulty],
   );
 
   // Laço do jogo
