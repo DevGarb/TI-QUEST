@@ -25,7 +25,7 @@ npm run dev        # http://localhost:3000
 - **Criar Herói**: aparência em pixel art (corpo, pele, cabelo, roupas, capa, chapéu, óculos) montada a partir da arte LPC, com prévia animada.
 - **Vila da Guilda em HD-2D**: personagens em pixel art num cenário 3D (three.js) com luz noturna, lanternas, vagalumes e efeito miniatura. Andar por teclado ou clique.
 - **Lugares**: Taverna (quadro de missões), Biblioteca (Grimório de P.O.P.s), Torre do Arauto (chamados abertos viram monstros para enfrentar), Academia Arcana (trilha de PDI 30/60/90 e aulas), Arena e Masmorra (em breve).
-- **10 classes da TI**, cada uma com arma própria (cajado, espada e escudo, besta, martelo, arco…) e 4 poderes liberados por nível.
+- **10 classes da TI** com 4 poderes cada (liberados por nível) e **armas escolhidas pelo jogador** (2–3 tipos por classe: livro, cajado, espada e escudo, arco, besta, lança…), com raridade Comum/Rara/Épica liberada por missões validadas no **Ferreiro**.
 - **Arena em tempo real contra os chamados**: cada chamado aberto vira um monstro (7 tipos, pelo assunto). O herói anda,
   ataca à vontade gastando mana, usa poderes com recarga e bebe poções; o monstro avisa os golpes no chão.
   Funciona no computador e no celular (joystick). É recreativa: não dá XP (regras em [`docs/ARENA.md`](docs/ARENA.md)).

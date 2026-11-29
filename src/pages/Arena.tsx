@@ -9,6 +9,7 @@ import { isUnlocked, powerById, powersOf, type Power } from '../domain/powers';
 import type { Character, Quest } from '../domain/types';
 import PowerIcon from '../components/PowerIcon';
 import WeaponIcon from '../components/WeaponIcon';
+import { RARITY_COLOR, RARITY_LABEL, equippedWeapon, weaponStats } from '../domain/weapons';
 import { ArenaRenderer } from '../game/arenaRenderer';
 import { BattleVfx } from '../game/battleVfx';
 import { useGame, walletOf } from '../store/gameStore';
@@ -48,6 +49,9 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
 
   const monster = useMemo(() => monsterFromQuest(quest), [quest]);
   const cls = CLASSES[character.classId];
+  const armory = useGame((s) => s.armory[character.id]);
+  const weaponId = equippedWeapon(character.classId, character.weapon);
+  const weapon = weaponStats(character.classId, weaponId, armory?.rarity[weaponId] ?? 'comum');
   const appearance = character.appearance ?? CLASS_LOOK[character.classId];
   const powers = useMemo(() => powersOf(character.classId), [character.classId]);
 
@@ -110,7 +114,7 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
     if (!canvas || !fxCanvas) return;
     ended.current = false;
     setResult(null);
-    const s = createArena({ character, level, monster, items: practice ? { pocao_vida: 5, pocao_mana: 5, elixir: 1 } : wallet.items, seed: (Date.now() ^ (round * 7919)) >>> 0, practice });
+    const s = createArena({ character, level, monster, items: practice ? { pocao_vida: 5, pocao_mana: 5, elixir: 1 } : wallet.items, seed: (Date.now() ^ (round * 7919)) >>> 0, practice, weaponRarity: armory?.rarity });
     stateRef.current = s;
     setHud(hudOf(s));
     const renderer = new ArenaRenderer(canvas, appearance);
@@ -451,10 +455,10 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
       <div className="pointer-events-none absolute left-2 top-[78px] w-[min(46vw,260px)] sm:left-4 sm:top-4">
         <div className="hud-frame px-2.5 py-2">
           <div className="flex items-center gap-2">
-            <WeaponIcon weapon={cls.weapon.id} size={28} />
+            <WeaponIcon weapon={weaponId} size={28} />
             <div className="min-w-0">
               <p className="truncate font-tome text-xs font-bold">{character.employeeDisplayName} · Nv {level}</p>
-              <p className="truncate text-[10px] italic text-parchment/65">{cls.name}</p>
+              <p className="truncate text-[10px] italic" style={{ color: RARITY_COLOR[weapon.rarity] }} title={`${cls.name} · ${weapon.name} (${RARITY_LABEL[weapon.rarity]})`}>{weapon.name}</p>
             </div>
           </div>
           <Bar label="Vida" value={hud?.hp ?? 0} max={hud?.maxHp ?? 1} extra={hud?.shield ?? 0} color={hpPct < 0.3 ? 'from-[#ff2a2a] to-[#ff6b6b]' : 'from-[#2f9d5a] to-[#8affc1]'} />
@@ -524,7 +528,7 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
             className="grid h-20 w-20 shrink-0 place-items-center rounded-full border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] shadow-[0_6px_18px_rgba(0,0,0,.6)] active:brightness-150"
             aria-label="Atacar (segure)"
           >
-            <WeaponIcon weapon={cls.weapon.id} size={44} />
+            <WeaponIcon weapon={weaponId} size={44} />
           </button>
         )}
       </div>

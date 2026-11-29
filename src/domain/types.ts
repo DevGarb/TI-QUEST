@@ -29,8 +29,10 @@ export type ClassId =
 export type Element = 'arcano' | 'luz' | 'natureza' | 'engenho' | 'sabedoria';
 
 /** Arma da classe: define o ataque básico e a animação. */
+export type WeaponId = 'livro' | 'cajado' | 'cajado_nodoso' | 'espada_escudo' | 'maca_escudo' | 'martelo' | 'lanca' | 'besta' | 'arco_longo' | 'frascos';
+
 export type Weapon = {
-  id: 'cajado' | 'espada_escudo' | 'besta' | 'martelo' | 'cajado_nodoso' | 'maca_escudo' | 'frascos' | 'arco_longo' | 'orbe' | 'lanca';
+  id: WeaponId;
   name: string;
   /** Animação do herói ao atacar (linhas da folha LPC). */
   anim: 'spellcast' | 'slash' | 'thrust' | 'shoot';
@@ -56,7 +58,6 @@ export type ClassDefinition = {
   hex: string;
   icon: 'staff' | 'shield' | 'bug' | 'hammer' | 'network' | 'heart' | 'flask' | 'cloud' | 'eye' | 'cpu';
   element: Element;
-  weapon: Weapon;
   baseAttributes: Attributes;
   /** Trilha de skills sugerida (seção 7.1). Detalhamento real na Fase 4. */
   skillTrack: string[];
@@ -70,6 +71,8 @@ export type Character = {
   avatarId: string;
   /** Aparência do herói (camadas LPC). Sem ela, usa o visual sugerido da classe. */
   appearance?: Appearance;
+  /** Arma equipada (um dos tipos da classe). Sem ela, usa a favorita da classe. */
+  weapon?: WeaponId;
   title?: string;
   isActive: boolean;
   skillPoints: number;
@@ -102,6 +105,8 @@ export type Quest = {
   xpReward: number;
   evidenceRequired: boolean;
   linkedPdiMilestoneId?: string;
+  /** Melhoria de arma ao ser aprovada. Sem o campo, vale a regra padrão (weapons.ts). null = nenhuma. */
+  weaponReward?: 'rara' | 'epica' | null;
   source: 'MANUAL' | 'MOCK' | 'INTEGRATION';
   externalRef?: string;
 };

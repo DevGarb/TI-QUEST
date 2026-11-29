@@ -4,6 +4,8 @@ import { ArrowLeft, Dices, Lock, RotateCcw, RotateCw, Sparkles, Wand2 } from 'lu
 import { useGame } from '../store/gameStore';
 import { CLASSES, CLASS_LIST, ELEMENT_LABEL } from '../domain/classes';
 import WeaponIcon from '../components/WeaponIcon';
+import { CLASS_WEAPONS, WEAPON_TYPES, equippedWeapon, favoriteWeapon, weaponStats } from '../domain/weapons';
+import type { WeaponId } from '../domain/types';
 import {
   BODY_OPTIONS, CLASS_LOOK, CLOTH_COLORS, EYE_OPTIONS, FOOTWEAR_OPTIONS, HAIR_COLORS, HAIR_OPTIONS, HAT_COLORS, OUTFIT_OPTIONS,
   ROBE_COLORS, SKIN_OPTIONS, normalizeAppearance, randomAppearance, type Appearance,
@@ -46,6 +48,7 @@ function Creator({ editingId }: { editingId?: string }) {
   const [title, setTitle] = useState(existing?.title ?? '');
   const [classId, setClassId] = useState<ClassId>(existing?.classId ?? 'arquimago');
   const [look, setLook] = useState<Appearance>(existing?.appearance ?? CLASS_LOOK[existing?.classId ?? 'arquimago']);
+  const [weapon, setWeapon] = useState<WeaponId>(equippedWeapon(existing?.classId ?? 'arquimago', existing?.weapon));
   const [dirIdx, setDirIdx] = useState(0);
   const [castKey, setCastKey] = useState(0);
   const [touched, setTouched] = useState(Boolean(existing));
@@ -63,18 +66,19 @@ function Creator({ editingId }: { editingId?: string }) {
   const chooseClass = (c: ClassId) => {
     if (classLocked) return;
     setClassId(c);
+    setWeapon(favoriteWeapon(c));
     if (!touched) setLook(CLASS_LOOK[c]);
   };
 
   const save = () => {
     if (!valid) return;
     if (existing) {
-      updateCharacter(existing.id, { employeeDisplayName: name, title, appearance });
+      updateCharacter(existing.id, { employeeDisplayName: name, title, appearance, weapon });
       if (isGM && classId !== existing.classId) assignClass(existing.id, classId);
       navigate(isGM ? `/character/${existing.id}` : '/mundo');
       return;
     }
-    const c = createCharacter({ employeeDisplayName: name, jobTitle, classId, avatarId: 'av_terminal', title, appearance });
+    const c = createCharacter({ employeeDisplayName: name, jobTitle, classId, avatarId: 'av_terminal', title, appearance, weapon });
     if (isGM) navigate('/characters');
     else {
       loginAsPlayer(c.id);
@@ -178,19 +182,36 @@ function Creator({ editingId }: { editingId?: string }) {
                   className={`rounded-md border px-2 py-2 text-left text-sm transition disabled:opacity-35 ${classId === c.id ? 'border-gilt bg-gilt/15 text-parchment' : 'border-gilt/25 text-parchment/80 hover:border-gilt/60'}`}
                 >
                   <span className="flex items-center gap-1.5">
-                    <WeaponIcon weapon={c.weapon.id} size={24} className="shrink-0" />
+                    <WeaponIcon weapon={favoriteWeapon(c.id)} size={24} className="shrink-0" />
                     <span className="block font-tome text-xs font-bold leading-tight">{c.name}</span>
                   </span>
                 </button>
               ))}
             </div>
-            <div className="mt-3 flex items-center gap-3 rounded-md border border-gilt/30 bg-black/25 p-2">
-              <WeaponIcon weapon={cls.weapon.id} size={48} className="shrink-0" />
-              <div className="text-sm">
-                <p className="font-tome font-bold text-parchment">{cls.weapon.name}</p>
-                <p className="text-parchment/70">Ataque básico {cls.weapon.range === 'melee' ? 'corpo a corpo' : 'à distância'} · elemento {ELEMENT_LABEL[cls.element]}</p>
-              </div>
+            <p className="mt-3 text-xs uppercase tracking-widest text-gilt/80">Arma inicial · elemento {ELEMENT_LABEL[cls.element]}</p>
+            <div className="mt-1.5 grid gap-2" role="radiogroup" aria-label="Arma inicial">
+              {CLASS_WEAPONS[classId].map((wid) => {
+                const w = weaponStats(classId, wid);
+                return (
+                  <button
+                    key={wid}
+                    role="radio"
+                    aria-checked={weapon === wid}
+                    onClick={() => setWeapon(wid)}
+                    className={`flex items-center gap-3 rounded-md border p-2 text-left transition ${weapon === wid ? 'border-gilt bg-gilt/15' : 'border-gilt/25 hover:border-gilt/60'}`}
+                  >
+                    <WeaponIcon weapon={wid} size={40} className="shrink-0" />
+                    <span className="min-w-0 text-sm">
+                      <span className="block font-tome font-bold text-parchment">
+                        {WEAPON_TYPES[wid].type} {w.favorite && <span className="ml-1 text-xs text-gilt">★ favorita +10%</span>}
+                      </span>
+                      <span className="block text-parchment/70">{w.range === 'melee' ? 'Corpo a corpo' : 'À distância'} · dano {w.damage} · {Math.round(10 / w.interval) / 10} golpes/s</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
+            <p className="mt-1 text-xs text-parchment/55">Os poderes são da classe. A arma muda só o ataque básico; dá para trocar depois no Ferreiro da vila.</p>
             <p className="mt-3 text-sm italic text-parchment/75">{cls.tagline} {cls.specialization}.</p>
             <p className="mt-1 text-xs text-parchment/55">
               {classLocked ? 'A classe é definida pelo Mestre da Guilda.' : existing ? 'Como Mestre, você pode reatribuir a classe.' : 'Depois de criada, só o Mestre altera a classe.'}

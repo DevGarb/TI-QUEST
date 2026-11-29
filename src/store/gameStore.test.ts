@@ -89,3 +89,26 @@ describe('migração dos dados salvos', () => {
     expect(out.wallets).toEqual({});
   });
 });
+
+describe('arsenal e Ferreiro', () => {
+  beforeEach(() => useGame.getState().resetDemo());
+
+  it('missão aprovada melhora uma arma da classe uma vez só', () => {
+    const s = useGame.getState();
+    expect(s.applyWeaponReward('char_victor', 'q_demo_003', 'lanca')).toBe(false); // não é arma do Ferreiro de Código
+    expect(useGame.getState().applyWeaponReward('char_victor', 'q_demo_003', 'martelo')).toBe(true);
+    expect(useGame.getState().armory.char_victor!.rarity.martelo).toBe('rara');
+    expect(useGame.getState().applyWeaponReward('char_victor', 'q_demo_003', 'maca_escudo')).toBe(false);
+  });
+
+  it('missão não aprovada não dá melhoria', () => {
+    expect(useGame.getState().applyWeaponReward('char_isabelle', 'q_demo_005', 'livro')).toBe(false);
+  });
+
+  it('equipar só aceita armas da classe', () => {
+    useGame.getState().updateCharacter('char_isabelle', { weapon: 'cajado' });
+    expect(useGame.getState().characters.find((c) => c.id === 'char_isabelle')!.weapon).toBe('cajado');
+    useGame.getState().updateCharacter('char_isabelle', { weapon: 'martelo' });
+    expect(useGame.getState().characters.find((c) => c.id === 'char_isabelle')!.weapon).toBe('cajado');
+  });
+});

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ARENA, canCast, canRoll, COMBO, createArena, IDLE_INPUT, inShape, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
 import { CLASS_LIST, CLASSES } from './classes';
+import { CLASS_WEAPONS } from './weapons';
 import { monsterFromQuest } from './monsters';
 import { POWERS, powerById, powersOf } from './powers';
 import { SEED_CHARACTERS } from './seed';
@@ -142,7 +143,7 @@ describe('arena em tempo real', () => {
   it('todas as classes têm arma e 4 poderes; todo poder funciona no motor', () => {
     expect(CLASS_LIST).toHaveLength(10);
     for (const c of CLASS_LIST) {
-      expect(c.weapon.damage).toBeGreaterThan(0);
+      expect(CLASS_WEAPONS[c.id].length).toBeGreaterThanOrEqual(2);
       expect(powersOf(c.id)).toHaveLength(4);
     }
     for (const p of POWERS) {

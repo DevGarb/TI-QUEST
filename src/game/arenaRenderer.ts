@@ -444,13 +444,22 @@ export class ArenaRenderer {
     } else {
       // Parado ou andando: arma inclinada para o lado do rosto
       angle = h.weapon.range === 'ranged' && (h.weapon.id === 'arco_longo' || h.weapon.id === 'besta') ? facing : -Math.PI / 2 + Math.cos(facing) * 0.35;
-      if (h.weapon.id === 'orbe') {
-        // O orbe flutua ao lado da mão
+      if (h.weapon.id === 'livro') {
+        // O livro flutua aberto ao lado da mão
         const bob = Math.sin(now / 250) * size * 0.03;
         g.drawImage(spr, hx - size * 0.22, hy - size * 0.38 + bob, size * 0.42, size * 0.42);
         return;
       }
     }
+    // Livro conjurando: flutua à frente, na direção da mira
+    if (h.weapon.id === 'livro') {
+      const bx = hx + Math.cos(aim) * size * 0.18;
+      const by = hy - size * 0.2 + Math.sin(aim) * size * 0.1;
+      if (h.weapon.rarity !== 'comum') this.aura(bx, by, size * 0.3, h.weapon.rarity === 'epica' ? '#c77dff' : '#5ab0ff', now);
+      g.drawImage(spr, bx - size * 0.21, by - size * 0.21, size * 0.42, size * 0.42);
+      return;
+    }
+    if (h.weapon.rarity !== 'comum') this.aura(hx, hy - size * 0.15, size * 0.32, h.weapon.rarity === 'epica' ? '#c77dff' : '#5ab0ff', now);
     // Arcos e bestas apontam para frente (o desenho é vertical): gira +90°
     const rot = angle + Math.PI / 2;
     const ws = size * 0.55 * (h.weapon.id === 'lanca' ? 1.25 : h.weapon.id === 'arco_longo' ? 0.95 : 1);
@@ -459,6 +468,17 @@ export class ArenaRenderer {
     g.rotate(rot);
     g.drawImage(spr, -WEAPON_GRIP.x * (ws / WEAPON_SIZE), -WEAPON_GRIP.y * (ws / WEAPON_SIZE), ws, ws);
     g.restore();
+  }
+
+  /** Brilho das armas raras (azul) e épicas (roxo). */
+  private aura(x: number, y: number, r: number, color: string, now: number) {
+    const g = this.g!;
+    const k = 0.75 + Math.sin(now / 180) * 0.25;
+    const grd = g.createRadialGradient(x, y, 0, x, y, r * k);
+    grd.addColorStop(0, `${color}88`);
+    grd.addColorStop(1, `${color}00`);
+    g.fillStyle = grd;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
   }
 
   private shieldAt(id: Parameters<typeof weaponSprite>[0], left: number, top: number, size: number, dir: keyof typeof LPC_DIR_ROW) {

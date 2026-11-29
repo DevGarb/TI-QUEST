@@ -115,13 +115,21 @@ const PAINTERS: Record<WeaponArtId, Painter> = {
     r(g, '#a8fff8', 13, 18, 2, 2);
     r(g, '#1f8f89', 12, 23, 8, 2);
   },
-  orbe(g) {
-    disc(g, '#1d6f6a', 16, 14, 7);
-    disc(g, '#5ee6d8', 16, 14, 5);
-    disc(g, '#bff8ff', 14, 12, 2);
-    r(g, '#ffffff', 13, 11, 1, 1);
-    r(g, '#c9a24a', 12, 22, 9, 2);
-    r(g, '#c9a24a', 14, 24, 5, 3);
+  livro(g) {
+    // Livro de magia aberto, com runas brilhando
+    r(g, '#4a1f5c', 6, 10, 20, 15);
+    r(g, '#f4ead0', 7, 11, 8, 12);
+    r(g, '#e8dcb8', 17, 11, 8, 12);
+    r(g, '#3a1648', 15, 10, 2, 15);
+    for (let i = 0; i < 4; i++) {
+      r(g, '#9a8a66', 8, 13 + i * 2, 6 - (i % 2) * 2, 1);
+      r(g, '#9a8a66', 18, 13 + i * 2, 5 + (i % 2), 1);
+    }
+    r(g, '#c9a24a', 6, 24, 20, 2);
+    r(g, '#c9a24a', 6, 9, 20, 1);
+    r(g, '#5ee6d8', 13, 4, 2, 2);
+    r(g, '#b066ff', 18, 5, 2, 2);
+    r(g, '#bff8ff', 16, 2, 1, 2);
   },
   escudo_firewall(g) {
     r(g, '#2f6fb0', 7, 5, 18, 14);

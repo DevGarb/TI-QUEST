@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Award, BookOpen, Coins, Compass, Lock, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
+import { Award, BookOpen, Coins, Hammer, Compass, Lock, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { CLASSES } from '../domain/classes';
@@ -20,13 +20,15 @@ import PowerIcon from '../components/PowerIcon';
 import { archetypeFor } from '../domain/monsters';
 import type { ArenaResult } from './Arena';
 import { ITEM_LIST } from '../domain/items';
-import { walletOf } from '../store/gameStore';
+import { armoryOf, walletOf } from '../store/gameStore';
+import WeaponIcon from '../components/WeaponIcon';
+import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponStats } from '../domain/weapons';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
 const GameCanvas = lazy(() => import('../game/GameCanvas'));
 const ArenaScreen = lazy(() => import('./Arena'));
 
-type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja';
+type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja' | 'ferreiro';
 type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }> };
 type BattleSetup = { questId: string; practice: boolean };
 
@@ -42,6 +44,7 @@ const MENU: Array<{ id: PanelId; label: string; key: string; icon: typeof User }
   { id: 'grimorio', label: 'Grimório', key: 'G', icon: BookOpen },
   { id: 'skills', label: 'Skills', key: 'K', icon: Network },
   { id: 'loja', label: 'Botica', key: 'B', icon: Coins },
+  { id: 'ferreiro', label: 'Ferreiro', key: 'F', icon: Hammer },
 ];
 
 export default function World() {
@@ -273,6 +276,7 @@ const PANEL_TITLES: Record<PanelId, string> = {
   arena: 'Arena dos Duelos',
   masmorra: 'Masmorra dos Incidentes',
   loja: 'Botica da Vila',
+  ferreiro: 'Ferreiro da Guilda',
 };
 
 function PanelWindow({ title, onClose, wide, children }: { title: string; onClose: () => void; wide?: boolean; children: ReactNode }) {
@@ -309,6 +313,8 @@ function PanelContent({ id, characterId, mobs, onFight }: { id: PanelId; charact
       return <TowerPanel mobs={mobs} characterId={characterId} onFight={onFight} />;
     case 'loja':
       return <ShopPanel characterId={characterId} />;
+    case 'ferreiro':
+      return <SmithPanel characterId={characterId} />;
     case 'academia':
       return <AcademyPanel characterId={characterId} />;
     case 'creditos':
@@ -441,6 +447,90 @@ function CreditsPanel() {
           ))}
         </ul>
       </section>
+    </div>
+  );
+}
+
+function SmithPanel({ characterId }: { characterId: string }) {
+  const character = useGame((s) => s.characters.find((c) => c.id === characterId))!;
+  const quests = useGame((s) => s.quests);
+  const stored = useGame((s) => s.armory[characterId]);
+  const updateCharacter = useGame((s) => s.updateCharacter);
+  const applyWeaponReward = useGame((s) => s.applyWeaponReward);
+  const armory = stored ?? armoryOf({}, characterId);
+  const equipped = equippedWeapon(character.classId, character.weapon);
+  const rewards = pendingWeaponRewards(quests, characterId, armory.claimed);
+  const [msg, setMsg] = useState<string | null>(null);
+  const kinds = CLASS_WEAPONS[character.classId];
+
+  return (
+    <div className="space-y-5">
+      <p className="text-[17px] italic text-parchment/85">
+        Os poderes vêm da sua classe; a arma muda o ataque básico. Missões validadas pelo Mestre deixam suas armas mais raras.
+      </p>
+      <section>
+        <h3 className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">Suas armas</h3>
+        <ul className="mt-2 space-y-2">
+          {kinds.map((wid) => {
+            const w = weaponStats(character.classId, wid, armory.rarity[wid] ?? 'comum');
+            const on = wid === equipped;
+            return (
+              <li key={wid} className={`flex items-center gap-3 rounded-md border p-2.5 ${on ? 'border-gilt bg-gilt/10' : 'border-gilt/25'}`}>
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-md bg-black/30" style={{ boxShadow: w.rarity !== 'comum' ? `0 0 14px ${RARITY_COLOR[w.rarity]}66` : undefined }}>
+                  <WeaponIcon weapon={wid} size={40} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-tome text-sm font-bold" style={{ color: RARITY_COLOR[w.rarity] }}>
+                    {w.name} <span className="font-fell text-xs text-parchment/60">· {RARITY_LABEL[w.rarity]}{w.favorite ? ' · ★ favorita +10%' : ''}</span>
+                  </p>
+                  <p className="text-sm text-parchment/75">{WEAPON_TYPES[wid].type} · {w.range === 'melee' ? 'corpo a corpo' : 'à distância'} · dano {w.damage} · {Math.round(10 / w.interval) / 10} golpes/s</p>
+                  <p className="text-xs italic text-parchment/55">{w.epic ? `Efeito épico: ${WEAPON_TYPES[wid].epic}` : `Na versão Épica: ${WEAPON_TYPES[wid].epic}`}</p>
+                </div>
+                {on ? (
+                  <span className="shrink-0 rounded border border-gilt/60 px-2 py-0.5 font-tome text-xs text-gilt">Equipada</span>
+                ) : (
+                  <button onClick={() => { updateCharacter(characterId, { weapon: wid }); setMsg(`${WEAPON_TYPES[wid].type} equipada.`); }} className="shrink-0 rounded border border-gilt/60 px-2.5 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
+                    Equipar
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <section>
+        <h3 className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">Melhorias de missões validadas</h3>
+        {rewards.length === 0 ? (
+          <p className="mt-2 text-sm italic text-parchment/65">Nenhuma melhoria disponível. Missões médias e difíceis dão Rara; chefes e projetos difíceis dão Épica, quando o Mestre valida.</p>
+        ) : (
+          <ul className="mt-2 space-y-2">
+            {rewards.map((rw) => (
+              <li key={rw.questId} className="rounded-md border border-gilt/25 p-2.5">
+                <p className="text-sm">
+                  <b style={{ color: RARITY_COLOR[rw.tier] }}>Melhoria {RARITY_LABEL[rw.tier]}</b> · <span className="italic text-parchment/75">{rw.title}</span>
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {kinds.map((wid) => {
+                    const ok = canUpgrade(armory.rarity[wid] ?? 'comum', rw.tier);
+                    return (
+                      <button
+                        key={wid}
+                        disabled={!ok}
+                        onClick={() => setMsg(applyWeaponReward(characterId, rw.questId, wid) ? `${WEAPON_TYPES[wid].type} agora é ${RARITY_LABEL[rw.tier]}!` : 'Não foi possível aplicar.')}
+                        className="flex items-center gap-1.5 rounded border border-gilt/50 px-2 py-1 text-xs text-parchment hover:bg-white/10 disabled:opacity-35 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt"
+                        title={ok ? '' : 'Essa arma já é desta raridade ou melhor'}
+                      >
+                        <WeaponIcon weapon={wid} size={20} /> {WEAPON_TYPES[wid].type}
+                      </button>
+                    );
+                  })}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {msg && <p className="text-sm text-[#8affc1]" aria-live="polite">{msg}</p>}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { isUnlocked, powersOf } from '../domain/powers';
 import SpritePreview from '../components/SpritePreview';
 import PowerIcon from '../components/PowerIcon';
 import type { ClassId } from '../domain/types';
+import { CLASS_WEAPONS, WEAPON_TYPES, equippedWeapon } from '../domain/weapons';
 import { AttributeBars, ClassBadge, LevelBadge, Panel, XpBar, classColor } from '../components/ui';
 
 export default function CharacterProfile({ id: idProp, embedded }: { id?: string; embedded?: boolean } = {}) {
@@ -105,7 +106,8 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
             </div>
           </dl>
           <p className="mt-4 rounded-md border border-line bg-panel-2 p-3 text-xs text-slate-400">
-            Arma: <b className="text-slate-200">{cls.weapon.name}</b> ({cls.weapon.range === 'melee' ? 'corpo a corpo' : 'à distância'}).
+            Armas da classe: {CLASS_WEAPONS[character.classId].map((w, i) => `${WEAPON_TYPES[w].type}${i === 0 ? ' ★' : ''}`).join(', ')}.
+            Equipada: <b className="text-slate-200">{WEAPON_TYPES[equippedWeapon(character.classId, character.weapon)].type}</b>.
             Classes são temáticas: não representam cargo, supervisão nem privilégios administrativos.
           </p>
           {isGM && <GmClassAssign id={character.id} current={character.classId} />}

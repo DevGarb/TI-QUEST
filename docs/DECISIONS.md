@@ -63,4 +63,9 @@ Nova pendência: **D21** — XP de chamado `Fechado` no GRTI entra automático (
 | T34 | Avisos em cone, linha, anel, chuva e área segura; escolha ponderada sem repetir golpe | Variedade de padrões do chefe |
 | T35 | Do rAthena só ideias de mecânica (IA por estados/condições, conjuração, estados negativos); nada de sprites ou código | Arte do Ragnarok é da Gravity; código do rAthena é GPL-3 |
 
+| T36 | Poderes ficam na classe; a arma é equipamento e define só o ataque básico | Decisão do gestor (entrevista) |
+| T37 | Cada classe usa 2–3 tipos de arma; a favorita dá +10%; as comuns da classe vêm liberadas | Mantém a fantasia da classe sem limitar o estilo de jogo |
+| T38 | Raridade Comum/Rara/Épica vinda de missões validadas (regra padrão ou `weaponReward` na missão) | Progressão do equipamento ligada ao trabalho real, não a moedas |
+| T39 | Orbe virou Livro de Magia | Pedido do gestor |
+
 Pendência: **D22** — números do combate e preços da Botica são proposta; balancear no piloto.

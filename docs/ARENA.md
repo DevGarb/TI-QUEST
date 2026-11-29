@@ -84,22 +84,45 @@ efeitos em `src/game/battleVfx.ts`.
 Dano no ponto fraco: ×1,5. Inimigo **marcado**: +25% de dano. Crítico: 5% de chance, dano ×2.
 O dano cresce com o atributo do elemento da classe e com o nível.
 
-## Classes, armas e poderes
-Os poderes liberam nos níveis 1, 3, 5 e 8 (★ = supremo). Classes são temáticas: não representam cargo,
-supervisão nem privilégios. A classe é atribuída pelo Game Master.
+## Armas (equipamento) e poderes (classe)
+- **Os poderes são da classe** e não mudam com a arma (níveis 1, 3, 5 e 8).
+- **A arma define o ataque básico**: corpo a corpo ou à distância, dano, velocidade, alcance e animação.
+- Cada classe usa **2–3 tipos de arma**; a primeira é a **favorita (+10% de dano)**. Todas as armas comuns
+  da classe ficam liberadas desde o início; a arma inicial é escolhida na criação do herói.
+- **Raridade:** Comum → Rara (+15% de dano, +10% de velocidade) → Épica (+30% de dano, +10% de velocidade
+  e um efeito especial). A troca de arma e as melhorias ficam no **Ferreiro** (menu da vila, tecla F).
+- **Melhorias vêm de missões validadas pelo Mestre**: missões médias e difíceis dão Rara; chefes e projetos
+  difíceis dão Épica (ou o que estiver no campo `weaponReward` da missão). O herói escolhe qual arma da
+  classe recebe a melhoria. Funciona sozinho quando a validação da Fase 2 aprovar a missão.
 
-| Classe | Área real | Arma | Ataque básico | Elemento |
-|---|---|---|---|---|
-| Arquimago da Automação | Automação de rotinas: n8n, scripts, RPA e integrações simples | Cajado do Fluxo | À distância (12 de dano a cada 0.55s) | Arcano |
-| Guardião do Firewall | Segurança da informação, contenção de incidentes e políticas de acesso | Espada e Escudo de Regras | Corpo a corpo (13 de dano a cada 0.5s) | Luz |
-| Caçador de Bugs | Qualidade: testes, homologação, code review e investigação de defeitos | Besta de Depuração | À distância (13 de dano a cada 0.6s) | Sabedoria |
-| Ferreiro de Código | Desenvolvimento: back-end, APIs, banco de dados e entregas | Martelo de Refatoração | Corpo a corpo (17 de dano a cada 0.65s) | Engenho |
-| Druida das Redes | Redes: cabeamento, Wi-Fi, switches, VPN e conectividade | Cajado de Fibra | À distância (13 de dano a cada 0.55s) | Natureza |
-| Paladino do Suporte | Service desk: atendimento, chamados, acessos e orientação ao usuário | Maça e Escudo do Atendimento | Corpo a corpo (12 de dano a cada 0.55s) | Luz |
-| Alquimista de Dados | Dados: BI, relatórios, dashboards, ETL e planilhas | Frascos de Consulta | À distância (13 de dano a cada 0.7s) | Sabedoria |
-| Arqueiro da Nuvem | Nuvem: Microsoft 365, e-mail, armazenamento e serviços em nuvem | Arco Longo do Céu | À distância (13 de dano a cada 0.6s) | Natureza |
-| Oráculo da IA | Inteligência artificial: prompts, assistentes e uso responsável de IA | Orbe Preditivo | À distância (10 de dano a cada 0.45s) | Arcano |
-| Cavaleiro do Hardware | Hardware: computadores, periféricos, impressoras, estoque e manutenção | Lança de Manutenção | Corpo a corpo (15 de dano a cada 0.6s) | Engenho |
+| Tipo | Ataque | Dano | Golpes/s | Comum → Rara → Épica | Efeito épico |
+|---|---|---|---|---|---|
+| Livro de Magia | À distância | 9 | 2.2 | Livro do Aprendiz → Livro Rúnico → Grimório Ancestral | A magia ricocheteia para mais um inimigo. |
+| Cajado | À distância | 12 | 1.8 | Cajado de Carvalho → Cajado do Fluxo → Cajado da Grande Automação | O orbe explode em área ao acertar. |
+| Cajado Nodoso | À distância | 13 | 1.8 | Galho Vivo → Cajado de Fibra → Raiz da Topologia | As folhas deixam o alvo lento. |
+| Espada e Escudo | Corpo a corpo | 13 | 2 | Espada de Treino → Espada de Regras → Lâmina do Perímetro | O golpe final do combo dá um escudo. |
+| Maça e Escudo | Corpo a corpo | 12 | 1.8 | Maça de Ferro → Maça do Atendimento → Maça do SLA Eterno | Cada golpe que acerta recupera um pouco de vida. |
+| Martelo | Corpo a corpo | 17 | 1.5 | Martelo de Bancada → Martelo de Refatoração → Martelo do Deploy Final | O golpe final atordoa mais e alcança mais longe. |
+| Lança | Corpo a corpo | 15 | 1.7 | Lança de Patrulha → Lança de Manutenção → Lança da Placa-Mãe | Alcance maior. |
+| Besta | À distância | 13 | 1.7 | Besta Leve → Besta de Depuração → Besta do Breakpoint | Os virotes atravessam os inimigos. |
+| Arco Longo | À distância | 13 | 1.7 | Arco Curto → Arco Longo do Céu → Arco da Tempestade | As flechas atravessam os inimigos. |
+| Frascos | À distância | 13 | 1.4 | Frascos de Ensaio → Frascos de Consulta → Frascos de Transmutação | Explosão maior que deixa os inimigos lentos. |
+
+| Classe | Armas (★ favorita, +10%) |
+|---|---|
+| Arquimago da Automação | ★ Livro de Magia, Cajado |
+| Guardião do Firewall | ★ Espada e Escudo, Lança |
+| Caçador de Bugs | ★ Besta, Arco Longo |
+| Ferreiro de Código | ★ Martelo, Maça e Escudo |
+| Druida das Redes | ★ Cajado Nodoso, Livro de Magia |
+| Paladino do Suporte | ★ Maça e Escudo, Espada e Escudo |
+| Alquimista de Dados | ★ Frascos, Livro de Magia |
+| Arqueiro da Nuvem | ★ Arco Longo, Besta |
+| Oráculo da IA | ★ Livro de Magia, Cajado |
+| Cavaleiro do Hardware | ★ Lança, Martelo, Espada e Escudo |
+
+
+### Poderes por classe
 
 ### Arquimago da Automação
 | Nv | Poder | Mana | Recarga | Efeito | Na TI |

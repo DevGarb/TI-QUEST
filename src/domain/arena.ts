@@ -14,7 +14,8 @@ import { computeAttributes } from './progression';
 import { isUnlocked, powerById, powersOf, type Power, type PowerEffect } from './powers';
 import { ITEMS, STARTER_WALLET, type Inventory, type ItemId, type Loot } from './items';
 import type { Monster, MonsterArchetype } from './monsters';
-import type { AttributeId, Character, ClassId, Element, Weapon } from './types';
+import type { AttributeId, Character, ClassId, Element, Weapon, WeaponId } from './types';
+import { equippedWeapon, weaponStats, type Rarity } from './weapons';
 
 export type Vec = { x: number; y: number };
 
@@ -93,7 +94,7 @@ export type HeroState = {
   name: string;
   classId: ClassId;
   level: number;
-  weapon: Weapon;
+  weapon: Weapon & { rarity: Rarity; favorite: boolean; epic: boolean };
   x: number;
   y: number;
   hp: number;
@@ -234,6 +235,8 @@ export type Projectile = {
   finisher?: boolean;
   /** Crítico garantido (contra-ataque da esquiva perfeita). */
   crit?: boolean;
+  /** Ricochetes restantes (Livro épico). */
+  bounce?: number;
 };
 
 export type Zone = { id: number; x: number; y: number; r: number; until: number; start: number; dps: number; follow: boolean; slow?: { mult: number; secs: number }; pull?: number; heal?: number; color: string; kind: string };
@@ -320,7 +323,11 @@ export function heroMaxMana(level: number) {
   return RULES.heroMana + RULES.heroManaPerLevel * (Math.max(1, level) - 1);
 }
 
-export function createArena(opts: { character: Character; level: number; monster: Monster; items?: Inventory; seed?: number; practice?: boolean }): ArenaState {
+export function createArena(opts: {
+  character: Character; level: number; monster: Monster; items?: Inventory; seed?: number; practice?: boolean;
+  /** Raridade de cada arma do herói (o que não estiver aqui é comum). */
+  weaponRarity?: Partial<Record<WeaponId, Rarity>>;
+}): ArenaState {
   const { character, level, monster, practice = false } = opts;
   const cls = CLASSES[character.classId];
   const attrs = computeAttributes(character, level);
@@ -339,7 +346,10 @@ export function createArena(opts: { character: Character; level: number; monster
       name: character.employeeDisplayName,
       classId: character.classId,
       level,
-      weapon: cls.weapon,
+      weapon: (() => {
+        const wid = equippedWeapon(character.classId, character.weapon);
+        return weaponStats(character.classId, wid, opts.weaponRarity?.[wid] ?? 'comum');
+      })(),
       x: ARENA.w * 0.22,
       y: ARENA.h / 2,
       hp: maxHp,
@@ -603,25 +613,36 @@ function basicAttack(s: ArenaState, target: Vec) {
   s.events.push({ t: 'attack', x: h.x, y: h.y, dir: d, melee: w.range === 'melee', color: cls.hex, reach: w.reach + c.reach, step });
   if (w.range === 'melee') {
     let hit = false;
+    const heavy = w.epic && w.id === 'martelo' && finisher;
     for (const e of [...s.enemies]) {
-      if (!inCone(h, d, e, w.reach + c.reach + e.r, c.angle)) continue;
+      if (!inCone(h, d, e, w.reach + c.reach + (heavy ? 0.4 : 0) + e.r, c.angle + (heavy ? 40 : 0))) continue;
       hit = true;
       damageEnemy(s, e, w.damage * c.mult, cls.element, { crit });
+      if (w.epic && w.id === 'maca_escudo') healHero(s, 2);
       if (finisher) {
         knock(e, h, 1.3);
-        applyHitEffects(s, e, { stun: 0.3 });
+        applyHitEffects(s, e, { stun: heavy ? 0.6 : 0.3 });
       }
     }
     if (finisher && hit) {
       gainMana(s, RULES.finisherMana);
       s.events.push({ t: 'hitstop', secs: 0.06, scale: 0.05 });
+      if (w.epic && w.id === 'espada_escudo') {
+        h.shield = (h.shieldUntil > s.t ? h.shield : 0) + 15;
+        h.shieldUntil = Math.max(h.shieldUntil, s.t + 3);
+        s.events.push({ t: 'shield', x: h.x, y: h.y, amount: 15 });
+      }
     }
   } else {
     const speed = w.projectile === 'flecha' || w.projectile === 'virote' ? 13 : 10;
     s.projectiles.push({
       id: id(s), owner: 'hero', kind: w.projectile ?? 'orbe', color: cls.hex, x: h.x + d.x * 0.4, y: h.y + d.y * 0.4 - 0.3,
       vx: d.x * speed, vy: d.y * speed, r: finisher ? 0.34 : 0.22, life: w.reach / speed, damage: w.damage * c.mult, element: cls.element,
-      pierce: finisher, homing: false, hit: [], ...(w.projectile === 'frasco' ? { explode: finisher ? 1.6 : 1.1 } : {}),
+      pierce: finisher || (w.epic && (w.id === 'arco_longo' || w.id === 'besta')), homing: false, hit: [],
+      ...(w.projectile === 'frasco' ? { explode: (finisher ? 1.6 : 1.1) + (w.epic ? 0.5 : 0) } : {}),
+      ...(w.epic && w.id === 'cajado' ? { explode: 0.9 } : {}),
+      ...(w.epic && (w.id === 'cajado_nodoso' || w.id === 'frascos') ? { slow: { mult: 0.5, secs: 1.2 } } : {}),
+      ...(w.epic && w.id === 'livro' ? { bounce: 1 } : {}),
       ...(finisher ? { finisher: true } : {}), ...(forced ? { crit: true } : {}),
     });
   }
@@ -1211,6 +1232,15 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
         }
         damageEnemy(s, e, p.damage, p.element, p.crit ? { crit: true } : {});
         applyHitEffects(s, e, p);
+        if (p.bounce) {
+          // Livro épico: a magia salta para o inimigo mais próximo ainda não atingido
+          const next = s.enemies.filter((o) => o.hp > 0 && !p.hit.includes(o.id) && dist(o, e) < 5).sort((a, b) => dist(a, e) - dist(b, e))[0];
+          if (next) {
+            const v = norm({ x: next.x - e.x, y: next.y - e.y });
+            const sp = Math.hypot(p.vx, p.vy);
+            s.projectiles.push({ ...p, id: id(s), x: e.x, y: e.y, vx: v.x * sp, vy: v.y * sp, life: 0.8, hit: [...p.hit], bounce: p.bounce - 1, finisher: false });
+          }
+        }
         if (p.finisher) {
           knock(e, p, 1.1);
           if (p.hit.length === 1) {
