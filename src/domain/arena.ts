@@ -39,11 +39,39 @@ export const RULES = {
   minionEvery: 6,
   minionMax: 5,
   minionHp: 34,
-  minionDamage: 5,
-  criticalEvery: 8,
+  minionDamage: 6,
+  criticalEvery: 11,
   criticalMult: 2.5,
   timeLimit: 300,
+  /** Invulnerabilidade depois de levar um golpe (s). */
+  hurtInvuln: 0.45,
+  hurtKnock: 5,
+  /** Esquiva: duração, velocidade, janela de invulnerabilidade e recarga (s). */
+  rollTime: 0.3,
+  rollSpeed: 10.5,
+  rollInvulnFrom: 0.03,
+  rollInvulnTo: 0.26,
+  rollCooldown: 0.85,
+  perfectMana: 8,
+  perfectWindow: 1.6,
+  /** Golpe final do combo devolve mana. */
+  finisherMana: 5,
+  /** Velocidade de andar enquanto ataca ou conjura. */
+  attackMoveMult: 0.5,
+  /** Comando guardado durante o golpe ou a esquiva (s). */
+  bufferTime: 0.15,
+  /** Aviso antes de um lacaio nascer (s). */
+  spawnWarn: 0.8,
 } as const;
+
+/** Combo do ataque básico: 3 golpes, o último é o finalizador. */
+export const COMBO = [
+  { mult: 1, angle: 100, reach: 0, next: 0.85 },
+  { mult: 1.15, angle: 120, reach: 0.1, next: 0.85 },
+  { mult: 1.9, angle: 170, reach: 0.35, next: 1.35 },
+] as const;
+/** Tempo para emendar o próximo golpe do combo depois do intervalo da arma (s). */
+export const COMBO_WINDOW = 0.6;
 
 /** Atributo que fortalece cada elemento. */
 export const ELEMENT_ATTRIBUTE: Record<Element, AttributeId> = {
@@ -81,7 +109,19 @@ export type HeroState = {
   attackCd: number;
   itemCd: number;
   /** Animação atual (para o desenho). */
-  anim: { name: 'attack' | 'cast' | 'hurt' | 'none'; start: number; dur: number };
+  anim: { name: 'attack' | 'cast' | 'hurt' | 'roll' | 'none'; start: number; dur: number };
+  /** Invulnerável até (s). */
+  invulnUntil: number;
+  /** Empurrão recebido (casas/s), decai rápido. */
+  kb: Vec;
+  /** Esquiva em andamento. */
+  roll: null | { start: number; dir: Vec; perfect: boolean };
+  rollCd: number;
+  /** Depois de uma esquiva perfeita, o próximo ataque básico é crítico garantido. */
+  perfectUntil: number;
+  combo: { step: number; until: number };
+  /** Comando apertado durante um golpe/esquiva, executado assim que possível. */
+  buffer: null | { kind: 'cast' | 'dodge'; id?: string; until: number };
   cooldowns: Record<string, number>;
   buffs: Buff[];
   hots: { perSec: number; until: number }[];
@@ -107,7 +147,11 @@ export type EnemyState = {
   speed: number;
   state: 'chase' | 'windup' | 'recover';
   stateT: number;
-  attack: null | { kind: 'melee' | 'ranged' | 'critical'; x: number; y: number; r: number; total: number };
+  attack: EnemyAttack | null;
+  lastPattern: string | null;
+  /** Dano contínuo acumulado para mostrar em números (a cada ~0,4 s). */
+  dotAcc: number;
+  dotShowAt: number;
   attackCd: number;
   criticalT: number;
   specialT: number;
@@ -119,6 +163,51 @@ export type EnemyState = {
   dots: { dps: number; until: number }[];
   hitFlash: number;
 };
+
+/** Formas dos avisos no chão. `safe` = arena inteira, menos os círculos seguros. */
+export type Shape =
+  | { shape: 'circle'; x: number; y: number; r: number }
+  | { shape: 'cone'; x: number; y: number; dir: Vec; range: number; angle: number }
+  | { shape: 'line'; x: number; y: number; dir: Vec; length: number; width: number }
+  | { shape: 'ring'; x: number; y: number; r0: number; r1: number }
+  | { shape: 'safe'; safes: { x: number; y: number; r: number }[] };
+
+export type EnemyAttack = {
+  pattern: string;
+  name: string;
+  /** melee/heavy: dano na área; ranged: dispara projéteis; charge: o monstro avança pela linha. */
+  kind: 'melee' | 'heavy' | 'ranged' | 'charge';
+  shapes: Shape[];
+  mult: number;
+  total: number;
+  critical: boolean;
+};
+
+export function inShape(sh: Shape, p: Vec, pad = 0): boolean {
+  switch (sh.shape) {
+    case 'circle':
+      return Math.hypot(p.x - sh.x, p.y - sh.y) <= sh.r + pad;
+    case 'ring': {
+      const d = Math.hypot(p.x - sh.x, p.y - sh.y);
+      return d >= sh.r0 - pad && d <= sh.r1 + pad;
+    }
+    case 'cone': {
+      const v = { x: p.x - sh.x, y: p.y - sh.y };
+      const l = Math.hypot(v.x, v.y);
+      if (l > sh.range + pad) return false;
+      if (l < 0.5) return true;
+      return (v.x * sh.dir.x + v.y * sh.dir.y) / l >= Math.cos(((sh.angle / 2) * Math.PI) / 180);
+    }
+    case 'line': {
+      const v = { x: p.x - sh.x, y: p.y - sh.y };
+      const along = v.x * sh.dir.x + v.y * sh.dir.y;
+      const across = Math.abs(-v.x * sh.dir.y + v.y * sh.dir.x);
+      return along >= -pad && along <= sh.length + pad && across <= sh.width / 2 + pad;
+    }
+    case 'safe':
+      return !sh.safes.some((c) => Math.hypot(p.x - c.x, p.y - c.y) <= c.r - pad);
+  }
+}
 
 export type Projectile = {
   id: number;
@@ -141,6 +230,10 @@ export type Projectile = {
   slow?: { mult: number; secs: number };
   root?: number;
   mark?: number;
+  /** Finalizador do combo à distância (empurra e devolve mana). */
+  finisher?: boolean;
+  /** Crítico garantido (contra-ataque da esquiva perfeita). */
+  crit?: boolean;
 };
 
 export type Zone = { id: number; x: number; y: number; r: number; until: number; start: number; dps: number; follow: boolean; slow?: { mult: number; secs: number }; pull?: number; heal?: number; color: string; kind: string };
@@ -149,8 +242,13 @@ export type Summon = { id: number; kind: 'automato' | 'golem' | 'espirito'; x: n
 export type Pickup = { id: number; x: number; y: number; kind: 'gold' | ItemId; amount: number; born: number };
 
 export type ArenaEvent =
-  | { t: 'hit'; x: number; y: number; amount: number; target: 'enemy' | 'hero'; crit?: boolean; weak?: boolean; absorbed?: number }
-  | { t: 'attack'; x: number; y: number; dir: Vec; melee: boolean; color: string; reach: number }
+  | { t: 'hit'; x: number; y: number; amount: number; target: 'enemy' | 'hero'; crit?: boolean; weak?: boolean; absorbed?: number; dot?: boolean }
+  | { t: 'attack'; x: number; y: number; dir: Vec; melee: boolean; color: string; reach: number; step: number }
+  | { t: 'hitstop'; secs: number; scale: number }
+  | { t: 'roll'; x: number; y: number; dir: Vec }
+  | { t: 'perfect'; x: number; y: number }
+  | { t: 'spawnWarn'; x: number; y: number }
+  | { t: 'telegraph'; name: string; critical: boolean }
   | { t: 'cast'; powerId: string; x: number; y: number; tx: number; ty: number; color: string }
   | { t: 'nova'; x: number; y: number; r: number; color: string }
   | { t: 'cone'; x: number; y: number; dir: Vec; range: number; angle: number; color: string }
@@ -186,6 +284,8 @@ export type ArenaState = {
   summons: Summon[];
   pickups: Pickup[];
   minionT: number;
+  /** Lacaios avisados no chão, nascendo em `at`. */
+  spawns: { x: number; y: number; at: number }[];
   kills: number;
   /** Moedas e itens recolhidos nesta luta. */
   loot: Loot;
@@ -203,11 +303,13 @@ export type ArenaInput = {
   /** Ponto mirado na arena (mouse) ou null para mirar no inimigo mais próximo. */
   aim: Vec | null;
   attack: boolean;
+  /** Esquivar (vale no passo em que foi apertado). */
+  dodge?: boolean;
   cast: string | null;
   item: ItemId | null;
 };
 
-export const IDLE_INPUT: ArenaInput = { move: { x: 0, y: 0 }, aim: null, attack: false, cast: null, item: null };
+export const IDLE_INPUT: ArenaInput = { move: { x: 0, y: 0 }, aim: null, attack: false, dodge: false, cast: null, item: null };
 
 /* ───────────────────────── criação ───────────────────────── */
 
@@ -253,6 +355,13 @@ export function createArena(opts: { character: Character; level: number; monster
       attackCd: 0,
       itemCd: 0,
       anim: { name: 'none', start: 0, dur: 0 },
+      invulnUntil: 0,
+      kb: { x: 0, y: 0 },
+      roll: null,
+      rollCd: 0,
+      perfectUntil: 0,
+      combo: { step: 0, until: 0 },
+      buffer: null,
       cooldowns: {},
       buffs: [],
       hots: [],
@@ -270,6 +379,7 @@ export function createArena(opts: { character: Character; level: number; monster
     summons: [],
     pickups: [],
     minionT: 3,
+    spawns: [],
     kills: 0,
     loot: { gold: 0, items: {} },
     used: {},
@@ -285,7 +395,7 @@ function makeEnemy(kind: EnemyState['kind'], archetype: MonsterArchetype, x: num
     r: boss ? 0.75 : 0.32,
     hp, maxHp: hp, damage,
     speed: boss ? archetype.speed : 2.5,
-    state: 'chase', stateT: 0, attack: null,
+    state: 'chase', stateT: 0, attack: null, lastPattern: null, dotAcc: 0, dotShowAt: 0,
     attackCd: boss ? 1.2 : 0.8,
     criticalT: RULES.criticalEvery,
     specialT: 5,
@@ -356,25 +466,65 @@ function damageEnemy(s: ArenaState, e: EnemyState, base: number, element: Elemen
   e.hp = Math.max(0, e.hp - dealt);
   e.hitFlash = 0.12;
   s.events.push({ t: 'hit', x: e.x, y: e.y - e.r, amount: dealt, target: 'enemy', crit, weak });
+  if (crit && e.kind === 'boss') s.events.push({ t: 'hitstop', secs: 0.045, scale: 0.05 });
   if (e.hp <= 0) killEnemy(s, e);
   return dealt;
 }
 
-function damageHero(s: ArenaState, amount: number, from?: EnemyState) {
+/** Está na janela de invulnerabilidade da esquiva? */
+function rollInvuln(s: ArenaState): boolean {
+  const r = s.hero.roll;
+  if (!r) return false;
+  const t = s.t - r.start;
+  return t >= RULES.rollInvulnFrom && t <= RULES.rollInvulnTo;
+}
+
+/** Golpe que teria acertado durante a esquiva: esquiva perfeita (uma por esquiva). */
+function perfectDodge(s: ArenaState) {
   const h = s.hero;
-  if (s.phase !== 'fight') return;
+  if (!h.roll || h.roll.perfect) return;
+  h.roll.perfect = true;
+  h.perfectUntil = s.t + RULES.perfectWindow;
+  h.rollCd = Math.min(h.rollCd, s.t + 0.3);
+  h.mana = Math.min(h.maxMana, h.mana + RULES.perfectMana);
+  s.events.push({ t: 'perfect', x: h.x, y: h.y - 0.6 });
+  s.events.push({ t: 'hitstop', secs: 0.35, scale: 0.25 });
+}
+
+/**
+ * Dano no herói. Ignorado durante a esquiva (vira esquiva perfeita) e logo depois de apanhar (i-frames).
+ * `from` empurra o herói para longe da origem do golpe.
+ */
+function damageHero(s: ArenaState, amount: number, from?: Vec & { kind?: EnemyState['kind'] }, attacker?: EnemyState): boolean {
+  const h = s.hero;
+  if (s.phase !== 'fight') return false;
+  if (rollInvuln(s)) {
+    perfectDodge(s);
+    return false;
+  }
+  if (h.invulnUntil > s.t) return false;
   let a = amount * (1 - buffMax(h, 'armor', s.t));
   let absorbed = 0;
   if (h.shield > 0 && h.shieldUntil > s.t) {
     absorbed = Math.min(h.shield, a);
     h.shield -= absorbed;
     a -= absorbed;
-    if (absorbed > 0 && h.reflect > 0 && from) damageEnemy(s, from, absorbed * h.reflect, null, { scale: false, crit: false });
+    if (absorbed > 0 && h.reflect > 0 && attacker) damageEnemy(s, attacker, absorbed * h.reflect, null, { scale: false, crit: false });
   }
   const dealt = Math.round(a);
   h.hp = Math.max(0, h.hp - dealt);
-  if (dealt > 0) h.anim = { name: 'hurt', start: s.t, dur: 0.25 };
   s.events.push({ t: 'hit', x: h.x, y: h.y - 0.6, amount: dealt, target: 'hero', absorbed: Math.round(absorbed) });
+  if (dealt > 0) {
+    h.anim = { name: 'hurt', start: s.t, dur: 0.25 };
+    h.invulnUntil = s.t + RULES.hurtInvuln;
+    if (from) {
+      const d = norm({ x: h.x - from.x, y: h.y - from.y });
+      const k = d.x === 0 && d.y === 0 ? { x: -1, y: 0 } : d;
+      h.kb = { x: k.x * RULES.hurtKnock, y: k.y * RULES.hurtKnock };
+    }
+    if (dealt >= h.maxHp * 0.15) s.events.push({ t: 'hitstop', secs: 0.08, scale: 0.05 });
+  }
+  return dealt > 0;
 }
 
 function killEnemy(s: ArenaState, e: EnemyState) {
@@ -439,20 +589,58 @@ function basicAttack(s: ArenaState, target: Vec) {
     return;
   }
   h.mana -= RULES.basicManaCost;
-  h.attackCd = w.interval / buffSum(h, 'attackSpeed', s.t);
-  h.anim = { name: 'attack', start: s.t, dur: Math.min(0.45, h.attackCd * 0.9) };
+  const step = h.combo.until >= s.t ? (h.combo.step % 3) + 1 : 1;
+  const c = COMBO[step - 1]!;
+  const finisher = step === 3;
+  const aspd = buffSum(h, 'attackSpeed', s.t);
+  h.attackCd = (w.interval * c.next) / aspd;
+  h.combo = { step, until: s.t + h.attackCd + COMBO_WINDOW };
+  h.anim = { name: 'attack', start: s.t, dur: Math.min(0.45, (w.interval / aspd) * 0.9) };
+  const forced = h.perfectUntil > s.t;
+  if (forced) h.perfectUntil = 0;
+  const crit = forced ? true : undefined;
   const d = norm({ x: target.x - h.x, y: target.y - h.y });
-  s.events.push({ t: 'attack', x: h.x, y: h.y, dir: d, melee: w.range === 'melee', color: cls.hex, reach: w.reach });
+  s.events.push({ t: 'attack', x: h.x, y: h.y, dir: d, melee: w.range === 'melee', color: cls.hex, reach: w.reach + c.reach, step });
   if (w.range === 'melee') {
-    for (const e of [...s.enemies]) if (inCone(h, d, e, w.reach + e.r, 110)) damageEnemy(s, e, w.damage, cls.element);
+    let hit = false;
+    for (const e of [...s.enemies]) {
+      if (!inCone(h, d, e, w.reach + c.reach + e.r, c.angle)) continue;
+      hit = true;
+      damageEnemy(s, e, w.damage * c.mult, cls.element, { crit });
+      if (finisher) {
+        knock(e, h, 1.3);
+        applyHitEffects(s, e, { stun: 0.3 });
+      }
+    }
+    if (finisher && hit) {
+      gainMana(s, RULES.finisherMana);
+      s.events.push({ t: 'hitstop', secs: 0.06, scale: 0.05 });
+    }
   } else {
     const speed = w.projectile === 'flecha' || w.projectile === 'virote' ? 13 : 10;
     s.projectiles.push({
       id: id(s), owner: 'hero', kind: w.projectile ?? 'orbe', color: cls.hex, x: h.x + d.x * 0.4, y: h.y + d.y * 0.4 - 0.3,
-      vx: d.x * speed, vy: d.y * speed, r: 0.22, life: w.reach / speed, damage: w.damage, element: cls.element, pierce: false, homing: false, hit: [],
-      ...(w.projectile === 'frasco' ? { explode: 1.1 } : {}),
+      vx: d.x * speed, vy: d.y * speed, r: finisher ? 0.34 : 0.22, life: w.reach / speed, damage: w.damage * c.mult, element: cls.element,
+      pierce: finisher, homing: false, hit: [], ...(w.projectile === 'frasco' ? { explode: finisher ? 1.6 : 1.1 } : {}),
+      ...(finisher ? { finisher: true } : {}), ...(forced ? { crit: true } : {}),
     });
   }
+}
+
+/** Esquiva na direção do movimento (ou da mira, se parado). Cancela golpe e conjuração. */
+function startRoll(s: ArenaState, move: Vec) {
+  const h = s.hero;
+  const dir = len(move) > 0.1 ? norm(move) : h.aim;
+  h.roll = { start: s.t, dir, perfect: false };
+  h.rollCd = s.t + RULES.rollCooldown;
+  h.anim = { name: 'roll', start: s.t, dur: RULES.rollTime };
+  h.kb = { x: 0, y: 0 };
+  s.events.push({ t: 'roll', x: h.x, y: h.y, dir });
+}
+
+export function canRoll(s: ArenaState): boolean {
+  const h = s.hero;
+  return s.phase === 'fight' && !h.roll && h.rollCd <= s.t && h.stunUntil <= s.t;
 }
 
 function inCone(from: Vec, d: Vec, e: Vec, range: number, angleDeg: number): boolean {
@@ -615,6 +803,35 @@ export function drinkItem(s: ArenaState, itemId: ItemId): boolean {
 
 /* ───────────────────────── inimigos ───────────────────────── */
 
+type PatternId = 'swipe' | 'slam' | 'ring' | 'charge' | 'volley' | 'beam' | 'rain';
+type Range = 'close' | 'mid' | 'far';
+
+/** Golpes de cada padrão: distância em que faz sentido, peso, preparo (s) e multiplicador de dano. */
+const PATTERNS: Record<PatternId, { ranges: Range[]; weight: number; windup: number; mult: number }> = {
+  swipe: { ranges: ['close'], weight: 3, windup: 0.55, mult: 1 },
+  slam: { ranges: ['close'], weight: 2, windup: 0.8, mult: 1.4 },
+  ring: { ranges: ['close', 'mid'], weight: 2, windup: 1, mult: 1.5 },
+  charge: { ranges: ['mid', 'far'], weight: 2, windup: 0.8, mult: 1.6 },
+  volley: { ranges: ['mid', 'far'], weight: 3, windup: 0.45, mult: 1 },
+  beam: { ranges: ['mid', 'far'], weight: 2, windup: 0.9, mult: 1.5 },
+  rain: { ranges: ['close', 'mid', 'far'], weight: 2, windup: 1, mult: 1.2 },
+};
+
+/** Repertório de cada tipo de monstro e o formato do golpe crítico. */
+const KIT: Record<MonsterArchetype['id'], { patterns: PatternId[]; critical: 'safe' | 'big' }> = {
+  impressora: { patterns: ['volley', 'rain', 'beam'], critical: 'safe' },
+  autenticacao: { patterns: ['swipe', 'charge', 'ring'], critical: 'big' },
+  bug: { patterns: ['swipe', 'charge', 'rain'], critical: 'safe' },
+  latencia: { patterns: ['volley', 'ring', 'rain'], critical: 'safe' },
+  inventario: { patterns: ['swipe', 'slam', 'rain'], critical: 'big' },
+  api503: { patterns: ['slam', 'ring', 'charge'], critical: 'safe' },
+  esquecido: { patterns: ['volley', 'beam', 'rain'], critical: 'big' },
+};
+
+const PATTERN_NAME: Record<PatternId, string> = {
+  swipe: 'Golpe em leque', slam: 'Pancada', ring: 'Onda em anel', charge: 'Investida', volley: 'Rajada', beam: 'Raio', rain: 'Chuva',
+};
+
 function enemyThink(s: ArenaState, e: EnemyState, dt: number) {
   const h = s.hero;
   const a = e.archetype;
@@ -626,15 +843,18 @@ function enemyThink(s: ArenaState, e: EnemyState, dt: number) {
     e.kb.x *= Math.max(0, 1 - 8 * dt);
     e.kb.y *= Math.max(0, 1 - 8 * dt);
   }
-  // Dano contínuo
+  // Dano contínuo (visível em números a cada ~0,4 s)
   e.dots = e.dots.filter((d) => d.until > s.t);
   for (const d of e.dots) {
-    e.hp -= d.dps * dt;
-    if (e.hp <= 0) {
-      e.hp = 0;
-      killEnemy(s, e);
-      return;
-    }
+    const amount = d.dps * dt;
+    e.hp -= amount;
+    e.dotAcc += amount;
+  }
+  showDot(s, e);
+  if (e.hp <= 0) {
+    e.hp = 0;
+    killEnemy(s, e);
+    return;
   }
   e.hitFlash = Math.max(0, e.hitFlash - dt);
   if (e.stunUntil > s.t) return;
@@ -660,28 +880,30 @@ function enemyThink(s: ArenaState, e: EnemyState, dt: number) {
     e.specialT -= dt;
     if (e.criticalT <= 0) {
       e.criticalT = RULES.criticalEvery;
-      startAttack(e, 'critical', h.x, h.y, 2.4, 1.2);
-      s.events.push({ t: 'warn', text: `${a.name} prepara ${a.criticalName}! Saia do círculo.` });
+      startCritical(s, e);
       return;
     }
     if (e.specialT <= 0) {
       e.specialT = 7;
       special(s, e);
     }
+    if (e.attackCd <= 0 && d < 9) {
+      const range: Range = d < 2.6 ? 'close' : d < 6 ? 'mid' : 'far';
+      const pattern = pickPattern(s, e, range);
+      if (pattern) {
+        startPattern(s, e, pattern);
+        return;
+      }
+    }
+  } else if (e.attackCd <= 0 && d < e.r + 0.9) {
+    // Lacaio: mordida curta em leque
+    startAttack(e, { pattern: 'bite', name: 'Mordida', kind: 'melee', shapes: [{ shape: 'cone', x: e.x, y: e.y, dir: nd, range: 1.1, angle: 90 }], mult: 1, total: 0.45, critical: false });
+    return;
   }
 
+  // Movimento: chefes à distância mantêm espaço; os demais encostam.
   const ranged = a.ranged && boss;
-  const want = ranged ? 4.5 : e.r + 0.55;
-  if (ranged && d < 7 && e.attackCd <= 0) {
-    startAttack(e, 'ranged', h.x, h.y, 0.3, 0.45);
-    return;
-  }
-  if (!ranged && d < want + 0.5 && e.attackCd <= 0) {
-    const reach = boss ? 1.2 : 0.7;
-    startAttack(e, 'melee', e.x + nd.x * (e.r + 0.3), e.y + nd.y * (e.r + 0.3), reach, boss ? 0.6 : 0.45);
-    return;
-  }
-  // Movimento: aproxima (ou mantém distância, se atira de longe).
+  const want = ranged ? 4.5 : e.r + 0.6;
   const sp = e.speed * slow;
   if (ranged && d < want - 1) {
     e.x -= nd.x * sp * dt;
@@ -692,10 +914,103 @@ function enemyThink(s: ArenaState, e: EnemyState, dt: number) {
   }
 }
 
-function startAttack(e: EnemyState, kind: 'melee' | 'ranged' | 'critical', x: number, y: number, r: number, windup: number) {
+/** Mostra o dano contínuo acumulado como número, no máximo a cada 0,4 s. */
+function showDot(s: ArenaState, e: EnemyState) {
+  if (e.dotAcc >= 1 && s.t >= e.dotShowAt) {
+    const amount = Math.floor(e.dotAcc);
+    e.dotAcc -= amount;
+    e.dotShowAt = s.t + 0.4;
+    s.events.push({ t: 'hit', x: e.x, y: e.y - e.r, amount, target: 'enemy', dot: true });
+  }
+}
+
+/** Escolha ponderada: respeita a distância, nunca repete o golpe anterior e alivia golpes fortes quando o herói está fraco. */
+function pickPattern(s: ArenaState, e: EnemyState, range: Range): PatternId | null {
+  const kit = KIT[e.archetype.id].patterns.filter((p) => PATTERNS[p].ranges.includes(range) && p !== e.lastPattern);
+  const pool = kit.length ? kit : KIT[e.archetype.id].patterns.filter((p) => p !== e.lastPattern);
+  if (!pool.length) return null;
+  const low = s.hero.hp < s.hero.maxHp * 0.3;
+  const weights = pool.map((p) => PATTERNS[p].weight * (low && PATTERNS[p].mult >= 1.5 ? 0.4 : 1));
+  let r = rand(s) * weights.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < pool.length; i++) {
+    r -= weights[i]!;
+    if (r <= 0) return pool[i]!;
+  }
+  return pool[pool.length - 1]!;
+}
+
+function startAttack(e: EnemyState, atk: EnemyAttack) {
   e.state = 'windup';
-  e.stateT = windup;
-  e.attack = { kind, x, y, r, total: windup };
+  e.stateT = atk.total;
+  e.attack = atk;
+}
+
+function startPattern(s: ArenaState, e: EnemyState, id: PatternId) {
+  const h = s.hero;
+  const p = PATTERNS[id];
+  const dir = norm({ x: h.x - e.x, y: h.y - e.y });
+  const name = `${PATTERN_NAME[id]}`;
+  let shapes: Shape[];
+  let kind: EnemyAttack['kind'] = 'melee';
+  switch (id) {
+    case 'swipe':
+      shapes = [{ shape: 'cone', x: e.x, y: e.y, dir, range: e.r + 1.8, angle: 110 }];
+      break;
+    case 'slam':
+      shapes = [{ shape: 'circle', x: e.x, y: e.y, r: e.r + 1.4 }];
+      kind = 'heavy';
+      break;
+    case 'ring':
+      shapes = [{ shape: 'ring', x: e.x, y: e.y, r0: e.r + 0.9, r1: e.r + 3.4 }];
+      kind = 'heavy';
+      break;
+    case 'charge': {
+      const length = Math.min(8, Math.hypot(h.x - e.x, h.y - e.y) + 2);
+      shapes = [{ shape: 'line', x: e.x, y: e.y, dir, length, width: e.r * 2 + 0.3 }];
+      kind = 'charge';
+      break;
+    }
+    case 'volley':
+      shapes = [{ shape: 'line', x: e.x, y: e.y, dir, length: 7, width: 0.25 }];
+      kind = 'ranged';
+      break;
+    case 'beam':
+      shapes = [{ shape: 'line', x: e.x, y: e.y, dir, length: 14, width: 1 }];
+      break;
+    case 'rain': {
+      // Três círculos: onde o herói está e para onde ele parece ir.
+      const lead = s.lastMove ?? { x: 0, y: 0 };
+      shapes = [0, 1.6, -1.2].map((k, i) => ({
+        shape: 'circle' as const,
+        x: clamp(h.x + lead.x * k * 1.2 + (i === 2 ? 1 : 0), 0.6, ARENA.w - 0.6),
+        y: clamp(h.y + lead.y * k * 1.2 + (i === 2 ? -0.8 : 0), 0.6, ARENA.h - 0.6),
+        r: 1.1,
+      }));
+      break;
+    }
+  }
+  e.lastPattern = id;
+  startAttack(e, { pattern: id, name, kind, shapes, mult: p.mult, total: p.windup, critical: false });
+}
+
+function startCritical(s: ArenaState, e: EnemyState) {
+  const h = s.hero;
+  const a = e.archetype;
+  let shapes: Shape[];
+  if (KIT[a.id].critical === 'safe') {
+    // Arena inteira perigosa, menos dois círculos seguros longe do monstro.
+    const safes = [0, 1].map((i) => {
+      const x = clamp(1.5 + rand(s) * (ARENA.w - 3), 1.5, ARENA.w - 1.5);
+      const y = clamp(1.5 + rand(s) * (ARENA.h - 3), 1.5, ARENA.h - 1.5);
+      return Math.hypot(x - e.x, y - e.y) < 3 ? { x: ARENA.w - x, y: ARENA.h - y, r: 1.5 } : { x, y, r: i ? 1.3 : 1.5 };
+    });
+    shapes = [{ shape: 'safe', safes }];
+  } else {
+    shapes = [{ shape: 'circle', x: h.x, y: h.y, r: 2.6 }];
+  }
+  startAttack(e, { pattern: 'critical', name: a.criticalName, kind: 'heavy', shapes, mult: RULES.criticalMult, total: KIT[a.id].critical === 'safe' ? 1.8 : 1.3, critical: true });
+  s.events.push({ t: 'telegraph', name: a.criticalName, critical: true });
+  s.events.push({ t: 'warn', text: KIT[a.id].critical === 'safe' ? `${a.name} prepara ${a.criticalName}! Corra para um círculo seguro.` : `${a.name} prepara ${a.criticalName}! Saia do círculo.` });
 }
 
 function resolveEnemyAttack(s: ArenaState, e: EnemyState) {
@@ -703,13 +1018,14 @@ function resolveEnemyAttack(s: ArenaState, e: EnemyState) {
   const atk = e.attack!;
   e.state = 'recover';
   e.attack = null;
-  e.stateT = atk.kind === 'critical' ? 0.8 : 0.35;
-  e.attackCd = e.kind === 'boss' ? 1.4 : 1.1;
+  e.stateT = atk.critical ? 0.9 : atk.kind === 'heavy' ? 0.55 : 0.35;
+  e.attackCd = e.kind === 'boss' ? 0.7 + rand(s) * 0.6 : 1.1;
   if (atk.kind === 'ranged') {
-    const d = norm({ x: h.x - e.x, y: h.y - e.y });
-    const shots = e.archetype.id === 'impressora' ? 3 : 1;
+    const sh = atk.shapes[0]!;
+    const base = sh.shape === 'line' ? Math.atan2(sh.dir.y, sh.dir.x) : 0;
+    const shots = e.archetype.id === 'impressora' ? 5 : 3;
     for (let i = 0; i < shots; i++) {
-      const ang = Math.atan2(d.y, d.x) + (i - (shots - 1) / 2) * 0.25;
+      const ang = base + (i - (shots - 1) / 2) * 0.22;
       s.projectiles.push({
         id: id(s), owner: 'enemy', kind: e.archetype.id, color: e.archetype.color, x: e.x, y: e.y - 0.3, vx: Math.cos(ang) * 6.5, vy: Math.sin(ang) * 6.5,
         r: 0.25, life: 2.2, damage: e.damage, element: null, pierce: false, homing: false, hit: [],
@@ -718,9 +1034,27 @@ function resolveEnemyAttack(s: ArenaState, e: EnemyState) {
     }
     return;
   }
-  const mult = atk.kind === 'critical' ? RULES.criticalMult : 1;
-  if (dist(h, atk) <= atk.r + RULES.heroRadius) damageHero(s, e.damage * mult, e);
-  if (atk.kind === 'critical') s.events.push({ t: 'strike', x: atk.x, y: atk.y, r: atk.r, color: '#ff3b3b' });
+  if (atk.kind === 'charge') {
+    const sh = atk.shapes[0]!;
+    if (sh.shape === 'line') {
+      s.events.push({ t: 'dash', x: e.x, y: e.y, tx: e.x + sh.dir.x * sh.length, ty: e.y + sh.dir.y * sh.length, color: e.archetype.color });
+      e.x = clamp(e.x + sh.dir.x * sh.length, e.r, ARENA.w - e.r);
+      e.y = clamp(e.y + sh.dir.y * sh.length, e.r, ARENA.h - e.r);
+    }
+  }
+  const hit = atk.shapes.some((sh) => inShape(sh, h, RULES.heroRadius * 0.6));
+  if (hit) {
+    const landed = damageHero(s, e.damage * atk.mult, e, e);
+    if (landed && atk.critical) s.events.push({ t: 'hitstop', secs: 0.12, scale: 0.05 });
+  }
+  if (atk.kind === 'heavy' || atk.kind === 'charge' || atk.pattern === 'beam') {
+    for (const sh of atk.shapes) {
+      if (sh.shape === 'circle') s.events.push({ t: 'strike', x: sh.x, y: sh.y, r: sh.r, color: atk.critical ? '#ff3b3b' : e.archetype.color });
+      else if (sh.shape === 'ring') s.events.push({ t: 'nova', x: sh.x, y: sh.y, r: sh.r1, color: e.archetype.color });
+      else if (sh.shape === 'safe') s.events.push({ t: 'strike', x: ARENA.w / 2, y: ARENA.h / 2, r: ARENA.w, color: '#ff3b3b' });
+      else if (sh.shape === 'line' && atk.pattern === 'beam') s.events.push({ t: 'dash', x: sh.x, y: sh.y, tx: sh.x + sh.dir.x * sh.length, ty: sh.y + sh.dir.y * sh.length, color: e.archetype.color });
+    }
+  }
 }
 
 function special(s: ArenaState, e: EnemyState) {
@@ -728,18 +1062,19 @@ function special(s: ArenaState, e: EnemyState) {
   switch (e.archetype.special) {
     case 'blink': {
       const a = rand(s) * Math.PI * 2;
-      const tx = clamp(h.x + Math.cos(a) * 2.2, 1, ARENA.w - 1);
-      const ty = clamp(h.y + Math.sin(a) * 2.2, 1, ARENA.h - 1);
+      const tx = clamp(h.x + Math.cos(a) * 2.4, 1, ARENA.w - 1);
+      const ty = clamp(h.y + Math.sin(a) * 2.4, 1, ARENA.h - 1);
       s.events.push({ t: 'blink', x: e.x, y: e.y, tx, ty });
       e.x = tx;
       e.y = ty;
+      e.attackCd = Math.max(e.attackCd, 0.6); // dá tempo de reagir depois de reaparecer
       break;
     }
     case 'summon':
       for (let i = 0; i < 2; i++) spawnMinion(s, e.x + (i ? 1 : -1), e.y + 0.8);
       break;
     case 'slam':
-      startAttack(e, 'critical', e.x, e.y, 3, 0.9);
+      startAttack(e, { pattern: 'quake', name: 'Tremor', kind: 'heavy', shapes: [{ shape: 'ring', x: e.x, y: e.y, r0: e.r + 0.4, r1: e.r + 4.2 }], mult: 1.6, total: 1, critical: false });
       s.events.push({ t: 'warn', text: `${e.archetype.name} vai golpear o chão!` });
       break;
     case 'slow':
@@ -750,13 +1085,23 @@ function special(s: ArenaState, e: EnemyState) {
   }
 }
 
+/** Agenda um lacaio: aparece um aviso no chão e ele nasce depois de RULES.spawnWarn. */
 function spawnMinion(s: ArenaState, x?: number, y?: number) {
   const boss = s.enemies.find((e) => e.kind === 'boss');
-  if (!boss || s.enemies.filter((e) => e.kind === 'minion').length >= RULES.minionMax) return;
+  const alive = s.enemies.filter((e) => e.kind === 'minion').length + s.spawns.length;
+  if (!boss || alive >= RULES.minionMax) return;
   const side = rand(s) < 0.5;
-  const px = x ?? (side ? 0.6 : ARENA.w - 0.6);
-  const py = y ?? 0.6 + rand(s) * (ARENA.h - 1.2);
-  const m = makeEnemy('minion', boss.archetype, clamp(px, 0.6, ARENA.w - 0.6), clamp(py, 0.6, ARENA.h - 0.6), RULES.minionHp, RULES.minionDamage, `m${id(s)}`);
+  const px = clamp(x ?? (side ? 0.8 : ARENA.w - 0.8), 0.6, ARENA.w - 0.6);
+  const py = clamp(y ?? 0.8 + rand(s) * (ARENA.h - 1.6), 0.6, ARENA.h - 0.6);
+  s.spawns.push({ x: px, y: py, at: s.t + RULES.spawnWarn });
+  s.events.push({ t: 'spawnWarn', x: px, y: py });
+}
+
+function hatch(s: ArenaState, sp: { x: number; y: number }) {
+  const boss = s.enemies.find((e) => e.kind === 'boss');
+  if (!boss) return;
+  const m = makeEnemy('minion', boss.archetype, sp.x, sp.y, RULES.minionHp, RULES.minionDamage, `m${id(s)}`);
+  m.attackCd = 0.6;
   s.enemies.push(m);
   s.events.push({ t: 'spawn', x: m.x, y: m.y });
 }
@@ -776,33 +1121,64 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
   h.buffs = h.buffs.filter((b) => b.until > s.t);
   if (h.shieldUntil <= s.t) h.shield = 0;
   h.attackCd -= dt;
+  if (h.roll && s.t - h.roll.start >= RULES.rollTime) h.roll = null;
 
   const stunned = h.stunUntil > s.t;
-  // Movimento
   const mv = norm(input.move);
   s.lastMove = mv;
-  h.moving = !stunned && len(mv) > 0;
-  if (h.moving) {
-    const slow = h.slowUntil > s.t ? h.slowMult : 1;
-    const sp = RULES.heroSpeed * buffSum(h, 'speed', s.t) * slow;
-    h.x = clamp(h.x + mv.x * sp * dt, 0.4, ARENA.w - 0.4);
-    h.y = clamp(h.y + mv.y * sp * dt, 0.4, ARENA.h - 0.4);
+
+  // Comandos novos (esquiva e poder); se não puder agora, ficam guardados um instante.
+  if (input.dodge) h.buffer = { kind: 'dodge', until: s.t + RULES.bufferTime };
+  if (input.cast) h.buffer = { kind: 'cast', id: input.cast, until: s.t + RULES.bufferTime };
+  if (h.buffer && h.buffer.until < s.t) h.buffer = null;
+
+  if (!stunned && h.buffer?.kind === 'dodge' && canRoll(s)) {
+    h.buffer = null;
+    startRoll(s, mv);
   }
+
+  // Movimento
+  if (h.roll) {
+    h.moving = true;
+    h.x = clamp(h.x + h.roll.dir.x * RULES.rollSpeed * dt, 0.4, ARENA.w - 0.4);
+    h.y = clamp(h.y + h.roll.dir.y * RULES.rollSpeed * dt, 0.4, ARENA.h - 0.4);
+  } else {
+    h.moving = !stunned && len(mv) > 0;
+    const acting = (h.anim.name === 'attack' || h.anim.name === 'cast') && s.t < h.anim.start + h.anim.dur;
+    if (h.moving) {
+      const slow = h.slowUntil > s.t ? h.slowMult : 1;
+      const sp = RULES.heroSpeed * buffSum(h, 'speed', s.t) * slow * (acting ? RULES.attackMoveMult : 1);
+      h.x = clamp(h.x + mv.x * sp * dt, 0.4, ARENA.w - 0.4);
+      h.y = clamp(h.y + mv.y * sp * dt, 0.4, ARENA.h - 0.4);
+    }
+  }
+  if (len(h.kb) > 0.05) {
+    h.x = clamp(h.x + h.kb.x * dt, 0.4, ARENA.w - 0.4);
+    h.y = clamp(h.y + h.kb.y * dt, 0.4, ARENA.h - 0.4);
+    h.kb.x *= Math.max(0, 1 - 10 * dt);
+    h.kb.y *= Math.max(0, 1 - 10 * dt);
+  }
+
   // Mira
   const target = aimPoint(s, input);
   const ad = norm({ x: target.x - h.x, y: target.y - h.y });
   if (len(ad) > 0) h.aim = ad;
   const busy = h.anim.name !== 'none' && h.anim.name !== 'hurt' && s.t < h.anim.start + h.anim.dur;
-  h.dir = dirOf(busy || input.attack || !h.moving ? h.aim : mv);
+  h.dir = dirOf(h.roll ? h.roll.dir : busy || input.attack || !h.moving ? h.aim : mv);
 
-  if (!stunned) {
+  if (!stunned && !h.roll) {
     if (input.item) drinkItem(s, input.item);
-    if (input.cast) {
-      const p = powerById(input.cast);
-      if (p && canCast(s, p.id)) cast(s, p, input);
-      else if (p && h.powerIds.includes(p.id) && h.mana < p.mana && s.t > s.warnT) {
-        s.events.push({ t: 'warn', text: 'Mana insuficiente para esse poder.' });
-        s.warnT = s.t + 1.5;
+    if (h.buffer?.kind === 'cast' && h.buffer.id) {
+      const p = powerById(h.buffer.id);
+      if (p && canCast(s, p.id)) {
+        h.buffer = null;
+        cast(s, p, input);
+      } else if (p && h.powerIds.includes(p.id) && h.mana < p.mana) {
+        h.buffer = null;
+        if (s.t > s.warnT) {
+          s.events.push({ t: 'warn', text: 'Mana insuficiente para esse poder.' });
+          s.warnT = s.t + 1.5;
+        }
       }
     }
     if (input.attack && h.attackCd <= 0) basicAttack(s, target);
@@ -833,8 +1209,15 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
           p.life = 0;
           break;
         }
-        damageEnemy(s, e, p.damage, p.element);
+        damageEnemy(s, e, p.damage, p.element, p.crit ? { crit: true } : {});
         applyHitEffects(s, e, p);
+        if (p.finisher) {
+          knock(e, p, 1.1);
+          if (p.hit.length === 1) {
+            gainMana(s, RULES.finisherMana);
+            s.events.push({ t: 'hitstop', secs: 0.05, scale: 0.05 });
+          }
+        }
         if (!p.pierce) {
           p.life = 0;
           break;
@@ -842,11 +1225,15 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
       }
       if (p.life <= 0 && p.explode && p.hit.length === 0) explode(s, p);
     } else if (dist(p, h) < RULES.heroRadius + p.r) {
-      p.life = 0;
-      damageHero(s, p.damage);
-      if (p.slow) {
-        h.slowMult = p.slow.mult;
-        h.slowUntil = s.t + p.slow.secs;
+      if (rollInvuln(s)) {
+        perfectDodge(s);
+      } else if (h.invulnUntil <= s.t) {
+        p.life = 0;
+        damageHero(s, p.damage, { x: p.x - p.vx, y: p.y - p.vy });
+        if (p.slow) {
+          h.slowMult = p.slow.mult;
+          h.slowUntil = s.t + p.slow.secs;
+        }
       }
     }
     if (p.x < -1 || p.y < -1 || p.x > ARENA.w + 1 || p.y > ARENA.h + 1) p.life = 0;
@@ -864,7 +1251,9 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
       if (z.dps > 0) {
         const amount = z.dps * dt * h.power * (e.markUntil > s.t ? RULES.markMult : 1) * (e.archetype.weakness === CLASSES[h.classId].element ? RULES.weaknessMult : 1);
         e.hp -= amount;
+        e.dotAcc += amount;
         e.hitFlash = 0.05;
+        showDot(s, e);
         if (e.hp <= 0) {
           e.hp = 0;
           killEnemy(s, e);
@@ -887,7 +1276,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
   }
   s.zones = s.zones.filter((z) => z.until > s.t);
 
-  // Golpes em área (chuva de runas, raios…)
+  // Golpes em área do herói (chuva de runas, raios…)
   for (const st of s.strikes) {
     if (st.at > s.t) continue;
     s.events.push({ t: 'strike', x: st.x, y: st.y, r: st.r, color: st.color });
@@ -923,7 +1312,6 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
 
   // Inimigos
   for (const e of [...s.enemies]) if (e.hp > 0) enemyThink(s, e, dt);
-  // Separação simples entre inimigos e limites da arena
   for (const e of s.enemies) {
     for (const o of s.enemies) {
       if (o === e) continue;
@@ -948,11 +1336,15 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
       s.events.push({ t: 'death', x: m.x, y: m.y, boss: false });
     }
     s.enemies = [];
+    s.spawns = [];
     s.phase = 'won';
+    s.events.push({ t: 'hitstop', secs: 0.7, scale: 0.25 });
     s.events.push({ t: 'end', result: 'won' });
     collectAll(s);
     return s.events;
   }
+  for (const sp of s.spawns) if (sp.at <= s.t) hatch(s, sp);
+  s.spawns = s.spawns.filter((sp) => sp.at > s.t);
   s.minionT -= dt;
   if (s.minionT <= 0) {
     s.minionT = RULES.minionEvery;
@@ -975,9 +1367,10 @@ function explode(s: ArenaState, p: Projectile) {
   s.events.push({ t: 'explode', x: p.x, y: p.y, r, color: p.color });
   for (const e of [...s.enemies]) {
     if (dist(p, e) > r + e.r) continue;
-    damageEnemy(s, e, p.damage, p.element);
+    damageEnemy(s, e, p.damage, p.element, p.crit ? { crit: true } : {});
     applyHitEffects(s, e, p);
   }
+  if (p.finisher) gainMana(s, RULES.finisherMana);
 }
 
 function collect(s: ArenaState, p: Pickup) {

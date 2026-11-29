@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
-import { Coins, Footprints, Lock, Pause, Play, Swords } from 'lucide-react';
-import { canCast, createArena, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { Coins, Footprints, Lock, Pause, Play, Swords, Wind } from 'lucide-react';
+import { canCast, canRoll, createArena, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK } from '../domain/appearance';
 import { BOSS_GOLD, ITEM_LIST, ITEMS, REPEAT_GOLD, type ItemId, type Loot } from '../domain/items';
@@ -66,7 +66,11 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
   const mouse = useRef<{ x: number; y: number; down: boolean } | null>(null);
   const joy = useRef<{ id: number; ox: number; oy: number; x: number; y: number } | null>(null);
   const touchAttack = useRef(false);
-  const pending = useRef<{ cast: string | null; item: ItemId | null }>({ cast: null, item: null });
+  const pending = useRef<{ cast: string | null; item: ItemId | null; dodge: boolean }>({ cast: null, item: null, dodge: false });
+  /** Pausa de impacto / câmera lenta: escala do tempo até `until` (ms do relógio). */
+  const timeScale = useRef({ scale: 1, until: 0 });
+  /** Tremor de tela por "trauma": soma, máximo 1, decai. */
+  const trauma = useRef(0);
   const pausedRef = useRef(false);
   const ended = useRef(false);
   const [joyView, setJoyView] = useState<{ ox: number; oy: number; x: number; y: number } | null>(null);
@@ -111,7 +115,7 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
     setHud(hudOf(s));
     const renderer = new ArenaRenderer(canvas, appearance);
     const fx = new BattleVfx(fxCanvas, (p) => {
-      wrapRef.current?.animate?.([{ transform: 'translate(0,0)' }, { transform: `translate(${-p / 2}px,${p / 3}px)` }, { transform: `translate(${p / 2}px,${-p / 3}px)` }, { transform: 'translate(0,0)' }], { duration: 260 });
+      trauma.current = Math.min(1, trauma.current + p / 16);
     });
     const onResize = () => {
       renderer.resize();
@@ -128,12 +132,13 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
       const frame = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (!pausedRef.current && s.phase === 'fight') {
-        acc += frame;
+        const ts = now < timeScale.current.until ? timeScale.current.scale : 1;
+        acc += frame * ts;
         while (acc >= DT) {
           acc -= DT;
           const inp = buildInput(renderer);
           const events = step(s, inp, DT);
-          pending.current = { cast: null, item: null };
+          pending.current = { cast: null, item: null, dodge: false };
           if (events.length) handleEvents(events, s, renderer, fx);
           if (s.phase !== 'fight') break;
         }
@@ -144,6 +149,11 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
         }
       }
       renderer.render(s, now);
+      // Tremor: deslocamento = trauma² × ruído suave; só no desenho.
+      trauma.current = Math.max(0, trauma.current - frame * 1.6);
+      const t2 = trauma.current * trauma.current;
+      const wrap = wrapRef.current;
+      if (wrap) wrap.style.transform = t2 > 0.001 ? `translate(${Math.sin(now / 23) * 14 * t2}px, ${Math.cos(now / 29) * 10 * t2}px)` : '';
     };
     raf = requestAnimationFrame(loop);
     return () => {
@@ -174,7 +184,8 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
     return {
       move: { x: mx, y: my },
       aim,
-      attack: !!(m?.down || k.has(' ') || touchAttack.current),
+      attack: !!(m?.down || k.has('j') || touchAttack.current),
+      dodge: pending.current.dodge,
       cast: pending.current.cast,
       item: pending.current.item,
     };
@@ -183,20 +194,65 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
   function handleEvents(events: ArenaEvent[], s: ArenaState, r: ArenaRenderer, fx: BattleVfx) {
     const sc = r.cam.scale;
     const at = (x: number, y: number) => r.toScreen(x, y);
+    // Números de dano no mesmo alvo no mesmo passo viram um só (golpes em área, combos).
+    const merged: ArenaEvent[] = [];
+    const sums = new Map<string, Extract<ArenaEvent, { t: 'hit' }>>();
     for (const e of events) {
+      if (e.t === 'hit' && e.target === 'enemy') {
+        const key = `${Math.round(e.x * 2)},${Math.round(e.y * 2)},${e.dot ? 1 : 0}`;
+        const prev = sums.get(key);
+        if (prev) {
+          prev.amount += e.amount;
+          prev.crit = prev.crit || e.crit;
+          prev.weak = prev.weak || e.weak;
+          continue;
+        }
+        const copy = { ...e };
+        sums.set(key, copy);
+        merged.push(copy);
+      } else merged.push(e);
+    }
+    for (const e of merged) {
       switch (e.t) {
         case 'hit':
-          if (e.target === 'enemy') fx.text(e.crit ? `${e.amount}!` : `${e.amount}`, at(e.x, e.y), e.crit ? '#ffd36b' : e.weak ? '#7ef0ff' : '#ffffff', e.crit ? 26 : 18, 700);
-          else {
+          if (e.target === 'enemy') {
+            if (e.dot) fx.text(`${e.amount}`, at(e.x + 0.4, e.y), '#d3a8f5', 14, 600);
+            else fx.text(e.crit ? `${e.amount}!` : `${e.amount}`, at(e.x, e.y), e.crit ? '#ffd36b' : e.weak ? '#7ef0ff' : '#ffffff', e.crit ? 28 : 18, 700);
+          } else {
             if (e.amount > 0) fx.text(`-${e.amount}`, at(e.x, e.y), '#ff6b6b', 22, 800);
             if (e.absorbed) fx.text(`${e.absorbed} bloqueado`, at(e.x, e.y - 0.5), '#9cc9ff', 14, 700);
           }
           break;
-        case 'attack':
+        case 'attack': {
+          const fin = e.step === 3;
           if (e.melee) {
             const p = at(e.x + e.dir.x * e.reach * 0.55, e.y + e.dir.y * e.reach * 0.55 - 0.5);
-            fx.slash(p, e.color, e.dir.x < 0, 0, Math.max(0.5, (e.reach * sc) / 90));
-          }
+            // Golpes 1 e 2 alternam o lado; o finalizador é maior e duplo.
+            fx.slash(p, e.color, e.step === 2 ? e.dir.x >= 0 : e.dir.x < 0, 0, Math.max(0.5, (e.reach * sc) / 90) * (fin ? 1.5 : 1));
+            if (fin) {
+              fx.slash(p, '#ffffff', e.dir.x >= 0, 60, Math.max(0.5, (e.reach * sc) / 90) * 1.3);
+              fx.shake(4);
+            }
+          } else if (fin) fx.ringPx(at(e.x + e.dir.x * 0.6, e.y + e.dir.y * 0.6 - 0.5), e.color, sc * 0.6, 300, 3);
+          break;
+        }
+        case 'hitstop':
+          timeScale.current = { scale: e.scale, until: performance.now() + e.secs * 1000 };
+          break;
+        case 'roll':
+          fx.burst(at(e.x, e.y), '#cfd8e3', 10, 120, 3);
+          break;
+        case 'perfect':
+          fx.text('Esquiva perfeita!', at(e.x, e.y - 0.6), '#ffd36b', 22, 1100);
+          fx.ringPx(at(e.x, e.y - 0.4), '#ffd36b', sc * 1.4, 500, 4);
+          fx.flash('#ffe680', 250, 0.18);
+          break;
+        case 'spawnWarn':
+          fx.ringPx(at(e.x, e.y), '#b066ff', sc * 0.7, 700, 2);
+          break;
+        case 'telegraph':
+          if (e.critical) setBanner({ text: `⚠ ${e.name}`, color: '#ff4d4d' });
+          window.setTimeout(() => setBanner((b) => (b?.text === `⚠ ${e.name}` ? null : b)), 1800);
           break;
         case 'cast': {
           const p = powerById(e.powerId);
@@ -291,6 +347,7 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
       }
       if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
       keys.current.add(k);
+      if ((k === ' ' || k === 'shift') && !e.repeat) pending.current.dodge = true;
       const n = Number(k);
       if (n >= 1 && n <= 4) pending.current.cast = powers[n - 1]?.id ?? null;
       const item = ITEM_LIST.find((i) => i.key.toLowerCase() === k);
@@ -319,6 +376,10 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
         joy.current = { id: e.pointerId, ox: p.x, oy: p.y, x: p.x, y: p.y };
         setJoyView({ ...joy.current });
       }
+      return;
+    }
+    if (e.button === 2) {
+      pending.current.dodge = true;
       return;
     }
     mouse.current = { ...local(e), down: e.button === 0 };
@@ -436,12 +497,24 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
 
       {/* Barra de poderes + ataque */}
       <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-2 sm:justify-center sm:p-4" style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}>
-        {!TOUCH && <p className="pointer-events-none absolute bottom-[86px] left-4 hidden text-xs italic text-parchment/60 [text-shadow:0_1px_2px_#000] lg:block">WASD anda · mouse mira · clique ou Espaço ataca · 1–4 poderes · Q/E/R poções · Esc pausa</p>}
+        {!TOUCH && <p className="pointer-events-none absolute bottom-[86px] left-4 hidden text-xs italic text-parchment/60 [text-shadow:0_1px_2px_#000] lg:block">WASD anda · mouse mira · segure o clique (ou J) para o combo · Espaço, Shift ou botão direito esquiva · 1–4 poderes · Q/E/R poções · Esc pausa</p>}
         <div className={`flex gap-1.5 ${TOUCH ? 'ml-auto flex-wrap justify-end' : ''}`} style={TOUCH ? { maxWidth: 200 } : undefined}>
           {powers.map((p, i) => (
             <SkillButton key={p.id} power={p} index={i} level={level} practice={practice} hud={hud} state={s} onCast={() => castPower(p.id)} />
           ))}
         </div>
+        {TOUCH && (
+          <button
+            onPointerDown={(e) => {
+              e.preventDefault();
+              pending.current.dodge = true;
+            }}
+            className={`grid h-14 w-14 shrink-0 place-items-center self-end rounded-full border-2 border-[#cfd8e3]/70 bg-black/50 ${s && !canRoll(s) ? 'opacity-50' : ''}`}
+            aria-label="Esquivar"
+          >
+            <Wind className="h-6 w-6 text-[#cfd8e3]" />
+          </button>
+        )}
         {TOUCH && (
           <button
             onPointerDown={() => (touchAttack.current = true)}
@@ -467,7 +540,7 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
         </div>
       )}
       {TOUCH && !joyView && hud && hud.t < 6 && (
-        <p className="pointer-events-none absolute bottom-28 left-4 max-w-[45%] text-xs italic text-parchment/70 [text-shadow:0_1px_2px_#000]">Arraste na metade esquerda para andar. Segure o botão da arma para atacar.</p>
+        <p className="pointer-events-none absolute bottom-28 left-4 max-w-[45%] text-xs italic text-parchment/70 [text-shadow:0_1px_2px_#000]">Arraste na metade esquerda para andar. Segure o botão da arma para o combo; o botão de vento esquiva.</p>
       )}
 
       {paused && !result && (

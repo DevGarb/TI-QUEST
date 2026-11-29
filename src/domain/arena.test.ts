@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARENA, canCast, createArena, IDLE_INPUT, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState } from './arena';
+import { ARENA, canCast, canRoll, COMBO, createArena, IDLE_INPUT, inShape, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
 import { CLASS_LIST, CLASSES } from './classes';
 import { monsterFromQuest } from './monsters';
 import { POWERS, powerById, powersOf } from './powers';
@@ -22,6 +22,7 @@ function run(s: ArenaState, secs: number, input: Partial<ArenaInput> = {}) {
 
 /** Jogador automático razoável: mantém distância (ou encosta, se for corpo a corpo), foge do aviso no chão, usa poderes e poções. */
 function bot(s: ArenaState, maxSecs: number = RULES.timeLimit): ArenaState {
+  reflexSeed = 12345;
   const h = s.hero;
   const melee = h.weapon.range === 'melee';
   for (let t = 0; t < maxSecs && s.phase === 'fight'; t += DT) {
@@ -37,25 +38,53 @@ function bot(s: ArenaState, maxSecs: number = RULES.timeLimit): ArenaState {
       move.x = (dx / d) * k;
       move.y = (dy / d) * k;
     }
-    // Foge dos avisos de golpe no chão.
+    // Foge dos avisos no chão; se o golpe está para cair, esquiva.
+    let dodge = false;
     for (const e of s.enemies) {
-      if (e.attack && Math.hypot(h.x - e.attack.x, h.y - e.attack.y) < e.attack.r + 0.8) {
-        const vx = h.x - e.attack.x || 0.1;
-        const vy = h.y - e.attack.y;
-        const l = Math.hypot(vx, vy) || 1;
-        move.x = vx / l;
-        move.y = vy / l;
-        // Encostado na parede: anda de lado.
-        if (h.x < 1 || h.x > ARENA.w - 1) move.y = move.y >= 0 ? 1 : -1;
-        if (h.y < 1 || h.y > ARENA.h - 1) move.x = move.x >= 0 ? 1 : -1;
-      }
+      if (!e.attack) continue;
+      const danger = e.attack.shapes.find((sh) => inShape(sh, h, 0.5));
+      if (!danger) continue;
+      const c = escapeFrom(danger, h);
+      const vx = c.x - h.x || 0.1;
+      const vy = c.y - h.y;
+      const l = Math.hypot(vx, vy) || 1;
+      move.x = vx / l;
+      move.y = vy / l;
+      if (h.x < 1 || h.x > ARENA.w - 1) move.y = move.y >= 0 ? 1 : -1;
+      if (h.y < 1 || h.y > ARENA.h - 1) move.x = move.x >= 0 ? 1 : -1;
+      // Reflexo humano: decide uma vez por golpe e acerta a esquiva em ~metade das vezes.
+      if (e.stateT < 0.25 && canRoll(s) && reflex(e.attack)) dodge = true;
     }
     if (h.hp < h.maxHp * 0.4 && h.items.pocao_vida > 0) item = 'pocao_vida';
     else if (h.mana < 20 && h.items.pocao_mana > 0) item = 'pocao_mana';
     const castable = [...h.powerIds].reverse().find((id) => canCast(s, id) && (powerById(id)!.mana < h.mana - 10 || powerById(id)!.ultimate));
-    step(s, { move, aim: target ? { x: target.x, y: target.y } : null, attack: true, cast: castable ?? null, item }, DT);
+    step(s, { move, aim: target ? { x: target.x, y: target.y } : null, attack: true, dodge, cast: castable ?? null, item }, DT);
   }
   return s;
+}
+
+const decided = new WeakMap<object, boolean>();
+let reflexSeed = 12345;
+function reflex(atk: object): boolean {
+  if (!decided.has(atk)) {
+    reflexSeed = (reflexSeed * 16807) % 2147483647;
+    decided.set(atk, reflexSeed / 2147483647 < 0.5);
+  }
+  return decided.get(atk)!;
+}
+
+/** Ponto para onde fugir de uma forma de perigo. */
+function escapeFrom(sh: Shape, h: { x: number; y: number }) {
+  if (sh.shape === 'safe') {
+    const c = [...sh.safes].sort((a, b) => Math.hypot(a.x - h.x, a.y - h.y) - Math.hypot(b.x - h.x, b.y - h.y))[0]!;
+    return c;
+  }
+  if (sh.shape === 'line') return { x: h.x - sh.dir.y * 3, y: h.y + sh.dir.x * 3 };
+  if (sh.shape === 'ring') {
+    const d = Math.hypot(h.x - sh.x, h.y - sh.y);
+    return d < (sh.r0 + sh.r1) / 2 ? { x: sh.x, y: sh.y } : { x: h.x * 2 - sh.x, y: h.y * 2 - sh.y };
+  }
+  return { x: h.x * 2 - sh.x, y: h.y * 2 - sh.y };
 }
 
 describe('arena em tempo real', () => {
@@ -126,16 +155,134 @@ describe('arena em tempo real', () => {
     }
   });
 
-  it('aviso no chão: quem sai do círculo não toma o golpe crítico', () => {
+  it('golpe crítico: quem está fora da área (ou no círculo seguro) não toma dano', () => {
     const s = start('arqueiro_nuvem');
     const boss = s.enemies[0]!;
     boss.criticalT = 0.01;
     step(s, IDLE_INPUT, DT);
-    expect(boss.attack?.kind).toBe('critical');
-    s.hero.x = boss.attack!.x + 5; // saiu do círculo
+    expect(boss.attack?.critical).toBe(true);
+    const sh = boss.attack!.shapes[0]!;
+    // Coloca o herói num lugar seguro conforme o formato
+    if (sh.shape === 'safe') {
+      s.hero.x = sh.safes[0]!.x;
+      s.hero.y = sh.safes[0]!.y;
+    } else if (sh.shape === 'circle') s.hero.x = sh.x + sh.r + 3;
+    expect(inShape(sh, s.hero)).toBe(false);
+    s.minionT = 99;
     const hp = s.hero.hp;
-    run(s, 1.5);
-    expect(s.hero.hp).toBeGreaterThanOrEqual(hp - RULES.minionDamage * 2);
+    run(s, 2);
+    expect(s.hero.hp).toBe(hp);
+  });
+
+  it('formas dos avisos: cone, linha, anel e área segura', () => {
+    const cone: Shape = { shape: 'cone', x: 0, y: 0, dir: { x: 1, y: 0 }, range: 3, angle: 90 };
+    expect(inShape(cone, { x: 2, y: 0.5 })).toBe(true);
+    expect(inShape(cone, { x: -1, y: 0 })).toBe(false);
+    const line: Shape = { shape: 'line', x: 0, y: 0, dir: { x: 0, y: 1 }, length: 5, width: 1 };
+    expect(inShape(line, { x: 0.3, y: 4 })).toBe(true);
+    expect(inShape(line, { x: 1, y: 4 })).toBe(false);
+    const ring: Shape = { shape: 'ring', x: 0, y: 0, r0: 2, r1: 4 };
+    expect(inShape(ring, { x: 1, y: 0 })).toBe(false);
+    expect(inShape(ring, { x: 3, y: 0 })).toBe(true);
+    const safe: Shape = { shape: 'safe', safes: [{ x: 5, y: 5, r: 1.5 }] };
+    expect(inShape(safe, { x: 5, y: 5.5 })).toBe(false);
+    expect(inShape(safe, { x: 1, y: 1 })).toBe(true);
+  });
+
+  it('esquiva: invulnerável no meio do rolamento e esquiva perfeita dá crítico garantido', () => {
+    const s = start('ferreiro_codigo');
+    s.minionT = 99;
+    const boss = s.enemies[0]!;
+    boss.x = s.hero.x + 1.2;
+    boss.criticalT = 99;
+    boss.attackCd = 99;
+    // Golpe do chefe prestes a cair em cima do herói
+    boss.state = 'windup';
+    boss.stateT = 0.05;
+    boss.attack = { pattern: 'slam', name: 'Pancada', kind: 'heavy', shapes: [{ shape: 'circle', x: s.hero.x, y: s.hero.y, r: 3 }], mult: 1, total: 1, critical: false };
+    const hp = s.hero.hp;
+    step(s, { ...IDLE_INPUT, dodge: true, move: { x: 0, y: 1 } }, DT);
+    expect(s.hero.roll).not.toBeNull();
+    const ev = [...step(s, IDLE_INPUT, DT), ...step(s, IDLE_INPUT, DT), ...step(s, IDLE_INPUT, DT)];
+    expect(s.hero.hp).toBe(hp);
+    expect(ev.some((e) => e.t === 'perfect')).toBe(true);
+    expect(ev.some((e) => e.t === 'hitstop')).toBe(true);
+    run(s, 0.3);
+    boss.x = s.hero.x + 1;
+    boss.y = s.hero.y;
+    const atk = step(s, { ...IDLE_INPUT, attack: true, aim: { x: boss.x, y: boss.y } }, DT);
+    expect(atk.some((e) => e.t === 'hit' && e.target === 'enemy' && e.crit)).toBe(true);
+  });
+
+  it('esquiva tem recarga e anda mais rápido que correr', () => {
+    const s = start('arquimago');
+    const x0 = s.hero.x;
+    step(s, { ...IDLE_INPUT, dodge: true, move: { x: 1, y: 0 } }, DT);
+    run(s, RULES.rollTime);
+    expect(s.hero.x - x0).toBeGreaterThan(RULES.heroSpeed * RULES.rollTime * 1.8);
+    expect(canRoll(s)).toBe(false);
+    run(s, RULES.rollCooldown);
+    expect(canRoll(s)).toBe(true);
+  });
+
+  it('depois de apanhar o herói fica invulnerável um instante e é empurrado', () => {
+    const s = start('paladino_suporte');
+    s.minionT = 99;
+    const boss = s.enemies[0]!;
+    boss.criticalT = 99;
+    boss.x = s.hero.x + 1;
+    boss.y = s.hero.y;
+    boss.attackCd = 0;
+    let hits = 0;
+    for (let t = 0; t < 1.2; t += DT) for (const e of step(s, IDLE_INPUT, DT)) if (e.t === 'hit' && e.target === 'hero' && e.amount > 0) hits++;
+    expect(hits).toBe(1);
+    expect(s.hero.x).toBeLessThan(ARENA.w * 0.22);
+  });
+
+  it('combo de 3 golpes: o terceiro é mais forte e devolve mana', () => {
+    const s = start('guardiao_firewall');
+    s.minionT = 99;
+    const boss = s.enemies[0]!;
+    boss.criticalT = 99;
+    boss.attackCd = 99;
+    boss.x = s.hero.x + 1.2;
+    boss.y = s.hero.y;
+    const steps: number[] = [];
+    const dmg: number[] = [];
+    for (let t = 0; t < 2.5 && steps.length < 3; t += DT) {
+      boss.x = s.hero.x + 1.2;
+      boss.y = s.hero.y;
+      boss.attackCd = 99;
+      const ev = step(s, { ...IDLE_INPUT, attack: true, aim: { x: boss.x, y: boss.y } }, DT);
+      for (const e of ev) {
+        if (e.t === 'attack') steps.push(e.step);
+        if (e.t === 'hit' && e.target === 'enemy' && !e.crit && !e.dot) dmg.push(e.amount);
+      }
+    }
+    expect(steps).toEqual([1, 2, 3]);
+    expect(COMBO[2].mult).toBeGreaterThan(COMBO[0].mult);
+    expect(dmg[dmg.length - 1]!).toBeGreaterThan(dmg[0]!);
+  });
+
+  it('lacaios avisam no chão antes de nascer', () => {
+    const s = start('druida_redes');
+    s.minionT = 0.01;
+    const ev = step(s, IDLE_INPUT, DT);
+    expect(ev.some((e) => e.t === 'spawnWarn')).toBe(true);
+    expect(s.enemies.filter((e) => e.kind === 'minion')).toHaveLength(0);
+    run(s, RULES.spawnWarn + 0.05);
+    expect(s.enemies.filter((e) => e.kind === 'minion').length).toBeGreaterThan(0);
+  });
+
+  it('dano contínuo aparece em números', () => {
+    const s = start('arquimago');
+    s.minionT = 99;
+    const boss = s.enemies[0]!;
+    boss.criticalT = 99;
+    boss.dots.push({ dps: 20, until: 5 });
+    let dotHits = 0;
+    for (let t = 0; t < 1.5; t += DT) for (const e of step(s, IDLE_INPUT, DT)) if (e.t === 'hit' && e.dot) dotHits++;
+    expect(dotHits).toBeGreaterThanOrEqual(3);
   });
 
   it('é determinística com a mesma semente', () => {
@@ -162,8 +309,15 @@ describe('arena em tempo real', () => {
       for (let seed = 1; seed <= 6; seed++) if (bot(start(c.id, { seed })).phase === 'won') easy++;
       expect(easy, `${CLASSES[c.id].name} nv1 x Fraco`).toBeGreaterThanOrEqual(4);
     }
+    // Chefe no nível 1: longo e caro em poções, mesmo quando vence.
     let bossLow = 0;
-    for (let seed = 1; seed <= 4; seed++) if (bot(start('arquimago', { seed, difficulty: 'BOSS' })).phase === 'won') bossLow++;
-    expect(bossLow).toBeLessThanOrEqual(2);
+    let potions = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const end = bot(start('arquimago', { seed, difficulty: 'BOSS' }));
+      if (end.phase === 'won') bossLow++;
+      potions += (end.used.pocao_vida ?? 0) + (end.used.pocao_mana ?? 0);
+    }
+    expect(bossLow).toBeLessThanOrEqual(3);
+    expect(potions).toBeGreaterThanOrEqual(8);
   }, 60000);
 });

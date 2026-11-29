@@ -67,10 +67,10 @@ export type MonsterStats = { maxHp: number; damage: number };
 
 /** Força do monstro principal por dificuldade da missão [PROPOSTO — balancear no piloto]. */
 export const MONSTER_STATS: Record<Quest['difficulty'], MonsterStats> = {
-  EASY: { maxHp: 800, damage: 9 },
-  MEDIUM: { maxHp: 1300, damage: 12 },
-  HARD: { maxHp: 2000, damage: 15 },
-  BOSS: { maxHp: 3600, damage: 19 },
+  EASY: { maxHp: 800, damage: 11 },
+  MEDIUM: { maxHp: 1300, damage: 15 },
+  HARD: { maxHp: 2000, damage: 19 },
+  BOSS: { maxHp: 3600, damage: 24 },
 };
 
 const plain = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();

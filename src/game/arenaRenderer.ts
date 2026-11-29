@@ -168,6 +168,7 @@ export class ArenaRenderer {
       g.globalAlpha = 1;
     }
     for (const e of s.enemies) if (e.attack) this.telegraph(e);
+    for (const sp of s.spawns) this.spawnMarker(sp.x, sp.y, 1 - Math.max(0, sp.at - s.t) / 0.8, now);
 
     // Coletáveis
     for (const p of s.pickups) {
@@ -256,23 +257,90 @@ export class ArenaRenderer {
   private telegraph(e: EnemyState) {
     const g = this.g!;
     const a = e.attack!;
-    const p = this.toScreen(a.x, a.y);
     const k = 1 - Math.max(0, e.stateT) / a.total;
-    const rad = a.r * this.cam.scale;
-    const crit = a.kind === 'critical';
-    g.fillStyle = crit ? 'rgba(255,40,40,.16)' : 'rgba(255,90,60,.12)';
+    const sc = this.cam.scale;
+    const crit = a.critical;
+    const ranged = a.kind === 'ranged';
+    const base = crit ? 'rgba(255,40,40,' : ranged ? 'rgba(255,220,120,' : 'rgba(255,110,60,';
+    const stroke = crit ? '#ff3b3b' : ranged ? '#ffd27a' : '#ff9f6b';
+    for (const sh of a.shapes) {
+      g.save();
+      // Caminho da forma inteira
+      const path = (grow: number) => {
+        g.beginPath();
+        if (sh.shape === 'circle') {
+          const p = this.toScreen(sh.x, sh.y);
+          g.arc(p.x, p.y, sh.r * sc * grow, 0, Math.PI * 2);
+        } else if (sh.shape === 'ring') {
+          const p = this.toScreen(sh.x, sh.y);
+          const r1 = sh.r0 + (sh.r1 - sh.r0) * grow;
+          g.arc(p.x, p.y, r1 * sc, 0, Math.PI * 2);
+          g.moveTo(p.x + sh.r0 * sc, p.y);
+          g.arc(p.x, p.y, sh.r0 * sc, 0, Math.PI * 2, true);
+        } else if (sh.shape === 'cone') {
+          const p = this.toScreen(sh.x, sh.y);
+          const ang = Math.atan2(sh.dir.y, sh.dir.x);
+          const half = (sh.angle / 2) * (Math.PI / 180);
+          g.moveTo(p.x, p.y);
+          g.arc(p.x, p.y, sh.range * sc * grow, ang - half, ang + half);
+          g.closePath();
+        } else if (sh.shape === 'line') {
+          const p = this.toScreen(sh.x, sh.y);
+          g.translate(p.x, p.y);
+          g.rotate(Math.atan2(sh.dir.y, sh.dir.x));
+          g.rect(0, (-sh.width / 2) * sc, sh.length * sc * grow, sh.width * sc);
+          g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        } else {
+          const o = this.toScreen(0, 0);
+          g.rect(o.x, o.y, ARENA.w * sc, ARENA.h * sc);
+          for (const c of sh.safes) {
+            const p = this.toScreen(c.x, c.y);
+            g.moveTo(p.x + c.r * sc, p.y);
+            g.arc(p.x, p.y, c.r * sc, 0, Math.PI * 2, true);
+          }
+        }
+      };
+      path(1);
+      g.fillStyle = `${base}${sh.shape === 'safe' ? 0.12 : 0.14})`;
+      g.fill('evenodd');
+      g.lineWidth = crit ? 3 : 2;
+      g.strokeStyle = stroke;
+      g.stroke();
+      if (sh.shape === 'safe') {
+        // Áreas seguras pulsando em verde; o perigo escurece conforme o golpe se aproxima.
+        g.fillStyle = `rgba(255,40,40,${0.1 + k * 0.3})`;
+        path(1);
+        g.fill('evenodd');
+        for (const c of sh.safes) {
+          const p = this.toScreen(c.x, c.y);
+          g.strokeStyle = '#8affc1';
+          g.lineWidth = 3;
+          g.beginPath();
+          g.arc(p.x, p.y, c.r * sc, 0, Math.PI * 2);
+          g.stroke();
+        }
+      } else {
+        path(Math.max(0.05, k));
+        g.fillStyle = `${base}${ranged ? 0.25 : 0.42})`;
+        g.fill('evenodd');
+      }
+      g.restore();
+    }
+  }
+
+  private spawnMarker(x: number, y: number, k: number, now: number) {
+    const g = this.g!;
+    const p = this.toScreen(x, y);
+    const r = this.cam.scale * 0.45;
+    g.strokeStyle = '#b066ff';
+    g.lineWidth = 2;
+    g.globalAlpha = 0.5 + Math.sin(now / 60) * 0.3;
     g.beginPath();
-    g.arc(p.x, p.y, rad, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = crit ? 'rgba(255,40,40,.45)' : 'rgba(255,120,60,.4)';
-    g.beginPath();
-    g.arc(p.x, p.y, rad * k, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = crit ? '#ff3b3b' : '#ff9f6b';
-    g.lineWidth = crit ? 3 : 2;
-    g.beginPath();
-    g.arc(p.x, p.y, rad, 0, Math.PI * 2);
+    g.ellipse(p.x, p.y, r * (1.4 - k * 0.6), r * 0.5 * (1.4 - k * 0.6), 0, 0, Math.PI * 2);
     g.stroke();
+    g.fillStyle = 'rgba(176,102,255,.25)';
+    g.fill();
+    g.globalAlpha = 1;
   }
 
   private shadow(x: number, y: number, w: number) {
@@ -302,16 +370,27 @@ export class ArenaRenderer {
       if (this.appearance.outfit === 'robe' && (anim === 'thrust' || anim === 'shoot')) anim = 'spellcast';
     }
     const info = LPC_ANIM[anim];
-    const col = acting ? Math.min(info.frames - 1, Math.floor(animT * info.frames)) : h.moving ? 1 + (Math.floor(now / 85) % 8) : 0;
+    const col = acting ? Math.min(info.frames - 1, Math.floor(animT * info.frames)) : h.moving ? 1 + (Math.floor(now / (h.roll ? 35 : 85)) % 8) : 0;
     const row = info.row + LPC_DIR_ROW[dir];
-    const hurt = h.anim.name === 'hurt' && animT < 1;
+    const hurt = h.invulnUntil > s.t;
+    // Esquiva: rastro de silhuetas e andar acelerado
+    if (h.roll && this.heroSheet) {
+      const rt = (s.t - h.roll.start) / 0.3;
+      for (let i = 3; i >= 1; i--) {
+        const back = i * 0.35 * this.cam.scale;
+        g.globalAlpha = 0.12 * (4 - i) * (1 - rt * 0.5);
+        g.drawImage(this.heroSheet, (1 + ((Math.floor(now / 40) + i) % 8)) * LPC_FRAME, (LPC_ANIM.walk.row + LPC_DIR_ROW[dir]) * LPC_FRAME, LPC_FRAME, LPC_FRAME, left - h.roll.dir.x * back, top - h.roll.dir.y * back, size, size);
+      }
+      g.globalAlpha = 1;
+    }
 
     const weaponFirst = HAND[dir].behind;
     if (weaponFirst) this.weapon(s, left, top, size, acting ? animT : -1, now);
     const shield = shieldOf(h.weapon.id);
     if (shield && OFF_HAND[dir].behind) this.shieldAt(shield, left, top, size, dir);
     if (this.heroSheet) {
-      if (hurt && Math.floor(now / 50) % 2 === 0) g.globalAlpha = 0.55;
+      if (hurt && Math.floor(now / 60) % 2 === 0) g.globalAlpha = 0.45;
+      if (h.roll) g.globalAlpha = 0.85;
       g.drawImage(this.heroSheet, col * LPC_FRAME, row * LPC_FRAME, LPC_FRAME, LPC_FRAME, left, top, size, size);
       g.globalAlpha = 1;
     } else {
@@ -330,6 +409,13 @@ export class ArenaRenderer {
       g.stroke();
     }
     if (h.stunUntil > s.t) this.stars(p.x, p.y - sc * 1.7, now);
+    if (h.perfectUntil > s.t) {
+      g.strokeStyle = `rgba(255,211,107,${0.6 + Math.sin(now / 70) * 0.3})`;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.ellipse(p.x, p.y, sc * 0.55, sc * 0.2, 0, 0, Math.PI * 2);
+      g.stroke();
+    }
   }
 
   private weapon(s: ArenaState, left: number, top: number, size: number, t: number, now: number) {

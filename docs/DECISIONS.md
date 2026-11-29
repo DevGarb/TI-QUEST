@@ -58,4 +58,9 @@ Nova pendência: **D21** — XP de chamado `Fechado` no GRTI entra automático (
 | T30 | Armas desenhadas por código e presas à mão do herói | As armas LPC têm animações de tamanho diferente; arte própria fica uniforme |
 | T31 | Motor puro e determinístico (semente no estado) com jogador automático nos testes | Balanceamento verificável |
 
+| T32 | Pacote de sensação: pausa de impacto, câmera lenta, tremor por trauma, i-frames e empurrão ao apanhar, números somados | Referências: eclipse-game, flare-engine, LittleJS |
+| T33 | Esquiva com invulnerabilidade no meio e esquiva perfeita; combo de 3 golpes com finalizador que devolve mana | Habilidade do jogador; mantém o ataque básico gastando mana (pedido do gestor) |
+| T34 | Avisos em cone, linha, anel, chuva e área segura; escolha ponderada sem repetir golpe | Variedade de padrões do chefe |
+| T35 | Do rAthena só ideias de mecânica (IA por estados/condições, conjuração, estados negativos); nada de sprites ou código | Arte do Ragnarok é da Gravity; código do rAthena é GPL-3 |
+
 Pendência: **D22** — números do combate e preços da Botica são proposta; balancear no piloto.

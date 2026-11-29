@@ -17,10 +17,25 @@ efeitos em `src/game/battleVfx.ts`.
 |---|---|---|
 | Andar | WASD ou setas | arrastar na metade esquerda da tela (joystick) |
 | Mirar | mouse | automático (inimigo mais próximo) |
-| Ataque básico | segurar clique ou Espaço | segurar o botão da arma |
+| Ataque básico (combo de 3) | segurar clique ou J | segurar o botão da arma |
+| Esquiva | Espaço, Shift ou botão direito | botão de vento |
 | Poderes | teclas 1–4 (miram no cursor) | botões de poder |
 | Poções | Q (vida), E (mana), R (elixir) | botões à direita |
 | Pausar / fugir | Esc | botão de pausa |
+
+## Sensação de combate
+- **Combo de 3 golpes:** o 1º e o 2º alternam o lado; o 3º (finalizador) causa quase o dobro de dano,
+  empurra, atordoa por um instante e **devolve 5 de mana** quando acerta. O combo reinicia se você parar
+  de atacar por ~0,6 s. Enquanto ataca ou conjura, o herói anda pela metade da velocidade.
+- **Esquiva (rolamento):** 0,3 s, bem mais rápida que correr, com recarga de 0,85 s. Fica invulnerável no
+  meio do rolamento. Se um golpe teria acertado nesse instante, é **esquiva perfeita**: câmera lenta,
+  +8 de mana, recarga quase zerada e o próximo ataque básico é crítico garantido (aro dourado no chão).
+- **Comandos guardados:** poder ou esquiva apertados durante um golpe ficam guardados por 0,15 s e saem
+  assim que possível.
+- **Ao apanhar:** 0,45 s de invulnerabilidade e um empurrão para longe do golpe (o herói pisca).
+- **Impacto:** pausa curtinha nos críticos, no finalizador e nos golpes fortes; câmera lenta na esquiva
+  perfeita e na vitória; tremor de tela que acumula e se acalma sozinho.
+- **Números:** danos no mesmo alvo no mesmo instante viram um número só; dano contínuo aparece em lilás.
 
 ## Mana, poções e moedas
 - Cada **ataque básico gasta 2 de mana**; cada poder tem seu custo. A mana volta sozinha (2,5 por segundo).
@@ -35,9 +50,15 @@ efeitos em `src/game/battleVfx.ts`.
 - Próximo passo (com a Fase 2 do Danilo): missão validada pelo Mestre também dar moedas e itens, além do XP.
 
 ## O monstro
-- Persegue o herói e **avisa os golpes com um círculo no chão**: quem sai do círculo não leva o golpe.
-- A cada 8 segundos prepara um **golpe crítico** (círculo vermelho grande, 2,5× o dano).
-- Chama **lacaios** (pacotes corrompidos) a cada 6 segundos, até 5 ao mesmo tempo.
+- Persegue o herói e **avisa todo golpe no chão** antes de bater. Formas: **leque** (cone à frente),
+  **pancada** (círculo em volta), **onda em anel** (seguro bem perto ou bem longe), **investida** (faixa;
+  o monstro atravessa), **raio** (faixa longa), **rajada** (linha fina, solta projéteis) e **chuva**
+  (três círculos onde você está e para onde parece ir).
+- Escolhe o golpe pela distância, **nunca repete o anterior** e alivia os golpes fortes quando sua vida
+  está baixa.
+- A cada 11 segundos prepara um **golpe crítico** (2,5× o dano): ou um círculo enorme em você, ou a
+  **arena inteira vermelha com dois círculos seguros** para onde é preciso correr.
+- Chama **lacaios** a cada 6 segundos, até 5 ao mesmo tempo, com um aviso lilás no chão antes de nascerem.
 - Cada tipo tem um jeito próprio: a Impressora atira 3 folhas, o Bug e a Serpente somem e reaparecem
   ao lado do herói, o Espectro deixa névoa que deixa lento, o Mímico e o Ticket Esquecido chamam
   lacaios extras e o Colosso golpeia o chão em área.
@@ -45,10 +66,10 @@ efeitos em `src/game/battleVfx.ts`.
 
 | Dificuldade | Vida | Dano |
 |---|---|---|
-| Fraco | 800 | 9 |
-| Comum | 1300 | 12 |
-| Perigoso | 2000 | 15 |
-| Chefe | 3600 | 19 |
+| Fraco | 800 | 11 |
+| Comum | 1300 | 15 |
+| Perigoso | 2000 | 19 |
+| Chefe | 3600 | 24 |
 
 | Monstro | Assunto do chamado | Fraqueza |
 |---|---|---|
@@ -161,10 +182,12 @@ supervisão nem privilégios. A classe é atribuída pelo Game Master.
 | 8 ★ | Sobrecarga de Tensão | 50 | 35s | Descarga elétrica que atordoa todos por perto; seus ataques ficam mais rápidos por 8 s. | Elétrica e energia (nobreak) |
 
 ## Balanceamento
-`src/domain/arena.test.ts` tem um "jogador automático" que luta sozinho e garante que todas as 10 classes,
-no nível 1, vencem monstros Fracos, e que o Chefe é difícil no nível 1. Na simulação feita na criação:
-- nível 1: Fraco em 20–40 s com algumas poções; Comum vencível com poções; Perigoso exige mais nível;
-- nível 5: Perigoso vencível; Chefe ainda difícil.
+`src/domain/arena.test.ts` tem um "jogador automático" que luta sozinho (foge dos avisos e acerta a
+esquiva em metade das vezes, como uma pessoa) e garante que todas as 10 classes, no nível 1, vencem
+monstros Fracos, e que o Chefe no nível 1 é longo e caro em poções. Na última simulação:
+- nível 1: Fraco em ~20 s sem poções; Comum em 30–60 s com algumas; Perigoso apertado; Chefe raro;
+- nível 5: tudo vencível; o Chefe leva 50–90 s e muitas poções.
+Uma pessoa erra mais o posicionamento que o robô, então na prática deve ser um pouco mais difícil.
 
 Os números são **proposta** (pendência D22). Para ajustar, mude `RULES` (`arena.ts`), `MONSTER_STATS`
 (`monsters.ts`), o dano das armas (`classes.ts`) e dos poderes (`powers.ts`) e rode `npm test`.
