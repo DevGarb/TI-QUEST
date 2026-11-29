@@ -75,5 +75,7 @@ Nova pendência: **D21** — XP de chamado `Fechado` no GRTI entra automático (
 | T44 | Outbox do GRTI ganha `ticket.assigned`; título do chamado desligado por padrão | Monstro nasce ao atribuir; título pode ter nome de pessoa |
 | T45 | XP de chamado = **10 × pontos**, coletado ao **derrotar o monstro** do chamado fechado (uma vez); força pela pontuação, **8+ = chefe**; chamado aberto fica adormecido (treino); cada derrota enfraquece 25% (mín. 50%); chamados saem da caça | Pedido do gestor: XP na hora da vitória, ligado ao trabalho real; o teto continua sendo o chamado fechado no GRTI |
 | T46 | **Campo dos Chamados**: mapa individual com todos os chamados prontos da pessoa; XP garantido por abate; vida a 60% da Torre; derrotas no campo enfraquecem 25% (mín. 50%) | Quem fecha muitos chamados resolve tudo numa caçada só; cada técnico vê só os seus |
+| T47 | Integração por **webhook instantâneo**: gatilho no GRTI (chamado fechado + pontuado, manual ou IA) grava na outbox e faz POST assinado (HMAC) via `pg_net` para a edge function; reenvio a cada 2 min pelo `pg_cron`; o jogo recebe pelo Realtime. Começa **daqui pra frente** (`go_live_at`), sem importar chamados antigos. n8n vira opcional | Pedido do gestor: o monstro aparece assim que o chamado é pontuado; a outbox garante auditoria e reenvio |
+| T48 | **Monstros passivos**: só reage quem leva dano; sem agressão por proximidade nem em grupo | Pedido do gestor: começar a luta quando quiser, um monstro por vez |
 
 Pendência: **D22** — números do combate e preços da Botica são proposta; balancear no piloto.

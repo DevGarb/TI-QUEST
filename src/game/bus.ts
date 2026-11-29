@@ -1,4 +1,5 @@
 import type { PlaceId } from './villageMap';
+import type { WorldMob } from './types';
 
 /** Eventos trocados entre a cena Phaser e a interface React. */
 export type InteractTarget =
@@ -16,6 +17,8 @@ type Events = {
   cast: { powerId: string; color: string };
   /** React → jogo: uma tela cheia cobre a vila (batalha); o 3D para de desenhar. */
   overlay: boolean;
+  /** React → jogo: lista atual de monstros de chamado do herói (chamado novo pontuado aparece na hora). */
+  mobs: WorldMob[];
 };
 
 type Handler<T> = (payload: T) => void;

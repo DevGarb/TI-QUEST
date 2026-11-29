@@ -968,10 +968,10 @@ function enemyThink(s: ArenaState, e: EnemyState, dt: number) {
   const d = len(toHero);
   const nd = norm(toHero);
 
-  // Caça: passeia até o herói chegar perto (ou atacar); depois persegue e só desiste se ele for longe.
+  // Caça e Campo dos Chamados: monstros PASSIVOS. Só passeiam; quem leva dano (damageEnemy) entra na luta,
+  // sozinho (sem chamar os vizinhos). Persegue até o herói se afastar muito.
   if (!e.aggro) {
-    if (d < (e.kind === 'elite' ? 7 : 5.5)) e.aggro = true;
-    else {
+    {
       e.specialT -= dt;
       if (e.specialT <= 0) {
         e.specialT = 1.5 + rand(s) * 2;

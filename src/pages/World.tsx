@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Award, BookOpen, Coins, Dumbbell, Hammer, Compass, Lock, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
 import { useGame } from '../store/gameStore';
@@ -8,7 +8,7 @@ import { levelFromXp, totalXp } from '../domain/progression';
 import type { Quest } from '../domain/types';
 import { gameBus, type InteractTarget } from '../game/bus';
 import { buildVillage } from '../game/villageMap';
-import type { WorldData } from '../game/types';
+import type { WorldData, WorldMob } from '../game/types';
 import Grimoire from './Grimoire';
 import CharacterProfile from './CharacterProfile';
 import { TRAININGS, milestonesOf, type PdiStatus } from '../domain/pdi';
@@ -92,6 +92,14 @@ function WorldScreen() {
     setBattle({ questId: '', practice: false, hunt: true, field: true });
   }, [quests, ledger, active.id]);
 
+  const worldMobs = useMemo<WorldMob[]>(() => mobs.map((q) => {
+    const st = ticketState(q, ledger, active.id);
+    return {
+      id: q.id, title: q.title, difficulty: q.points !== undefined ? difficultyFromPoints(q.points) : q.difficulty,
+      archetype: archetypeFor(`${q.title} ${q.region}`).id, state: st === 'pronto' ? 'pronto' as const : 'aberto' as const, points: q.points, xp: ticketXpValue(q),
+    };
+  }), [mobs, ledger, active.id]);
+
   // Os dados do mundo são montados uma vez ao entrar.
   const [worldData] = useState<WorldData>(() => ({
     map: buildVillage(),
@@ -99,14 +107,14 @@ function WorldScreen() {
     npcs: characters
       .filter((c) => c.id !== active.id && c.isActive)
       .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: levelFromXp(totalXp(ledger, c.id)), appearance: c.appearance ?? CLASS_LOOK[c.classId] })),
-    mobs: mobs.map((q) => {
-      const st = ticketState(q, ledger, active.id);
-      return {
-        id: q.id, title: q.title, difficulty: q.points !== undefined ? difficultyFromPoints(q.points) : q.difficulty,
-        archetype: archetypeFor(`${q.title} ${q.region}`).id, state: st === 'pronto' ? 'pronto' as const : 'aberto' as const, points: q.points, xp: ticketXpValue(q),
-      };
-    }),
+    mobs: worldMobs,
   }));
+  // Chamado novo (webhook do GRTI) ou XP coletado: a ponte se atualiza sem recarregar a vila.
+  const firstMobs = useRef(true);
+  useEffect(() => {
+    if (firstMobs.current) { firstMobs.current = false; return; }
+    gameBus.emit('mobs', worldMobs);
+  }, [worldMobs]);
 
   const paused = panel !== null || dialog !== null || battle !== null || exam !== null;
   const startBattle = useCallback((questId: string, practice: boolean) => {
@@ -529,7 +537,7 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: () =>
   return (
     <div className="space-y-4">
       <p className="text-[17px] italic text-parchment/85">
-        Atrás da Masmorra ficam os Campos de Caça: monstros comuns reaparecem sem parar e elites surgem de tempos em tempos. Aqui você treina e ganha pontos de habilidade; os seus chamados ficam na ponte da Torre.
+        Atrás da Masmorra ficam os Campos de Caça: monstros comuns reaparecem sem parar e elites surgem de tempos em tempos. Nenhum monstro ataca sozinho: só reage quem você atacar. Aqui você treina e ganha pontos de habilidade; os seus chamados ficam na ponte da Torre.
       </p>
       <ul className="space-y-1 text-sm text-parchment/80">
         <li>• Cada monstro comum enche {Math.round(HUNT_RULES.commonProgress * 100)}% da barra de habilidade (~{Math.ceil(1 / HUNT_RULES.commonProgress)} abates = 1 ponto), com {Math.round(HUNT_RULES.luckyChance * 100)}% de chance de ponto extra.</li>
@@ -706,7 +714,7 @@ function TowerPanel({ mobs, characterId, onFight, onField }: { mobs: Quest[]; ch
           <p className="font-tome text-sm font-bold text-[#8affc1]">Campo dos Chamados</p>
           <p className="mt-1 text-sm text-parchment/80">
             Enfrente todos os seus {ready.length} chamado(s) prontos de uma vez, num mapa só seu: {ready.reduce((n, q) => n + ticketXpValue(q), 0)} XP em jogo.
-            Cada chamado derrotado já garante o XP, mesmo se você cair depois.
+            Os monstros não atacam sozinhos: a luta começa quando você ataca um deles, e só ele reage. Cada chamado derrotado já garante o XP, mesmo se você cair depois.
           </p>
           <button onClick={onField} className="mt-2 flex items-center gap-2 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
             <Swords className="h-4 w-4" /> Entrar no Campo dos Chamados

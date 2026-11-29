@@ -358,3 +358,28 @@ describe('Campo dos Chamados', () => {
     expect(s.hunt!.ticketKills.sort()).toEqual(['qa', 'qb']);
   });
 });
+
+describe('monstros passivos (caça e Campo dos Chamados)', () => {
+  it('ninguém ataca o herói parado ao lado; atacar um puxa só aquele', () => {
+    const s = createHunt({
+      character: hero('arquimago'), level: 3, seed: 5, capLeft: 30, field: true,
+      tickets: [
+        { ...monsterFromQuest({ ...quest('EASY'), id: 'qa', points: 3 }), xp: 30 },
+        { ...monsterFromQuest({ ...quest('EASY'), id: 'qb', points: 5 }), xp: 50 },
+      ],
+    });
+    const [a, b] = s.enemies.filter((e) => e.questId);
+    // herói encostado nos dois, sem atacar, por 8 segundos
+    for (let i = 0; i < 240; i++) {
+      a!.x = s.hero.x + 1; a!.y = s.hero.y; b!.x = s.hero.x - 1; b!.y = s.hero.y;
+      step(s, IDLE_INPUT, DT);
+    }
+    expect(s.hero.hp).toBe(s.hero.maxHp);
+    expect(s.enemies.some((e) => e.aggro)).toBe(false);
+    // ataca na direção de A: só A entra na luta
+    b!.x = s.hero.x - 6;
+    for (let i = 0; i < 60 && !a!.aggro; i++) { a!.x = s.hero.x + 1; a!.y = s.hero.y; step(s, { ...IDLE_INPUT, attack: true, aim: { x: a!.x, y: a!.y } }, DT); }
+    expect(a!.aggro).toBe(true);
+    expect(b!.aggro).toBe(false);
+  });
+});

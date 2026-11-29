@@ -9,7 +9,7 @@ import { BloomEffect, EffectComposer, EffectPass, KernelSize, RenderPass, TiltSh
 import { gameBus, type InteractTarget } from './bus';
 import { GridWorld, type Target } from './gridWorld';
 import { TILE, type FacingDir, type Pos, type Structure } from './villageMap';
-import type { WorldData } from './types';
+import type { WorldData, WorldMob } from './types';
 import type { Appearance } from '../domain/appearance';
 import { LPC_COLS, LPC_H, LPC_ROWS, LPC_W, composeSheet } from './lpcComposer';
 import { makeMonsterSheet } from './monsterArt';
@@ -529,13 +529,12 @@ export class Village3D {
 
   private buildActors() {
     const { map, player, npcs, mobs } = this.data;
-    const sheets = new Map<string, HTMLCanvasElement>();
-    const sheet = (k: string, make: () => HTMLCanvasElement) => sheets.get(k) ?? sheets.set(k, make()).get(k)!;
+    const sheet = this.sheet;
     const shadowGeo = new THREE.CircleGeometry(0.32, 16);
     const shadowMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.35, depthWrite: false });
 
     const loader = new THREE.TextureLoader();
-    const addView = (id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc = false) => {
+    const addView = (this.addView = (id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc = false) => {
       let t: THREE.Texture;
       if (typeof source === 'string') {
         t = loader.load(source);
@@ -559,7 +558,7 @@ export class Village3D {
       const view: ActorView = { mesh, texture: t, shadow, kind, sheet: sheetKind, size, lift };
       if (label) view.label = this.makeLabel(label, kind === 'mob');
       this.views.set(id, view);
-    };
+    });
 
     this.world.add({ id: PLAYER, kind: 'player', pos: { ...map.spawn }, speed: 4.5 });
     if (import.meta.env.DEV) (window as unknown as { __tiquestTeleport?: (x: number, y: number) => void }).__tiquestTeleport = (x, y) => { const e = this.world.get(PLAYER); if (e) e.pos = { x, y }; };
@@ -592,30 +591,63 @@ export class Village3D {
     }
 
     const a = map.mobArea;
-    const free: Pos[] = [];
-    for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) if (this.world.isFree({ x, y })) free.push({ x, y });
-    mobs.slice(0, free.length).forEach((mob, i) => {
-      const pos = free[(i * 7) % free.length]!;
-      const id = `mob:${mob.id}`;
-      const diff = MOB_COLORS[mob.difficulty] ? mob.difficulty : 'MEDIUM';
-      const asleep = mob.state === 'aberto';
-      // Adormecido (chamado em andamento) não passeia; acordado (chamado fechado) ronda a Torre.
-      this.world.add({ id, kind: 'mob', pos: { ...pos }, speed: 1.5, ...(asleep ? {} : { wander: { home: pos, radius: 2, every: 1.1, timer: Math.random() } }) });
-      // Monstro do tipo do chamado (pixel art 32px); sem canvas 2D, usa a gosma simples.
-      const art = mob.archetype ? makeMonsterSheet(mob.archetype) : null;
-      // Curto para não encavalar: acordado mostra o XP; adormecido mostra "zZ".
-      const label = asleep ? `zZ ${mob.points ?? ''} pts` : `${diff === 'BOSS' ? 'CHEFE ' : ''}+${mob.xp ?? 0} XP`;
-      addView(id, 'mob', art ?? sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, diff === 'BOSS' ? 2 : art ? 1.4 : 1.05, label);
-      const v = this.views.get(id)!;
-      v.labelLift = (i % 3) * 0.45;
-      if (asleep) {
-        const mat = v.mesh.material as THREE.MeshStandardMaterial;
-        mat.transparent = true;
-        mat.opacity = 0.5;
-        mat.emissive = new THREE.Color(0.15, 0.15, 0.25);
-        if (v.label) (v.label.material as THREE.SpriteMaterial).color = new THREE.Color(0.75, 0.75, 0.75);
-      } else if (v.label) (v.label.material as THREE.SpriteMaterial).color = new THREE.Color(1, 0.95, 0.6);
-    });
+    for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) if (this.world.isFree({ x, y })) this.mobFree.push({ x, y });
+    mobs.forEach((mob, i) => this.spawnMob(mob, i));
+    // Chamado pontuado no GRTI (webhook → Realtime) entra na ponte sem recarregar a vila.
+    this.disposers.push(gameBus.on('mobs', (list) => this.syncMobs(list)));
+  }
+
+  private addView: ((id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc?: boolean) => void) | null = null;
+  private mobFree: Pos[] = [];
+  private sheets = new Map<string, HTMLCanvasElement>();
+  private sheet = (k: string, make: () => HTMLCanvasElement) => this.sheets.get(k) ?? this.sheets.set(k, make()).get(k)!;
+
+  private spawnMob(mob: WorldMob, i: number) {
+    const free = this.mobFree;
+    if (!this.addView || i >= free.length) return;
+    const pos = free.find((p) => this.world.isFree(p)) ?? free[(i * 7) % free.length]!;
+    const id = `mob:${mob.id}`;
+    const diff = MOB_COLORS[mob.difficulty] ? mob.difficulty : 'MEDIUM';
+    const asleep = mob.state === 'aberto';
+    // Adormecido (chamado em andamento) não passeia; acordado (chamado fechado) ronda a Torre.
+    this.world.add({ id, kind: 'mob', pos: { ...pos }, speed: 1.5, ...(asleep ? {} : { wander: { home: pos, radius: 2, every: 1.1, timer: Math.random() } }) });
+    // Monstro do tipo do chamado (pixel art 32px); sem canvas 2D, usa a gosma simples.
+    const art = mob.archetype ? makeMonsterSheet(mob.archetype) : null;
+    // Curto para não encavalar: acordado mostra o XP; adormecido mostra "zZ".
+    const label = asleep ? `zZ ${mob.points ?? ''} pts` : `${diff === 'BOSS' ? 'CHEFE ' : ''}+${mob.xp ?? 0} XP`;
+    this.addView(id, 'mob', art ?? this.sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, diff === 'BOSS' ? 2 : art ? 1.4 : 1.05, label);
+    const v = this.views.get(id)!;
+    v.labelLift = (i % 3) * 0.45;
+    if (asleep) {
+      const mat = v.mesh.material as THREE.MeshStandardMaterial;
+      mat.transparent = true;
+      mat.opacity = 0.5;
+      mat.emissive = new THREE.Color(0.15, 0.15, 0.25);
+      if (v.label) (v.label.material as THREE.SpriteMaterial).color = new THREE.Color(0.75, 0.75, 0.75);
+    } else if (v.label) (v.label.material as THREE.SpriteMaterial).color = new THREE.Color(1, 0.95, 0.6);
+  }
+
+  private removeMob(id: string) {
+    const v = this.views.get(id);
+    if (v) {
+      this.scene.remove(v.mesh, v.shadow);
+      if (v.label) this.scene.remove(v.label);
+      v.mesh.geometry.dispose();
+      (v.mesh.material as THREE.Material).dispose();
+      this.clickables = this.clickables.filter((c) => c !== v.mesh);
+      this.views.delete(id);
+    }
+    this.world.actors.delete(id);
+  }
+
+  /** Atualiza os monstros da ponte: some quem saiu, entra quem chegou e troca quem mudou de estado. */
+  private syncMobs(list: WorldMob[]) {
+    const key = (m: WorldMob) => `${m.state}|${m.points}|${m.difficulty}`;
+    const before = new Map(this.data.mobs.map((m) => [m.id, key(m)]));
+    const next = new Set(list.map((m) => m.id));
+    for (const m of this.data.mobs) if (!next.has(m.id) || before.get(m.id) !== key(list.find((x) => x.id === m.id)!)) this.removeMob(`mob:${m.id}`);
+    list.forEach((m, i) => { if (!this.views.has(`mob:${m.id}`)) this.spawnMob(m, i); });
+    this.data = { ...this.data, mobs: list };
   }
 
   private makeLabel(text: string, big = false): THREE.Sprite {

@@ -1,6 +1,9 @@
-// Edge function (Deno) que recebe eventos do GRTI enviados pelo n8n. NÃO PUBLICADA.
+// Edge function (Deno) que recebe os eventos do GRTI. NÃO PUBLICADA.
+// Caminho principal (T47): WEBHOOK instantâneo do próprio GRTI (gatilho + pg_net, grti/0002_quest_webhook.sql),
+// disparado no momento em que um chamado fechado é pontuado. O fluxo do n8n fica como alternativa/reprocessamento.
+// Responde rápido (2xx) para o GRTI marcar a entrega; o jogo do técnico recebe o monstro pelo Realtime.
 // Segredos vêm de variáveis de ambiente do Supabase (nunca do repositório):
-//   GRTI_EVENTS_SECRET          segredo compartilhado com o n8n para a assinatura HMAC
+//   GRTI_EVENTS_SECRET          segredo compartilhado com o GRTI (Vault: tiquest_webhook_secret) para o HMAC
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (fornecidas pelo próprio Supabase)
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 
@@ -38,6 +41,6 @@ Deno.serve(async (req) => {
 
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { db: { schema: 'tiquest' } });
   const { data, error } = await db.rpc('ingest_grti_event', { _event: event });
-  if (error) return new Response('error', { status: 500 }); // sem detalhes: o n8n tenta de novo no próximo ciclo
+  if (error) return new Response('error', { status: 500 }); // sem detalhes: o GRTI reenvia (retry_webhooks a cada 2 min)
   return Response.json({ ok: true, new: data === true });
 });

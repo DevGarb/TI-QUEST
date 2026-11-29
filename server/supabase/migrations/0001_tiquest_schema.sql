@@ -17,7 +17,9 @@ create schema if not exists tiquest;
 -- Organização T.I (uma linha). Preencher com o organization_id do GRTI.
 create table tiquest.settings (
   id boolean primary key default true check (id),
-  organization_id uuid not null
+  organization_id uuid not null,
+  -- Início da integração (T47): eventos do GRTI anteriores a esta data são ignorados ("daqui pra frente").
+  go_live_at timestamptz not null default now()
 );
 
 -- É Mestre? = admin (ou super_admin) da organização T.I no GRTI.
@@ -289,27 +291,39 @@ $$;
 -- com a pontuação do chamado. Nenhum XP entra aqui (T45): ele é coletado em claim_ticket_xp.
 create or replace function tiquest.ingest_grti_event(_event jsonb) returns boolean
 language plpgsql security definer set search_path = tiquest as $$
-declare ch text; tid text := _event->'payload'->>'ticket_id'; et text := _event->>'event_type';
+declare
+  ch text; tid text := _event->'payload'->>'ticket_id'; et text := _event->>'event_type';
+  pts int := nullif((_event->'payload'->>'points')::int, 0);
+  at timestamptz := coalesce((_event->>'occurred_at')::timestamptz, now());
 begin
   insert into events_inbox (event_id, event_type, payload) values (_event->>'event_id', et, _event)
   on conflict (event_id) do nothing;
   if not found then return false; end if;
+  -- Daqui pra frente: nada anterior ao início da integração vira monstro.
+  if at < (select go_live_at from settings) then return true; end if;
   select id into ch from characters where user_id = (_event->>'user_id')::uuid;
   if ch is null or tid is null then return true; end if;
   if et in ('ticket.assigned', 'ticket.reopened') then
     insert into tickets (ticket_id, character_id, title_short, category, status, points)
-    values (tid, ch, left(_event->'payload'->>'title_short', 80), _event->'payload'->>'category_name', 'OPEN', (_event->'payload'->>'points')::int)
+    values (tid, ch, left(_event->'payload'->>'title_short', 80), _event->'payload'->>'category_name', 'OPEN', pts)
     on conflict (ticket_id) do update set character_id = excluded.character_id, status = 'OPEN', closed_at = null, updated_at = now(),
       points = coalesce(excluded.points, tickets.points);
-  elsif et = 'ticket.closed' then
-    insert into tickets (ticket_id, character_id, title_short, status, points, closed_at)
-    values (tid, ch, left(_event->'payload'->>'title_short', 80), 'CLOSED', coalesce((_event->'payload'->>'points')::int, 0),
-            coalesce((_event->>'occurred_at')::timestamptz, now()))
-    on conflict (ticket_id) do update set status = 'CLOSED', points = coalesce(excluded.points, tickets.points),
+  elsif et in ('ticket.closed', 'ticket.scored') then
+    -- Fechado e pontuado = monstro acordado (status CLOSED). Fechado sem pontos ainda = espera (OPEN).
+    insert into tickets (ticket_id, character_id, title_short, category, status, points, closed_at)
+    values (tid, ch, left(_event->'payload'->>'title_short', 80), _event->'payload'->>'category_name',
+            case when pts is not null then 'CLOSED' else 'OPEN' end, pts, at)
+    on conflict (ticket_id) do update set
+      points = coalesce(excluded.points, tickets.points),
+      status = case when coalesce(excluded.points, tickets.points) is not null then 'CLOSED' else tickets.status end,
       closed_at = excluded.closed_at, updated_at = now();
   end if;
   return true;
 end $$;
+
+-- Realtime (T47): o jogo do técnico escuta INSERT/UPDATE em tiquest.tickets (a RLS entrega só os dele)
+-- e o monstro aparece na hora, sem recarregar.
+alter publication supabase_realtime add table tiquest.tickets;
 
 -- O técnico derrotou o monstro do próprio chamado fechado: XP = 10 por ponto (mínimo 10), uma única vez.
 -- Limite conhecido: a vitória acontece no navegador. O teto é o próprio chamado (fechado e pontuado no GRTI),

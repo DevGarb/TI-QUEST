@@ -1,11 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { CalendarCheck, ClipboardCheck, Library } from 'lucide-react';
+import { CalendarCheck, ClipboardCheck, Library, Webhook } from 'lucide-react';
 import { Panel } from '../components/ui';
 import { MONTH_MAX_POINTS, monthPoints } from '../domain/attributes';
 import { useGame } from '../store/gameStore';
+import { mockScoredWebhook } from '../domain/grtiEvents';
+import { difficultyFromPoints, xpFromPoints, BOSS_POINTS } from '../domain/tickets';
 import { ExamReviewQueue, ExamBank } from './GuildExams';
 
-type Tab = 'mes' | 'provas' | 'banco';
+type Tab = 'mes' | 'provas' | 'banco' | 'grti';
 
 /** Console da Guilda (só Mestre): fechamento do mês, validação de provas e banco de provas. */
 export default function Guild() {
@@ -23,10 +25,12 @@ export default function Guild() {
           Provas para validar {pending > 0 && <span className="ml-1 rounded-full bg-neon-amber px-1.5 text-xs font-bold text-black">{pending}</span>}
         </TabButton>
         <TabButton on={tab === 'banco'} onClick={() => setTab('banco')} icon={<Library className="h-4 w-4" />}>Banco de provas</TabButton>
+        <TabButton on={tab === 'grti'} onClick={() => setTab('grti')} icon={<Webhook className="h-4 w-4" />}>Webhook do GRTI</TabButton>
       </nav>
       {tab === 'mes' && <MonthClose />}
       {tab === 'provas' && <ExamReviewQueue />}
       {tab === 'banco' && <ExamBank />}
+      {tab === 'grti' && <GrtiWebhookSim />}
     </div>
   );
 }
@@ -108,6 +112,65 @@ function MonthClose() {
         {msg && <p className="text-sm text-neon-green" aria-live="polite">{msg}</p>}
       </div>
       <p className="mt-3 text-xs text-slate-500">Registro auditável: cada lançamento guarda quem lançou e quando. Os pontos de cada pessoa são visíveis só para ela e para o Mestre.</p>
+    </Panel>
+  );
+}
+
+const DIFF_LABEL = { EASY: 'Fraco', MEDIUM: 'Comum', HARD: 'Perigoso', BOSS: 'Chefe' } as const;
+
+/** Simula o webhook que o GRTI envia quando um chamado fechado é pontuado (manual ou pela IA). */
+function GrtiWebhookSim() {
+  const allCharacters = useGame((s) => s.characters);
+  const characters = useMemo(() => allCharacters.filter((c) => c.isActive), [allCharacters]);
+  const receive = useGame((s) => s.receiveGrtiEvent);
+  const [who, setWho] = useState(characters[0]?.id ?? '');
+  const [title, setTitle] = useState('Impressora do financeiro sem conexão');
+  const [category, setCategory] = useState('Impressora');
+  const [points, setPoints] = useState(3);
+  const [log, setLog] = useState<string[]>([]);
+
+  const send = () => {
+    const ticketId = `sim-${Date.now().toString(36)}`;
+    const ev = mockScoredWebhook(`sim:${who}`, ticketId, points, title.trim() || 'Chamado', category.trim() || 'Suporte');
+    const qid = receive(ev);
+    const name = characters.find((c) => c.id === who)?.employeeDisplayName ?? who;
+    setLog((l) => [
+      qid ? `${new Date().toLocaleTimeString('pt-BR')} · ${ev.event_type} #${ticketId} → monstro ${DIFF_LABEL[difficultyFromPoints(points)]} (+${xpFromPoints(points)} XP) no mapa de ${name}` : `Evento ignorado (repetido ou anterior ao início da integração).`,
+      ...l,
+    ].slice(0, 8));
+  };
+
+  return (
+    <Panel title="Webhook do GRTI: chamado pontuado">
+      <p className="text-sm text-slate-400">
+        Em produção, o GRTI envia este evento sozinho no instante em que um chamado <b className="text-slate-200">fechado</b> recebe pontuação,
+        seja do técnico, seja da IA. O monstro aparece na hora só no mapa do técnico responsável. Aqui dá para simular o envio.
+        Abra o jogo do técnico em outra aba para ver o monstro surgir na ponte da Torre.
+      </p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <label className="text-sm text-slate-300">Técnico responsável
+          <select value={who} onChange={(e) => setWho(e.target.value)} className="mt-1 w-full rounded border border-line bg-panel-2 px-2 py-1 text-slate-100">
+            {characters.map((c) => <option key={c.id} value={c.id}>{c.employeeDisplayName}</option>)}
+          </select>
+        </label>
+        <label className="text-sm text-slate-300">Pontuação do chamado
+          <input type="number" min={1} max={20} value={points} onChange={(e) => setPoints(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} className="mt-1 w-full rounded border border-line bg-panel-2 px-2 py-1 text-slate-100" />
+          <span className="text-xs text-slate-500">{DIFF_LABEL[difficultyFromPoints(points)]} · +{xpFromPoints(points)} XP{points >= BOSS_POINTS ? ` (8+ pontos)` : ''}</span>
+        </label>
+        <label className="text-sm text-slate-300">Título curto
+          <input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full rounded border border-line bg-panel-2 px-2 py-1 text-slate-100" />
+        </label>
+        <label className="text-sm text-slate-300">Categoria
+          <input value={category} maxLength={40} onChange={(e) => setCategory(e.target.value)} className="mt-1 w-full rounded border border-line bg-panel-2 px-2 py-1 text-slate-100" />
+        </label>
+      </div>
+      <button onClick={send} className="mt-4 rounded-lg bg-neon-cyan px-4 py-2 text-sm font-bold text-black hover:brightness-110">Enviar webhook</button>
+      {log.length > 0 && (
+        <ul className="mt-4 space-y-1 font-mono text-xs text-neon-green" aria-live="polite">
+          {log.map((l) => <li key={l}>{l}</li>)}
+        </ul>
+      )}
+      <p className="mt-3 text-xs text-slate-500">Começa daqui pra frente: chamados fechados antes do início da integração não viram monstros.</p>
     </Panel>
   );
 }

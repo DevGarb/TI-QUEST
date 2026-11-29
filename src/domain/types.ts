@@ -74,6 +74,8 @@ export type Character = {
   /** Arma equipada (um dos tipos da classe). Sem ela, usa a favorita da classe. */
   weapon?: WeaponId;
   title?: string;
+  /** Usuário do GRTI (Supabase Auth) deste herói: o webhook de chamado pontuado chega para ele (T47). */
+  grtiUserId?: string;
   isActive: boolean;
   skillPoints: number;
   unlockedSkills: Record<string, number>;

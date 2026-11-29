@@ -14,6 +14,13 @@ ataca à vontade gastando mana**, usa os poderes da classe (com tempo de recarga
 > vida da Torre, porque vêm juntos), etiqueta "+N XP" e, ao cair, já garante o XP, mesmo se o herói morrer
 > depois. Derrotou todos = "Campo limpo". Alguns monstros comuns enchem a barra de habilidade. Cada um vê só
 > os próprios chamados (no GRTI, o técnico responsável).
+>
+> **Monstros passivos (T48):** no Campo dos Chamados e na caça, nenhum monstro ataca sozinho. Eles passeiam;
+> a luta começa quando o herói acerta um deles, e só aquele reage (sem puxar os vizinhos). Golpes em área
+> puxam só quem foi atingido. Se o herói se afastar muito, o monstro desiste.
+>
+> **Chamado novo na hora (T47):** o GRTI envia um webhook no instante em que o chamado fechado é pontuado
+> (manual ou IA); o monstro aparece no mapa do técnico sem recarregar. Começa daqui pra frente (`go_live_at`).
 
 Código: motor em `src/domain/arena.ts` (puro e testado), classes em `src/domain/classes.ts`, poderes em
 `src/domain/powers.ts`, itens em `src/domain/items.ts`, monstros em `src/domain/monsters.ts`,

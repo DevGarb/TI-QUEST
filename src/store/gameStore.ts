@@ -18,6 +18,7 @@ import { levelFromXp, totalXp } from '../domain/progression';
 import { GM_USER } from '../domain/seed';
 import { grantXp } from '../domain/ledger';
 import { isTicketQuest, ticketState, ticketXpValue } from '../domain/tickets';
+import { applyGrtiEvent, grtiQuestId, type GrtiEvent } from '../domain/grtiEvents';
 
 /** Progresso recreativo do herói: atributos distribuídos, níveis de habilidade e caça do dia. */
 export type Progress = {
@@ -78,7 +79,7 @@ export type Armory = { rarity: Partial<Record<WeaponId, Rarity>>; claimed: strin
 const EMPTY_ARMORY: Armory = { rarity: {}, claimed: [] };
 
 export const STORAGE_KEY = 'ti-quest:state';
-export const STORAGE_VERSION = 9;
+export const STORAGE_VERSION = 10;
 
 export type Session = { role: UserRole; characterId: string | null };
 
@@ -128,6 +129,8 @@ type GameState = {
   customExams: Exam[];
   /** Provas enviadas, com respostas e telemetria, aguardando ou já validadas. */
   examAttempts: Attempt[];
+  /** Ids de eventos do GRTI já aplicados (webhook idempotente). */
+  grtiProcessed: string[];
 
   loginAsPlayer: (characterId: string) => void;
   loginAsGameMaster: () => void;
@@ -168,6 +171,8 @@ type GameState = {
   addExam: (exam: Omit<Exam, 'id' | 'custom'>) => Exam | null;
   /** Derrotou o monstro de um chamado FECHADO: coleta o XP do chamado (uma vez). Devolve o XP ou 0. */
   claimTicketXp: (characterId: string, questId: string) => number;
+  /** Evento do GRTI (webhook → Realtime; no protótipo, o simulador do Mestre). Idempotente. Devolve a missão criada/alterada. */
+  receiveGrtiEvent: (event: GrtiEvent) => string | null;
   /** Usa a melhoria de uma missão aprovada numa arma da classe. Devolve false se não puder. */
   applyWeaponReward: (characterId: string, questId: string, weaponId: WeaponId) => boolean;
 
@@ -188,7 +193,11 @@ const initialData = () => ({
   monthGrants: [] as MonthGrant[],
   customExams: [] as Exam[],
   examAttempts: [] as Attempt[],
+  grtiProcessed: [] as string[],
 });
+
+/** Início da integração por webhook (T47): o jogo começa "daqui pra frente". No servidor vem de tiquest.settings. */
+export const GRTI_GO_LIVE_AT = '2026-11-29T00:00:00-03:00';
 
 export function armoryOf(armory: Record<string, Armory>, characterId: string): Armory {
   return armory[characterId] ?? EMPTY_ARMORY;
@@ -452,6 +461,20 @@ export const useGame = create<GameState>()(
         return exam;
       },
 
+      receiveGrtiEvent: (event) => {
+        const st = get();
+        if (st.grtiProcessed.includes(event.event_id)) return null;
+        const userToCharacter: Record<string, string> = {};
+        for (const c of st.characters) {
+          userToCharacter[`sim:${c.id}`] = c.id;
+          if (c.grtiUserId) userToCharacter[c.grtiUserId] = c.id;
+        }
+        const next = applyGrtiEvent({ quests: st.quests, ledger: st.ledger, processed: st.grtiProcessed }, event, { userToCharacter, goLiveAt: GRTI_GO_LIVE_AT });
+        set({ quests: next.quests, grtiProcessed: next.processed.slice(-500) });
+        const qid = grtiQuestId(event.payload.ticket_id);
+        return next.quests !== st.quests && next.quests.some((q) => q.id === qid) ? qid : null;
+      },
+
       resetDemo: () => set(initialData()),
     }),
     {
@@ -462,6 +485,7 @@ export const useGame = create<GameState>()(
         session: s.session, characters: s.characters, quests: s.quests, ledger: s.ledger, grimoire: s.grimoire,
         battles: s.battles, wallets: s.wallets, rewardDays: s.rewardDays, armory: s.armory,
         progress: s.progress, monthGrants: s.monthGrants, customExams: s.customExams, examAttempts: s.examAttempts,
+        grtiProcessed: s.grtiProcessed,
       }),
       // Migrações em cadeia: v4/v5 → v6 (classes novas, bolsas; batalhas por turno descartadas) → … → v9.
       migrate: (persisted, version) => {
@@ -488,9 +512,28 @@ export const useGame = create<GameState>()(
           };
           v = 9;
         }
+        // v9 → v10: eventos do GRTI já recebidos (idempotência do webhook).
+        if (v === 9) { st = { ...st, grtiProcessed: [] }; v = 10; }
         if (v === STORAGE_VERSION) return st as unknown as GameState;
         return (version === STORAGE_VERSION ? persisted : initialData()) as GameState;
       },
     },
   ),
 );
+
+// Outra aba gravou (ex.: o Mestre simulou o webhook): recarrega o estado aqui, como o Realtime faria em produção.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== STORAGE_KEY || !e.newValue) return;
+    try {
+      const parsed = JSON.parse(e.newValue) as { state?: Partial<GameState>; version?: number };
+      if (parsed.version !== STORAGE_VERSION || !parsed.state) return;
+      // A sessão (quem está logado) é de cada aba: só os dados do jogo vêm da outra.
+      const { session: _session, ...data } = parsed.state;
+      void _session;
+      useGame.setState(data);
+    } catch {
+      /* ignora gravações inválidas */
+    }
+  });
+}

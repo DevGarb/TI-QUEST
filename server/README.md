@@ -14,7 +14,8 @@ do GRTI como monstros.
 | `supabase/migrations/0001_tiquest_schema.sql` | Banco do TI QUEST (schema `tiquest`): personagens, ledger, chamados (`tickets`), meses, progresso, bolsa, arsenal, provas, tentativas, batalhas, eventos. Regras de acesso (RLS) e funções que validam as regras no servidor |
 | `supabase/functions/grti-events/index.ts` | Função que recebe os eventos do GRTI enviados pelo n8n, confere a assinatura HMAC e grava de forma idempotente |
 | `grti/0001_quest_outbox.sql` | Migração para o **Supabase do GRTI**: tabela `quest.outbox`, gatilhos (atribuído, fechado, reaberto) e a leitura incremental `pull_events` |
-| `n8n/grti-to-tiquest.workflow.json` | Fluxo do n8n (VPS): a cada 5 min lê a outbox, assina e envia ao TI QUEST, guarda o cursor e para no primeiro erro |
+| `grti/0002_quest_webhook.sql` | **Webhook instantâneo (T47):** gatilho "chamado fechado + pontuado" (manual ou IA) → outbox → POST assinado via `pg_net`; reenvio a cada 2 min (`pg_cron`); liga/desliga e `go_live_at` em `quest.webhook_config` |
+| `n8n/grti-to-tiquest.workflow.json` | **Opcional** (reprocessamento): lê a outbox a cada 5 min, assina e envia ao TI QUEST |
 | `../src/domain/grtiEvents.ts` | Tradução evento → missão/monstro/XP, com testes (`grtiEvents.test.ts`) e um simulador (`mockGrtiSource`) |
 
 ## Ordem para ligar (quando autorizado)
@@ -26,11 +27,36 @@ do GRTI como monstros.
    `tiquest.exam_keys` (o jogador nunca recebe o gabarito; a nota é calculada no servidor).
 4. **Jogo:** trocar a gravação local por chamadas às funções (`close_month`, `claim_month`, `add_hunt_points`,
    `submit_exam`, `review_exam`, `claim_ticket_xp`), mantendo o `localStorage` como cache. O domínio (`src/domain`) não muda.
-5. **GRTI:** em PR separado no GRTI, aplicar `grti/0001_quest_outbox.sql`.
+5. **GRTI:** em PR separado no GRTI, aplicar `grti/0001_quest_outbox.sql` e `grti/0002_quest_webhook.sql`; criar no Vault `tiquest_webhook_url` e `tiquest_webhook_secret`; definir `go_live_at` (data de início) e só então `enabled = true`.
 6. **Função de eventos:** publicar `grti-events` e criar o segredo `GRTI_EVENTS_SECRET` nas variáveis do Supabase.
-7. **n8n:** importar o fluxo; criar no servidor do n8n as variáveis `GRTI_SUPABASE_URL`, `GRTI_SERVICE_ROLE_KEY`,
+7. **n8n (opcional):** importar o fluxo; criar no servidor do n8n as variáveis `GRTI_SUPABASE_URL`, `GRTI_SERVICE_ROLE_KEY`,
    `GRTI_ORG_ID`, `TIQUEST_EVENTS_URL` e `GRTI_EVENTS_SECRET`; habilitar `NODE_FUNCTION_ALLOW_BUILTIN=crypto`.
 8. **Piloto:** 2 semanas na T.I, comparando o XP gerado com `get_metas_tecnicos` do mês.
+
+## Webhook em tempo real (T47)
+
+```
+GRTI: chamado Fechado + pontuação (técnico ou IA)
+  └─ gatilho quest.on_ticket_scored → quest.outbox (auditoria) → net.http_post (HMAC, assíncrono)
+       └─ edge function grti-events → tiquest.ingest_grti_event → tiquest.tickets (status CLOSED, pontos)
+            └─ Realtime (RLS: só o técnico dono) → jogo: monstro aparece no mapa dele na hora
+  └─ pg_cron a cada 2 min: quest.retry_webhooks() marca entregas 2xx e reenvia as falhas (até 20 tentativas)
+```
+
+No jogo, a assinatura do Realtime fica assim (quando a gravação local for trocada pelo Supabase):
+
+```ts
+supabase.channel('meus-chamados')
+  .on('postgres_changes', { event: '*', schema: 'tiquest', table: 'tickets', filter: `character_id=eq.${characterId}` },
+      ({ new: t }) => useGame.getState().receiveGrtiEvent({
+        event_id: `rt:${t.ticket_id}:${t.status}:${t.points}`, event_type: t.status === 'CLOSED' ? 'ticket.scored' : 'ticket.assigned',
+        user_id: null, occurred_at: t.closed_at ?? t.updated_at, payload: { ticket_id: t.ticket_id, title_short: t.title_short, category_name: t.category, points: t.points } }))
+  .subscribe();
+```
+
+**Daqui pra frente:** `go_live_at` existe nos dois lados (`quest.webhook_config` no GRTI e `tiquest.settings`
+no TI QUEST). Nada fechado antes dessa data vira monstro. No protótipo, o Console do Mestre → "Webhook do GRTI"
+simula o envio.
 
 ## Segurança e privacidade (já embutidas)
 
