@@ -59,8 +59,8 @@ describe('armas', () => {
 
   it('só missões APROVADAS do próprio herói e ainda não usadas viram melhoria', () => {
     const victor = pendingWeaponRewards(SEED_QUESTS, 'char_victor', []);
-    expect(victor.map((r) => r.questId)).toEqual(['q_demo_003']);
-    expect(pendingWeaponRewards(SEED_QUESTS, 'char_victor', ['q_demo_003'])).toEqual([]);
+    expect(victor.map((r) => r.questId)).toEqual(['q_demo_003', 'q_demo_015']);
+    expect(pendingWeaponRewards(SEED_QUESTS, 'char_victor', ['q_demo_003', 'q_demo_015'])).toEqual([]);
     expect(canUpgrade('comum', 'rara')).toBe(true);
     expect(canUpgrade('rara', 'rara')).toBe(false);
     expect(canUpgrade('rara', 'epica')).toBe(true);

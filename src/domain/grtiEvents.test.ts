@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyGrtiEvent, grtiQuestId, mockGrtiSource, ticketXp, type GrtiState } from './grtiEvents';
+import { ticketState } from './tickets';
 import { archetypeFor } from './monsters';
 
 const map = { userToCharacter: { 'u-felipe': 'char_felipe' } };
@@ -17,14 +18,15 @@ describe('eventos do GRTI → jogo', () => {
     expect(archetypeFor(`${q.title} ${q.region}`).id).toBe('impressora');
   });
 
-  it('fechado: monstro some (missão aprovada) e XP entra uma vez, com aprovador grti', () => {
+  it('fechado: o monstro acorda com a pontuação; o XP NÃO entra direto (só ao derrotar na Torre)', () => {
     const [a, c] = mockGrtiSource('u-felipe', 't2', 'Média', 'Lentidão na rede do RH');
     let s = applyGrtiEvent(empty, a!, map);
     s = applyGrtiEvent(s, c!, map);
     s = applyGrtiEvent(s, c!, map); // repetido: idempotente
     expect(s.quests[0]!.status).toBe('APPROVED');
-    expect(s.ledger).toHaveLength(1);
-    expect(s.ledger[0]).toMatchObject({ characterId: 'char_felipe', sourceType: 'QUEST', approvedBy: 'grti', amount: ticketXp(3, 5, 0) });
+    expect(s.ledger).toHaveLength(0);
+    expect(s.quests[0]).toMatchObject({ points: 3, xpReward: 30, difficulty: 'MEDIUM' });
+    expect(ticketState(s.quests[0]!, s.ledger, 'char_felipe')).toBe('pronto');
   });
 
   it('reaberto: o monstro volta mais forte; usuário sem personagem é ignorado', () => {

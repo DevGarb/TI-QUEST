@@ -18,6 +18,7 @@ import { CLASS_LOOK } from '../domain/appearance';
 import { isUnlocked, powersOf, type Power } from '../domain/powers';
 import PowerIcon from '../components/PowerIcon';
 import { archetypeFor } from '../domain/monsters';
+import { difficultyFromPoints, ticketState, ticketXpValue } from '../domain/tickets';
 import type { ArenaResult } from './Arena';
 import { ITEM_LIST } from '../domain/items';
 import { armoryOf, walletOf } from '../store/gameStore';
@@ -36,7 +37,6 @@ type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia
 type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }> };
 type BattleSetup = { questId: string; practice: boolean; hunt?: boolean };
 
-const OPEN = new Set(['AVAILABLE', 'ASSIGNED', 'IN_PROGRESS', 'AWAITING_VALIDATION']);
 const DIFFICULTY: Record<Quest['difficulty'], string> = { EASY: 'Fraco', MEDIUM: 'Comum', HARD: 'Perigoso', BOSS: 'Chefe' };
 const STATUS: Partial<Record<Quest['status'], string>> = {
   AVAILABLE: 'Disponível', ASSIGNED: 'Atribuída', IN_PROGRESS: 'Em andamento', AWAITING_VALIDATION: 'Aguardando o Mestre', APPROVED: 'Concluída',
@@ -77,7 +77,11 @@ function WorldScreen() {
   const [exam, setExam] = useState<string | null>(null);
   const customExams = useGame((s) => s.customExams);
 
-  const mobs = useMemo(() => quests.filter((q) => (q.type === 'TICKET' || q.type === 'BOSS') && OPEN.has(q.status)), [quests]);
+  // Só os chamados do herói: fechados (prontos, valem XP) e em andamento (adormecidos, treino).
+  const mobs = useMemo(() => quests.filter((q) => {
+    const st = ticketState(q, ledger, active.id);
+    return st === 'pronto' || st === 'aberto';
+  }), [quests, ledger, active.id]);
 
   // Os dados do mundo são montados uma vez ao entrar.
   const [worldData] = useState<WorldData>(() => ({
@@ -86,7 +90,13 @@ function WorldScreen() {
     npcs: characters
       .filter((c) => c.id !== active.id && c.isActive)
       .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: levelFromXp(totalXp(ledger, c.id)), appearance: c.appearance ?? CLASS_LOOK[c.classId] })),
-    mobs: mobs.map((q) => ({ id: q.id, title: q.title, difficulty: q.difficulty, archetype: archetypeFor(`${q.title} ${q.region}`).id })),
+    mobs: mobs.map((q) => {
+      const st = ticketState(q, ledger, active.id);
+      return {
+        id: q.id, title: q.title, difficulty: q.points !== undefined ? difficultyFromPoints(q.points) : q.difficulty,
+        archetype: archetypeFor(`${q.title} ${q.region}`).id, state: st === 'pronto' ? 'pronto' as const : 'aberto' as const, points: q.points, xp: ticketXpValue(q),
+      };
+    }),
   }));
 
   const paused = panel !== null || dialog !== null || battle !== null || exam !== null;
@@ -120,17 +130,34 @@ function WorldScreen() {
         const q = quests.find((x) => x.id === t.id);
         if (!q) return;
         const a = archetypeFor(`${q.title} ${q.region}`);
-        setDialog({
-          speaker: q.difficulty === 'BOSS' ? 'Chefe à vista!' : 'Um monstro bloqueia o caminho',
-          lines: [`${a.name}, que ${a.epithet}. ${DIFFICULTY[q.difficulty]} · nasceu do chamado “${q.title}”.`, 'A batalha é recreativa: o XP vem quando o chamado for resolvido de verdade e o Mestre validar.'],
-          actions: [
-            { label: 'Enfrentar', primary: true, run: () => startBattle(q.id, false) },
-            { label: 'Treinar (todos os poderes)', run: () => startBattle(q.id, true) },
-          ],
-        });
+        const st = ticketState(q, ledger, active.id);
+        const diff = q.points !== undefined ? difficultyFromPoints(q.points) : q.difficulty;
+        const pts = q.points !== undefined ? `${q.points} pontos` : 'sem pontuação';
+        if (st === 'pronto') {
+          setDialog({
+            speaker: diff === 'BOSS' ? 'Chefe à vista!' : 'Um chamado seu virou monstro',
+            lines: [
+              `${a.name} nasceu do chamado “${q.title}”, fechado com ${pts}.`,
+              `Derrote-o para ganhar +${ticketXpValue(q)} XP. ${DIFFICULTY[diff]}${diff === 'BOSS' ? ': chamados de 8 pontos ou mais viram chefes' : ''}.`,
+            ],
+            actions: [
+              { label: 'Enfrentar', primary: true, run: () => startBattle(q.id, false) },
+              { label: 'Treinar (sem XP)', run: () => startBattle(q.id, true) },
+            ],
+          });
+        } else {
+          setDialog({
+            speaker: 'Monstro adormecido',
+            lines: [
+              `${a.name} é o chamado “${q.title}” (${pts}), ainda em andamento.`,
+              `Quando ele for fechado e pontuado, o monstro acorda e vale +${ticketXpValue(q)} XP. Por enquanto, dá para treinar contra ele.`,
+            ],
+            actions: [{ label: 'Treinar (sem XP)', primary: true, run: () => startBattle(q.id, true) }],
+          });
+        }
       }
     },
-    [characters, ledger, quests, startBattle],
+    [characters, ledger, quests, startBattle, active.id],
   );
   useEffect(() => gameBus.on('interact', onInteract), [onInteract]);
 
@@ -263,7 +290,7 @@ function WorldScreen() {
         <Suspense fallback={<div className="fixed inset-0 z-30 grid place-items-center bg-black/80 font-tome text-xl text-gilt">Saindo para a caça…</div>}>
           <ArenaScreen
             quest={null}
-            tickets={mobs.filter((q) => q.assignedCharacterIds.includes(active.id))}
+            tickets={[]}
             character={active}
             level={progress.level}
             practice={false}
@@ -485,25 +512,23 @@ function CreditsPanel() {
 
 function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: () => void }) {
   const progress = useGame((s) => s.progress[characterId]);
-  const quests = useGame((s) => s.quests);
   const today = new Date().toISOString().slice(0, 10);
   const used = progress?.huntDay.date === today ? progress.huntDay.points : 0;
-  const tickets = quests.filter((q) => (q.type === 'TICKET' || q.type === 'BOSS') && OPEN.has(q.status) && q.assignedCharacterIds.includes(characterId));
   return (
     <div className="space-y-4">
       <p className="text-[17px] italic text-parchment/85">
-        Atrás da Masmorra ficam os Campos de Caça: monstros comuns reaparecem sem parar, elites surgem de tempos em tempos e seus chamados abertos rondam como monstros fortes.
+        Atrás da Masmorra ficam os Campos de Caça: monstros comuns reaparecem sem parar e elites surgem de tempos em tempos. Aqui você treina e ganha pontos de habilidade; os seus chamados ficam na ponte da Torre.
       </p>
       <ul className="space-y-1 text-sm text-parchment/80">
         <li>• Cada monstro comum enche {Math.round(HUNT_RULES.commonProgress * 100)}% da barra de habilidade (~{Math.ceil(1 / HUNT_RULES.commonProgress)} abates = 1 ponto), com {Math.round(HUNT_RULES.luckyChance * 100)}% de chance de ponto extra.</li>
-        <li>• Elite: 1 ponto. Seu chamado: 2 pontos, uma vez por dia por chamado.</li>
+        <li>• Elite: 1 ponto.</li>
         <li>• Limite diário: {HUNT_RULES.dailyCap} pontos. Depois disso a caça vale moedas e itens.</li>
       </ul>
-      <p className="font-tome text-sm text-gilt">Hoje: {used}/{HUNT_RULES.dailyCap} pontos · {tickets.length} chamado(s) seu(s) no mapa</p>
+      <p className="font-tome text-sm text-gilt">Hoje: {used}/{HUNT_RULES.dailyCap} pontos</p>
       <button onClick={onHunt} className="flex items-center gap-2 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
         <Swords className="h-4 w-4" /> Entrar na caça
       </button>
-      <p className="text-xs italic text-parchment/55">A caça é recreativa: pontos de habilidade não mudam o XP do PDI.</p>
+      <p className="text-xs italic text-parchment/55">A caça dá pontos de habilidade, não XP. XP vem dos seus chamados (Torre) e das missões validadas.</p>
     </div>
   );
 }
@@ -630,32 +655,48 @@ function ShopPanel({ characterId }: { characterId: string }) {
 }
 
 function TowerPanel({ mobs, characterId, onFight }: { mobs: Quest[]; characterId: string; onFight: (questId: string) => void }) {
+  const ledger = useGame((s) => s.ledger);
   const battles = useGame((s) => s.battles);
-  if (mobs.length === 0) return <Notice icon={<Compass className="h-8 w-8" />}>Nenhum monstro rondando a Torre. Todos os chamados estão resolvidos.</Notice>;
+  const ready = mobs.filter((q) => ticketState(q, ledger, characterId) === 'pronto');
+  const open = mobs.filter((q) => ticketState(q, ledger, characterId) === 'aberto');
+  if (mobs.length === 0) return <Notice icon={<Compass className="h-8 w-8" />}>Nenhum monstro seu na ponte da Torre. Quando um chamado seu for fechado e pontuado no GRTI, ele aparece aqui valendo XP.</Notice>;
+  const row = (q: Quest, isReady: boolean) => {
+    const a = archetypeFor(`${q.title} ${q.region}`);
+    const diff = q.points !== undefined ? difficultyFromPoints(q.points) : q.difficulty;
+    const defeats = battles.filter((b) => b.questId === q.id && b.characterId === characterId && b.result === 'LOST' && !b.practice).length;
+    return (
+      <li key={q.id} className={`flex items-center justify-between gap-3 py-3 ${isReady ? '' : 'opacity-70'}`}>
+        <div className="min-w-0">
+          <p className="truncate font-tome text-sm font-bold text-parchment">{a.name}</p>
+          <p className="truncate text-sm italic text-parchment/70">{q.title}</p>
+          <p className="text-xs text-parchment/60">
+            {q.points !== undefined ? `${q.points} pontos` : 'sem pontuação'}
+            {isReady && <span className="text-gilt"> · vale +{ticketXpValue(q)} XP</span>}
+            {isReady && defeats > 0 && <span className="text-[#8affc1]"> · enfraquecido ({defeats} derrota{defeats > 1 ? 's' : ''})</span>}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className={`rounded border px-2 py-0.5 font-tome text-xs ${diff === 'BOSS' ? 'border-[#b06be8] text-[#d3a8f5]' : 'border-gilt/50 text-gilt'}`}>{DIFFICULTY[diff]}</span>
+          <button onClick={() => onFight(q.id)} className="flex items-center gap-1 rounded border border-gilt/60 px-2 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
+            <Swords className="h-3.5 w-3.5" /> {isReady ? 'Enfrentar' : 'Treinar'}
+          </button>
+        </div>
+      </li>
+    );
+  };
   return (
-    <div className="space-y-3">
-      <p className="text-[17px] italic text-parchment/85">Cada chamado aberto vira um monstro rondando a porta da Torre. Vencer na arena é recreativo; o monstro só some quando o Mestre valida a missão real.</p>
-      <ul className="divide-y divide-gilt/20">
-        {mobs.map((q) => {
-          const a = archetypeFor(`${q.title} ${q.region}`);
-          const won = battles.some((b) => b.questId === q.id && b.characterId === characterId && b.result === 'WON' && !b.practice);
-          return (
-            <li key={q.id} className="flex items-center justify-between gap-3 py-3">
-              <div className="min-w-0">
-                <p className="truncate font-tome text-sm font-bold text-parchment">{a.name}</p>
-                <p className="truncate text-sm italic text-parchment/70">{q.title}</p>
-                {won && <p className="text-xs text-[#8affc1]">Vencido na arena · falta a validação do Mestre</p>}
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <span className={`rounded border px-2 py-0.5 font-tome text-xs ${q.difficulty === 'BOSS' ? 'border-[#b06be8] text-[#d3a8f5]' : 'border-gilt/50 text-gilt'}`}>{DIFFICULTY[q.difficulty]}</span>
-                <button onClick={() => onFight(q.id)} className="flex items-center gap-1 rounded border border-gilt/60 px-2 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
-                  <Swords className="h-3.5 w-3.5" /> Enfrentar
-                </button>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+    <div className="space-y-4">
+      <p className="text-[17px] italic text-parchment/85">
+        Na ponte da Torre ficam só os <b>seus</b> chamados. Chamado fechado e pontuado vira monstro acordado: derrote e ganhe o XP da pontuação (10 XP por ponto). A partir de 8 pontos ele é um chefe. Chamado em andamento fica adormecido e serve só para treinar.
+      </p>
+      <section>
+        <h3 className="font-tome text-xs uppercase tracking-widest text-gilt">Prontos para derrotar ({ready.length})</h3>
+        {ready.length === 0 ? <p className="py-2 text-sm italic text-parchment/60">Nenhum chamado fechado esperando por você.</p> : <ul className="divide-y divide-gilt/20">{ready.map((q) => row(q, true))}</ul>}
+      </section>
+      <section>
+        <h3 className="font-tome text-xs uppercase tracking-widest text-parchment/70">Em andamento ({open.length})</h3>
+        {open.length === 0 ? <p className="py-2 text-sm italic text-parchment/60">Nenhum chamado aberto.</p> : <ul className="divide-y divide-gilt/20">{open.map((q) => row(q, false))}</ul>}
+      </section>
     </div>
   );
 }

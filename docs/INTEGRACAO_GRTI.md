@@ -124,7 +124,10 @@ revoke all on function quest.pull_events from public, anon, authenticated;
 
 **Categoria → mob/região:** usar o nível *Macro* da árvore `categories` (ex.: Infraestrutura → Fortaleza da Infra; Hardware/Impressora → Impressora Fantasma; Acesso/AD → Câmara das Identidades; Integrações → Portal das Integrações). A tabela de-para fica configurável no Console GM.
 
-### Decisão de governança necessária (nova: **D21**)
+### Decisão de governança (**D21**) — atualizada pela T45
+
+> **Decidido (T45):** o `Fechado` do GRTI não lança XP sozinho; ele **acorda o monstro** do chamado com a pontuação. O XP (10 por ponto) entra no ledger com `approvedBy = 'grti'` quando o técnico derrota o monstro (`claim_ticket_xp`). Sem validação dupla do GM.
+
 
 O `Fechado` do GRTI já é validação humana: o solicitante aprova com nota e o admin fecha com a categoria. Há duas opções:
 - **(a) Recomendado:** o TI QUEST credita XP de chamado **automaticamente** a partir de `ticket.closed`, com `approvedBy = 'grti'` e trilha auditável. O GM só valida o que é exclusivo do TI QUEST: PDI, checklist semanal e missões manuais.

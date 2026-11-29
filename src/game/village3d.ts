@@ -44,7 +44,7 @@ function tex(source: HTMLCanvasElement, repeat?: [number, number]): THREE.Canvas
 
 /** 'lpc' = folha 9×9 de 64px (andar, feitiço, dano); 'proc' = folha 3×4 gerada por código; 'mob' = 2 quadros. */
 type SheetKind = 'lpc' | 'proc' | 'mob';
-type ActorView = { mesh: THREE.Mesh; texture: THREE.Texture; shadow: THREE.Mesh; label?: THREE.Sprite; kind: 'player' | 'npc' | 'mob'; sheet: SheetKind; size: number; lift: number };
+type ActorView = { mesh: THREE.Mesh; texture: THREE.Texture; shadow: THREE.Mesh; label?: THREE.Sprite; labelLift?: number; kind: 'player' | 'npc' | 'mob'; sheet: SheetKind; size: number; lift: number };
 
 // Modelos 3D opcionais dos prédios (exportados do Blockbench em .glb).
 const BUILDING_MODELS = import.meta.glob<string>('../assets/models/*.glb', { eager: true, query: '?url', import: 'default' });
@@ -557,11 +557,12 @@ export class Village3D {
       // Na folha LPC o personagem ocupa ~75% da altura do quadro e os pés ficam a ~4px da borda.
       const lift = sheetKind === 'lpc' ? -size * 0.06 : -0.04;
       const view: ActorView = { mesh, texture: t, shadow, kind, sheet: sheetKind, size, lift };
-      if (label) view.label = this.makeLabel(label);
+      if (label) view.label = this.makeLabel(label, kind === 'mob');
       this.views.set(id, view);
     };
 
     this.world.add({ id: PLAYER, kind: 'player', pos: { ...map.spawn }, speed: 4.5 });
+    if (import.meta.env.DEV) (window as unknown as { __tiquestTeleport?: (x: number, y: number) => void }).__tiquestTeleport = (x, y) => { const e = this.world.get(PLAYER); if (e) e.pos = { x, y }; };
     // Herói com aparência LPC: a folha é montada no navegador e desenhada quando fica pronta.
     const look = (appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => {
       const kind = id === PLAYER ? 'player' : 'npc';
@@ -597,19 +598,32 @@ export class Village3D {
       const pos = free[(i * 7) % free.length]!;
       const id = `mob:${mob.id}`;
       const diff = MOB_COLORS[mob.difficulty] ? mob.difficulty : 'MEDIUM';
-      this.world.add({ id, kind: 'mob', pos: { ...pos }, speed: 1.5, wander: { home: pos, radius: 2, every: 1.1, timer: Math.random() } });
+      const asleep = mob.state === 'aberto';
+      // Adormecido (chamado em andamento) não passeia; acordado (chamado fechado) ronda a Torre.
+      this.world.add({ id, kind: 'mob', pos: { ...pos }, speed: 1.5, ...(asleep ? {} : { wander: { home: pos, radius: 2, every: 1.1, timer: Math.random() } }) });
       // Monstro do tipo do chamado (pixel art 32px); sem canvas 2D, usa a gosma simples.
       const art = mob.archetype ? makeMonsterSheet(mob.archetype) : null;
-      addView(id, 'mob', art ?? sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, diff === 'BOSS' ? 2 : art ? 1.4 : 1.05);
+      // Curto para não encavalar: acordado mostra o XP; adormecido mostra "zZ".
+      const label = asleep ? `zZ ${mob.points ?? ''} pts` : `${diff === 'BOSS' ? 'CHEFE ' : ''}+${mob.xp ?? 0} XP`;
+      addView(id, 'mob', art ?? sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, diff === 'BOSS' ? 2 : art ? 1.4 : 1.05, label);
+      const v = this.views.get(id)!;
+      v.labelLift = (i % 3) * 0.45;
+      if (asleep) {
+        const mat = v.mesh.material as THREE.MeshStandardMaterial;
+        mat.transparent = true;
+        mat.opacity = 0.5;
+        mat.emissive = new THREE.Color(0.15, 0.15, 0.25);
+        if (v.label) (v.label.material as THREE.SpriteMaterial).color = new THREE.Color(0.75, 0.75, 0.75);
+      } else if (v.label) (v.label.material as THREE.SpriteMaterial).color = new THREE.Color(1, 0.95, 0.6);
     });
   }
 
-  private makeLabel(text: string): THREE.Sprite {
+  private makeLabel(text: string, big = false): THREE.Sprite {
     const c = document.createElement('canvas');
     c.width = 512;
     c.height = 96;
     const ctx = c.getContext('2d')!;
-    ctx.font = '600 44px "IM Fell English", Georgia, serif';
+    ctx.font = big ? '700 50px system-ui, "Segoe UI", Arial, sans-serif' : '600 44px "IM Fell English", Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 10;
@@ -619,8 +633,9 @@ export class Village3D {
     ctx.fillText(text, 256, 48);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
-    sp.scale.set(2.6, 0.49, 1);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: !big }));
+    if (big) sp.scale.set(3.6, 0.68, 1);
+    else sp.scale.set(2.6, 0.49, 1);
     sp.renderOrder = 10;
     this.scene.add(sp);
     return sp;
@@ -653,7 +668,7 @@ export class Village3D {
         v.texture.offset.set(col / 3, 1 - (ROW[a.facing] + 1) / 4);
       }
       if (moving) this.walkPhase.set(id, ((this.walkPhase.get(id) ?? 0) + this.frameDt * a.speed / 2) % 1);
-      v.label?.position.set(x, size * (v.sheet === 'lpc' ? 0.86 : 1) + 0.3, z);
+      v.label?.position.set(x, size * (v.sheet === 'lpc' ? 0.86 : 1) + 0.3 + (v.labelLift ?? 0), z);
     }
   }
 
@@ -731,7 +746,9 @@ export class Village3D {
     if (!t) return null;
     if (t.kind === 'place') return this.data.map.places.find((p) => p.id === t.id)?.action ?? null;
     if (t.kind === 'npc') return `Falar com ${this.data.npcs.find((n) => n.id === t.id)?.name ?? 'colega'}`;
-    return `Enfrentar: ${this.data.mobs.find((m) => m.id === t.id)?.title ?? 'monstro'}`;
+    const m = this.data.mobs.find((x) => x.id === t.id);
+    if (!m) return 'Monstro';
+    return m.state === 'aberto' ? `Chamado em andamento: ${m.title}` : `Derrotar chamado: ${m.title} (+${m.xp ?? 0} XP)`;
   }
 
   private updateHint() {

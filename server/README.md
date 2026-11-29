@@ -11,7 +11,7 @@ do GRTI como monstros.
 
 | Arquivo | Para quê |
 |---|---|
-| `supabase/migrations/0001_tiquest_schema.sql` | Banco do TI QUEST (schema `tiquest`): personagens, ledger, meses, progresso, bolsa, arsenal, provas, tentativas, batalhas, eventos. Regras de acesso (RLS) e funções que validam as regras no servidor |
+| `supabase/migrations/0001_tiquest_schema.sql` | Banco do TI QUEST (schema `tiquest`): personagens, ledger, chamados (`tickets`), meses, progresso, bolsa, arsenal, provas, tentativas, batalhas, eventos. Regras de acesso (RLS) e funções que validam as regras no servidor |
 | `supabase/functions/grti-events/index.ts` | Função que recebe os eventos do GRTI enviados pelo n8n, confere a assinatura HMAC e grava de forma idempotente |
 | `grti/0001_quest_outbox.sql` | Migração para o **Supabase do GRTI**: tabela `quest.outbox`, gatilhos (atribuído, fechado, reaberto) e a leitura incremental `pull_events` |
 | `n8n/grti-to-tiquest.workflow.json` | Fluxo do n8n (VPS): a cada 5 min lê a outbox, assina e envia ao TI QUEST, guarda o cursor e para no primeiro erro |
@@ -25,7 +25,7 @@ do GRTI como monstros.
 3. **Provas no servidor:** carregar o banco de provas em `tiquest.exams` **sem respostas** e o gabarito em
    `tiquest.exam_keys` (o jogador nunca recebe o gabarito; a nota é calculada no servidor).
 4. **Jogo:** trocar a gravação local por chamadas às funções (`close_month`, `claim_month`, `add_hunt_points`,
-   `submit_exam`, `review_exam`), mantendo o `localStorage` como cache. O domínio (`src/domain`) não muda.
+   `submit_exam`, `review_exam`, `claim_ticket_xp`), mantendo o `localStorage` como cache. O domínio (`src/domain`) não muda.
 5. **GRTI:** em PR separado no GRTI, aplicar `grti/0001_quest_outbox.sql`.
 6. **Função de eventos:** publicar `grti-events` e criar o segredo `GRTI_EVENTS_SECRET` nas variáveis do Supabase.
 7. **n8n:** importar o fluxo; criar no servidor do n8n as variáveis `GRTI_SUPABASE_URL`, `GRTI_SERVICE_ROLE_KEY`,
@@ -46,5 +46,6 @@ do GRTI como monstros.
 ## Limites conhecidos
 
 - O combate roda no navegador: um jogador avançado poderia alterar o cliente. Por isso o servidor limita os pontos
-  de habilidade a 30 por dia, e nada da arena vira XP do PDI.
+  de habilidade a 30 por dia. O único XP ligado à arena é o do chamado (T45): `claim_ticket_xp` só paga chamado do
+  próprio técnico, **fechado e pontuado no GRTI**, uma vez. Burlar o combate só antecipa um XP que já era devido.
 - A telemetria das provas é um indício, não uma prova: o jogo não vê celular nem outro computador.

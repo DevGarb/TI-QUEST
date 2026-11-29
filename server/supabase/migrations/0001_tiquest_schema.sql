@@ -148,6 +148,19 @@ create table tiquest.events_inbox (
   received_at timestamptz not null default now()
 );
 
+-- Chamados do GRTI como monstros (T45). Fechado + pontuado = monstro "pronto"; o XP só entra no ledger
+-- quando o técnico derrota o monstro (claim_ticket_xp), uma vez. Só dados mínimos (sem solicitante/descrição).
+create table tiquest.tickets (
+  ticket_id text primary key,
+  character_id text not null references tiquest.characters (id),
+  title_short text,
+  category text,
+  status text not null check (status in ('OPEN', 'CLOSED')),
+  points int check (points >= 0),
+  closed_at timestamptz,
+  updated_at timestamptz not null default now()
+);
+
 -- ───────────────────────── RLS ─────────────────────────
 alter table tiquest.characters enable row level security;
 alter table tiquest.xp_ledger enable row level security;
@@ -160,6 +173,7 @@ alter table tiquest.exams enable row level security;
 alter table tiquest.exam_keys enable row level security;
 alter table tiquest.exam_attempts enable row level security;
 alter table tiquest.events_inbox enable row level security;
+alter table tiquest.tickets enable row level security;
 
 -- Personagens: todos da organização veem nome/classe (aparecem na vila); cada um edita só a aparência.
 create policy chars_read on tiquest.characters for select to authenticated using (true);
@@ -168,6 +182,7 @@ revoke update on tiquest.characters from authenticated;
 grant update (display_name, appearance, title, weapon) on tiquest.characters to authenticated;
 
 -- Dados individuais: só a própria pessoa e o Mestre (D20).
+create policy tickets_read on tiquest.tickets for select to authenticated using (character_id = tiquest.my_character() or tiquest.is_master());
 create policy ledger_read on tiquest.xp_ledger for select to authenticated using (character_id = tiquest.my_character() or tiquest.is_master());
 create policy months_read on tiquest.month_grants for select to authenticated using (character_id = tiquest.my_character() or tiquest.is_master());
 create policy progress_read on tiquest.progress for select to authenticated using (character_id = tiquest.my_character() or tiquest.is_master());
@@ -270,27 +285,48 @@ language sql security definer set search_path = tiquest as $$
 $$;
 
 -- Evento do GRTI (chamado pela edge function com service_role). Idempotente por event_id.
--- A tradução para missão/XP segue src/domain/grtiEvents.ts; aqui só o registro e o XP do fechamento.
+-- A tradução segue src/domain/grtiEvents.ts: atribuído/reaberto = monstro adormecido; fechado = monstro pronto
+-- com a pontuação do chamado. Nenhum XP entra aqui (T45): ele é coletado em claim_ticket_xp.
 create or replace function tiquest.ingest_grti_event(_event jsonb) returns boolean
 language plpgsql security definer set search_path = tiquest as $$
-declare ch text; pts int; csat int; rw int; xp int;
+declare ch text; tid text := _event->'payload'->>'ticket_id'; et text := _event->>'event_type';
 begin
-  insert into events_inbox (event_id, event_type, payload) values (_event->>'event_id', _event->>'event_type', _event)
+  insert into events_inbox (event_id, event_type, payload) values (_event->>'event_id', et, _event)
   on conflict (event_id) do nothing;
   if not found then return false; end if;
   select id into ch from characters where user_id = (_event->>'user_id')::uuid;
-  if ch is null then return true; end if;
-  if _event->>'event_type' = 'ticket.closed' then
-    pts := coalesce((_event->'payload'->>'points')::int, 0);
-    csat := coalesce((_event->'payload'->>'csat')::int, 3);
-    rw := coalesce((_event->'payload'->>'reworks')::int, 0);
-    xp := greatest(10, round(pts * 10 * (1 + 0.1 * (csat - 3)) * case when rw > 0 then 0.8 else 1 end));
-    insert into xp_ledger (id, character_id, source_type, source_id, amount, reason, approved_by, granted_at)
-    values ('xp_'||ch||'::QUEST::grti:'||(_event->'payload'->>'ticket_id'), ch, 'QUEST', 'grti:'||(_event->'payload'->>'ticket_id'),
-            xp, 'Chamado fechado no GRTI', 'grti', coalesce((_event->>'occurred_at')::timestamptz, now()))
-    on conflict (character_id, source_type, source_id) do nothing;
+  if ch is null or tid is null then return true; end if;
+  if et in ('ticket.assigned', 'ticket.reopened') then
+    insert into tickets (ticket_id, character_id, title_short, category, status, points)
+    values (tid, ch, left(_event->'payload'->>'title_short', 80), _event->'payload'->>'category_name', 'OPEN', (_event->'payload'->>'points')::int)
+    on conflict (ticket_id) do update set character_id = excluded.character_id, status = 'OPEN', closed_at = null, updated_at = now(),
+      points = coalesce(excluded.points, tickets.points);
+  elsif et = 'ticket.closed' then
+    insert into tickets (ticket_id, character_id, title_short, status, points, closed_at)
+    values (tid, ch, left(_event->'payload'->>'title_short', 80), 'CLOSED', coalesce((_event->'payload'->>'points')::int, 0),
+            coalesce((_event->>'occurred_at')::timestamptz, now()))
+    on conflict (ticket_id) do update set status = 'CLOSED', points = coalesce(excluded.points, tickets.points),
+      closed_at = excluded.closed_at, updated_at = now();
   end if;
   return true;
+end $$;
+
+-- O técnico derrotou o monstro do próprio chamado fechado: XP = 10 por ponto (mínimo 10), uma única vez.
+-- Limite conhecido: a vitória acontece no navegador. O teto é o próprio chamado (fechado e pontuado no GRTI),
+-- então burlar o combate só antecipa um XP que já era devido.
+create or replace function tiquest.claim_ticket_xp(_ticket text) returns int
+language plpgsql security definer set search_path = tiquest as $$
+declare ch text := tiquest.my_character(); t tickets; xp int;
+begin
+  select * into t from tickets where ticket_id = _ticket and character_id = ch and status = 'CLOSED';
+  if not found then return 0; end if;
+  xp := greatest(10, coalesce(t.points, 0) * 10);
+  insert into xp_ledger (id, character_id, source_type, source_id, amount, reason, approved_by)
+  values ('xp_'||ch||'::QUEST::grti:'||_ticket, ch, 'QUEST', 'grti:'||_ticket, xp,
+          'Monstro do chamado derrotado ('||coalesce(t.points, 0)||' pts)', 'grti')
+  on conflict (character_id, source_type, source_id) do nothing;
+  if not found then return 0; end if;
+  return xp;
 end $$;
 
 revoke all on function tiquest.ingest_grti_event(jsonb) from public, anon, authenticated;
@@ -298,4 +334,4 @@ revoke all on function tiquest.purge_old_telemetry() from public, anon, authenti
 grant usage on schema tiquest to authenticated;
 grant select on all tables in schema tiquest to authenticated;
 grant execute on function tiquest.close_month(text, jsonb), tiquest.claim_month(text), tiquest.add_hunt_points(int, numeric),
-  tiquest.submit_exam(text, jsonb, jsonb), tiquest.review_exam(uuid, text, text), tiquest.my_character(), tiquest.is_master() to authenticated;
+  tiquest.submit_exam(text, jsonb, jsonb), tiquest.review_exam(uuid, text, text), tiquest.claim_ticket_xp(text), tiquest.my_character(), tiquest.is_master() to authenticated;

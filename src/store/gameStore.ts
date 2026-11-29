@@ -16,6 +16,8 @@ import { isUnlocked, powerById } from '../domain/powers';
 import { PDI_DRAFT } from '../domain/pdi';
 import { levelFromXp, totalXp } from '../domain/progression';
 import { GM_USER } from '../domain/seed';
+import { grantXp } from '../domain/ledger';
+import { isTicketQuest, ticketState, ticketXpValue } from '../domain/tickets';
 
 /** Progresso recreativo do herói: atributos distribuídos, níveis de habilidade e caça do dia. */
 export type Progress = {
@@ -76,7 +78,7 @@ export type Armory = { rarity: Partial<Record<WeaponId, Rarity>>; claimed: strin
 const EMPTY_ARMORY: Armory = { rarity: {}, claimed: [] };
 
 export const STORAGE_KEY = 'ti-quest:state';
-export const STORAGE_VERSION = 8;
+export const STORAGE_VERSION = 9;
 
 export type Session = { role: UserRole; characterId: string | null };
 
@@ -164,6 +166,8 @@ type GameState = {
   reviewExam: (attemptId: string, status: Exclude<AttemptStatus, 'PENDING'>, note?: string) => boolean;
   /** GM: cria uma prova nova. */
   addExam: (exam: Omit<Exam, 'id' | 'custom'>) => Exam | null;
+  /** Derrotou o monstro de um chamado FECHADO: coleta o XP do chamado (uma vez). Devolve o XP ou 0. */
+  claimTicketXp: (characterId: string, questId: string) => number;
   /** Usa a melhoria de uma missão aprovada numa arma da classe. Devolve false se não puder. */
   applyWeaponReward: (characterId: string, questId: string, weaponId: WeaponId) => boolean;
 
@@ -288,6 +292,25 @@ export const useGame = create<GameState>()(
         if (get().rewardDays[key] === day) return false;
         set((s) => ({ rewardDays: { ...s.rewardDays, [key]: day } }));
         return true;
+      },
+
+      claimTicketXp: (characterId, questId) => {
+        const st = get();
+        const q = st.quests.find((x) => x.id === questId);
+        if (!q || ticketState(q, st.ledger, characterId) !== 'pronto') return 0;
+        const amount = ticketXpValue(q);
+        const res = grantXp(st.ledger, {
+          characterId,
+          sourceType: 'QUEST',
+          sourceId: q.id,
+          amount,
+          reason: `Monstro do chamado derrotado: ${q.title}${q.points !== undefined ? ` (${q.points} pts)` : ''}`,
+          // O chamado já foi validado ao ser fechado (GRTI); a luta só coleta o XP.
+          approvedBy: q.source === 'INTEGRATION' ? 'grti' : GM_USER.id,
+        });
+        if (!res.ok) return 0;
+        set({ ledger: res.ledger });
+        return amount;
       },
 
       applyWeaponReward: (characterId, questId, weaponId) => {
@@ -440,27 +463,32 @@ export const useGame = create<GameState>()(
         battles: s.battles, wallets: s.wallets, rewardDays: s.rewardDays, armory: s.armory,
         progress: s.progress, monthGrants: s.monthGrants, customExams: s.customExams, examAttempts: s.examAttempts,
       }),
-      // v4/v5 → v6: classes novas (mapeia as antigas), bolsas e recompensas diárias. Batalhas por turno são descartadas.
+      // Migrações em cadeia: v4/v5 → v6 (classes novas, bolsas; batalhas por turno descartadas) → … → v9.
       migrate: (persisted, version) => {
-        // v7 → v8: progresso (atributos, habilidades, caça) e meses fechados.
-        if (version === 7) return { ...(persisted as object), progress: {}, monthGrants: [], customExams: [], examAttempts: [] } as unknown as GameState;
-        // v6 → v7 (+ v8): arsenal, progresso e meses.
-        if (version === 6) return { ...(persisted as object), armory: {}, progress: {}, monthGrants: [], customExams: [], examAttempts: [] } as unknown as GameState;
-        if (version === 4 || version === 5) {
-          const p = persisted as Partial<GameState>;
-          return {
-            ...p,
-            characters: (p.characters ?? []).map((c) => ({ ...c, classId: LEGACY_CLASS[c.classId as string] ?? c.classId })),
-            battles: [],
-            wallets: {},
-            rewardDays: {},
-            armory: {},
-            progress: {},
-            monthGrants: [],
-            customExams: [],
-            examAttempts: [],
-          } as unknown as GameState;
+        let st = persisted as Record<string, unknown>;
+        let v = version;
+        if (v === 4 || v === 5) {
+          const p = st as Partial<GameState>;
+          st = { ...p, characters: (p.characters ?? []).map((c) => ({ ...c, classId: LEGACY_CLASS[c.classId as string] ?? c.classId })), battles: [], wallets: {}, rewardDays: {} };
+          v = 6;
         }
+        // v6 → v7: arsenal.
+        if (v === 6) { st = { ...st, armory: {} }; v = 7; }
+        // v7 → v8: progresso (atributos, habilidades, caça), meses e provas.
+        if (v === 7) { st = { ...st, progress: {}, monthGrants: [], customExams: [], examAttempts: [] }; v = 8; }
+        // v8 → v9: chamados com pontuação; o XP de chamado passa a ser coletado ao derrotar o monstro (T45).
+        if (v === 8) {
+          const seedTickets = new Map(SEED_QUESTS.filter(isTicketQuest).map((q) => [q.id, q]));
+          const quests = (st.quests as Quest[] | undefined) ?? [];
+          const known = new Set(quests.map((q) => q.id));
+          st = {
+            ...st,
+            quests: [...quests.map((q) => seedTickets.get(q.id) ?? q), ...[...seedTickets.values()].filter((q) => !known.has(q.id))],
+            ledger: ((st.ledger as XpLedgerEntry[] | undefined) ?? []).filter((e) => !(e.sourceType === 'QUEST' && seedTickets.has(e.sourceId) && e.approvedBy !== 'grti' && !e.reason.startsWith('Monstro do chamado'))),
+          };
+          v = 9;
+        }
+        if (v === STORAGE_VERSION) return st as unknown as GameState;
         return (version === STORAGE_VERSION ? persisted : initialData()) as GameState;
       },
     },

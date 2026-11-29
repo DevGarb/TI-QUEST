@@ -170,4 +170,16 @@ describe('mês, atributos, habilidades e provas', () => {
     expect(useGame.getState().examAttempts[0]!.status).toBe('APPROVED');
     expect(useGame.getState().ledger).toHaveLength(xpBefore); // provas não mexem no XP do PDI
   });
+
+  it('derrotar o monstro de um chamado fechado dá o XP dos pontos uma vez; chamado aberto não dá', () => {
+    const s = useGame.getState();
+    s.loginAsPlayer('char_isabelle');
+    const xpOf = () => useGame.getState().ledger.filter((e) => e.characterId === 'char_isabelle').reduce((n, e) => n + e.amount, 0);
+    const before = xpOf();
+    expect(useGame.getState().claimTicketXp('char_isabelle', 'q_demo_014')).toBe(80);
+    expect(xpOf()).toBe(before + 80);
+    expect(useGame.getState().claimTicketXp('char_isabelle', 'q_demo_014')).toBe(0);
+    const open = useGame.getState().quests.find((q) => q.assignedCharacterIds.includes('char_isabelle') && q.type === 'TICKET' && q.status !== 'APPROVED');
+    if (open) expect(useGame.getState().claimTicketXp('char_isabelle', open.id)).toBe(0);
+  });
 });

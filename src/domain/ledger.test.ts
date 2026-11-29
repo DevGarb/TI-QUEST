@@ -61,9 +61,9 @@ describe('XP ledger', () => {
     expect(Object.isFrozen(r.entry)).toBe(true);
   });
 
-  it('seed só credita missões aprovadas, uma vez por responsável', () => {
+  it('seed só credita missões aprovadas (não chamados: esses se coletam na Torre), uma vez por responsável', () => {
     const ledger = buildSeedLedger();
-    const approved = SEED_QUESTS.filter((q) => q.status === 'APPROVED');
+    const approved = SEED_QUESTS.filter((q) => q.status === 'APPROVED' && q.type !== 'TICKET' && q.type !== 'BOSS');
     expect(ledger).toHaveLength(approved.reduce((n, q) => n + q.assignedCharacterIds.length, 0));
     expect(ledger.every((e) => approved.some((q) => q.id === e.sourceId))).toBe(true);
   });

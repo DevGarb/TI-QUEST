@@ -1,10 +1,13 @@
 # Arena — combate em tempo real contra os chamados
 
-Cada chamado aberto vira um **monstro** que ronda a Torre do Arauto. Na arena o herói **anda livremente,
+Cada chamado do técnico vira um **monstro** na ponte da Torre do Arauto. Na arena o herói **anda livremente,
 ataca à vontade gastando mana**, usa os poderes da classe (com tempo de recarga) e bebe poções.
 
-> **Regra de ouro:** a arena é **recreativa**. Vencer **não dá XP** e perder **não tira nada**.
-> Moedas e itens são do jogo: nunca viram XP, avaliação ou recompensa real (GDD §5.1, §6 e D06).
+> **Regra do XP (T45):** chamado **fechado e pontuado** no GRTI vira um monstro **acordado**. Derrotá-lo dá
+> **10 XP por ponto do chamado**, uma única vez. Quanto mais pontos, mais forte o monstro:
+> 1–2 fraco · 3–5 comum · 6–7 perigoso · **8+ chefe**. Chamado em andamento fica **adormecido** (só treino).
+> Cada derrota deixa o monstro 25% mais fraco (até metade da vida): o XP não depende de habilidade no jogo.
+> Moedas e itens continuam sendo só do jogo (D06).
 
 Código: motor em `src/domain/arena.ts` (puro e testado), classes em `src/domain/classes.ts`, poderes em
 `src/domain/powers.ts`, itens em `src/domain/items.ts`, monstros em `src/domain/monsters.ts`,

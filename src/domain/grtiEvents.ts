@@ -6,7 +6,7 @@
  * Privacidade: o evento traz só metadados (id, título resumido, categoria, prioridade, status, pontos).
  * Nada de solicitante, telefone ou descrição.
  */
-import { grantXp } from './ledger';
+import { difficultyFromPoints, xpFromPoints } from './tickets';
 import type { Quest, XpLedgerEntry } from './types';
 
 export type GrtiPriority = 'Baixa' | 'Média' | 'Alta' | 'Urgente';
@@ -58,7 +58,7 @@ export function applyGrtiEvent(state: GrtiState, e: GrtiEvent, map: GrtiMapping)
   const qid = grtiQuestId(e.payload.ticket_id);
   const existing = state.quests.find((q) => q.id === qid);
   let quests = state.quests;
-  let ledger = state.ledger;
+  const ledger = state.ledger;
 
   switch (e.event_type) {
     case 'ticket.assigned': {
@@ -78,23 +78,19 @@ export function applyGrtiEvent(state: GrtiState, e: GrtiEvent, map: GrtiMapping)
         source: 'INTEGRATION',
         externalRef: e.payload.ticket_id,
       };
+      if (e.payload.points !== undefined) q.points = e.payload.points;
       quests = existing ? quests.map((x) => (x.id === qid ? { ...x, ...q, difficulty: x.difficulty } : x)) : [...quests, q];
       break;
     }
     case 'ticket.closed': {
-      if (existing) quests = quests.map((x) => (x.id === qid ? { ...x, status: 'APPROVED' } : x));
-      // D21 (a): o "Fechado" do GRTI já é validação humana; o XP entra pelo ledger com approvedBy = 'grti'.
-      if (characterId) {
-        const r = grantXp(ledger, {
-          characterId,
-          sourceType: 'QUEST',
-          sourceId: qid,
-          amount: ticketXp(e.payload.points, e.payload.csat, e.payload.reworks),
-          reason: `Chamado fechado no GRTI: ${safeTitle(e)}`,
-          approvedBy: 'grti',
-          grantedAt: e.occurred_at,
-        });
-        ledger = r.ledger;
+      // T45: o "Fechado" do GRTI acorda o monstro do chamado. O XP (10 por ponto) só entra no ledger quando o
+      // técnico derrota o monstro na Torre (claimTicketXp / claim_ticket_xp), uma única vez.
+      const points = e.payload.points;
+      if (existing) {
+        quests = quests.map((x) => x.id === qid ? {
+          ...x, status: 'APPROVED',
+          ...(points !== undefined ? { points, xpReward: xpFromPoints(points), difficulty: difficultyFromPoints(points), type: difficultyFromPoints(points) === 'BOSS' ? 'BOSS' as const : 'TICKET' as const } : {}),
+        } : x);
       }
       break;
     }

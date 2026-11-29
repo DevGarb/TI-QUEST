@@ -6,6 +6,7 @@ import { CLASS_LOOK } from '../domain/appearance';
 import { BOSS_GOLD, ITEM_LIST, ITEMS, REPEAT_GOLD, type ItemId, type Loot } from '../domain/items';
 import { monsterFromQuest } from '../domain/monsters';
 import { HUNT_RULES } from '../domain/skills';
+import { ticketState, ticketXpValue, weakenedHpMult } from '../domain/tickets';
 import { isUnlocked, powerById, powersOf, type Power } from '../domain/powers';
 import type { Character, Quest } from '../domain/types';
 import PowerIcon from '../components/PowerIcon';
@@ -56,7 +57,18 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
   const claimDailyReward = useGame((s) => s.claimDailyReward);
 
   const hunting = quest === null;
-  const monster = useMemo(() => (quest ? monsterFromQuest(quest) : null), [quest]);
+  const ledger = useGame((s) => s.ledger);
+  const battles = useGame((s) => s.battles);
+  const claimTicketXp = useGame((s) => s.claimTicketXp);
+  // Estado do chamado no início da luta: pronto (fechado, vale XP), coletado ou aberto (treino).
+  const [ticket] = useState(() => (quest ? ticketState(quest, ledger, character.id) : null));
+  const defeats = useMemo(
+    () => (quest ? battles.filter((b) => b.questId === quest.id && b.characterId === character.id && b.result === 'LOST' && !b.practice).length : 0),
+    [battles, quest, character.id],
+  );
+  const hpMult = ticket === 'pronto' ? weakenedHpMult(defeats) : 1;
+  const monster = useMemo(() => (quest ? monsterFromQuest(quest, hpMult) : null), [quest, hpMult]);
+  const xpValue = quest ? ticketXpValue(quest) : 0;
   const addHuntPoints = useGame((s) => s.addHuntPoints);
   const rewardDays = useGame((s) => s.rewardDays);
   const cls = CLASSES[character.classId];
@@ -76,7 +88,7 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
   const [warn, setWarn] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ text: string; color: string } | null>(null);
   const [paused, setPaused] = useState(false);
-  const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none'; hunt?: { earned: number; kills: number; elites: number; tickets: number } } | null>(null);
+  const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none'; xp?: number; hunt?: { earned: number; kills: number; elites: number; tickets: number } } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fxRef = useRef<HTMLCanvasElement>(null);
@@ -112,11 +124,13 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
         window.setTimeout(() => setResult({ res, loot, daily, hunt: { earned: hu.earned, kills: hu.kills.common, elites: hu.kills.elite, tickets: hu.kills.ticket } }), res === 'FLED' ? 0 : 900);
         return;
       }
+      let xp = 0;
+      if (!practice && quest && res === 'WON' && ticket === 'pronto') xp = claimTicketXp(character.id, quest.id);
       if (!practice && quest) {
         if (res === 'WON') {
           if (claimDailyReward(character.id, quest.id, today())) {
             daily = 'first';
-            loot = { gold: loot.gold + BOSS_GOLD[quest.difficulty], items: { ...loot.items, pocao_vida: (loot.items.pocao_vida ?? 0) + 1, ...(quest.difficulty === 'BOSS' ? { elixir: (loot.items.elixir ?? 0) + 1 } : {}) } };
+            loot = { gold: loot.gold + BOSS_GOLD[monster?.difficulty ?? quest.difficulty], items: { ...loot.items, pocao_vida: (loot.items.pocao_vida ?? 0) + 1, ...((monster?.difficulty ?? quest.difficulty) === 'BOSS' ? { elixir: (loot.items.elixir ?? 0) + 1 } : {}) } };
           } else {
             daily = 'repeat';
             loot = { ...loot, gold: loot.gold + REPEAT_GOLD };
@@ -127,9 +141,9 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
       }
       if (quest) recordBattle({ characterId: character.id, questId: quest.id, result: res, turns: Math.round(s.t), practice });
       if (res === 'FLED') onExit('FLED');
-      else window.setTimeout(() => setResult({ res, loot, daily }), 900);
+      else window.setTimeout(() => setResult({ res, loot, daily, xp }), 900);
     },
-    [practice, claimDailyReward, character.id, quest, settleLoot, recordBattle, onExit, addHuntPoints],
+    [practice, claimDailyReward, character.id, quest, settleLoot, recordBattle, onExit, addHuntPoints, ticket, claimTicketXp],
   );
 
   // Laço do jogo
@@ -148,10 +162,11 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
           ...common,
           capLeft: HUNT_RULES.dailyCap - huntToday,
           progress: progress?.skillProgress ?? 0,
-          tickets: tickets.map(monsterFromQuest),
+          tickets: tickets.map((t) => monsterFromQuest(t)),
           rewardable: tickets.filter((t) => rewardDays[`${character.id}:hunt:${t.id}`] !== day).map((t) => t.id),
         });
     stateRef.current = s;
+    if (import.meta.env.DEV) (window as unknown as { __tiquestArena?: ArenaState }).__tiquestArena = s;
     setHud(hudOf(s));
     const renderer = new ArenaRenderer(canvas, appearance);
     const fx = new BattleVfx(fxCanvas, (p) => {
@@ -502,7 +517,12 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
           <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Vida do monstro" aria-valuenow={hud?.bossHp ?? 0} aria-valuemax={hud?.bossMax ?? 1}>
             <div className="h-full bg-gradient-to-r from-[#c0392b] to-[#ff7a59] transition-[width] duration-150" style={{ width: `${((hud?.bossHp ?? 0) / (hud?.bossMax ?? 1)) * 100}%` }} />
           </div>
-          <p className="mt-0.5 truncate text-[11px] italic text-parchment/65" title={quest.title}>Chamado: {quest.title}</p>
+          <p className="mt-0.5 truncate text-[11px] italic text-parchment/65" title={quest.title}>
+            Chamado: {quest.title}
+            {quest.points !== undefined && ` · ${quest.points} pts`}
+            {ticket === 'pronto' && !practice ? ` · vale +${xpValue} XP` : ticket === 'aberto' ? ' · em andamento (treino)' : ticket === 'coletado' ? ' · XP já coletado' : ''}
+            {hpMult < 1 && ` · enfraquecido (${Math.round(hpMult * 100)}% da vida)`}
+          </p>
         </div>
       </div>
       )}
@@ -629,7 +649,8 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
           ) : (
             <>
               <p className={`font-tome text-3xl font-bold ${result.res === 'WON' ? 'text-gilt' : 'text-[#ff9f6b]'}`}>{result.res === 'WON' ? 'Vitória!' : 'Derrota'}</p>
-              <p className="mt-2 text-[17px]">{result.res === 'WON' ? `${monster?.archetype.name} foi derrotado.` : `${monster?.archetype.name} venceu desta vez. Nada de XP foi perdido.`}</p>
+              <p className="mt-2 text-[17px]">{result.res === 'WON' ? `${monster?.archetype.name} foi derrotado.` : `${monster?.archetype.name} venceu desta vez.`}</p>
+              {!!result.xp && <p className="mt-2 font-tome text-2xl font-bold text-[#8affc1]">+{result.xp} XP</p>}
             </>
           )}
           {practice ? (
@@ -644,7 +665,19 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
               {result.daily === 'repeat' && <p className="mt-1 text-xs italic text-parchment/60">A recompensa deste chamado já foi coletada hoje.</p>}
             </div>
           )}
-          <p className="mt-3 text-xs italic text-parchment/65">A arena é recreativa: o XP do chamado só entra quando o Mestre validar a missão real.</p>
+          <p className="mt-3 text-xs italic text-parchment/65">
+            {result.hunt
+              ? 'Pontos de habilidade vão para as suas Skills. A caça não dá XP; o XP vem dos seus chamados na Torre.'
+              : result.xp
+                ? `XP do chamado${quest?.points !== undefined ? ` de ${quest.points} pontos` : ''} coletado. Ele aparece na sua ficha.`
+                : ticket === 'aberto'
+                  ? 'Este chamado ainda está em andamento: a luta foi treino. Quando ele for fechado e pontuado, o monstro acorda e vale XP.'
+                  : ticket === 'coletado'
+                    ? 'O XP deste chamado já tinha sido coletado.'
+                    : result.res !== 'WON' && ticket === 'pronto'
+                      ? `Tente de novo: a cada derrota o monstro volta 25% mais fraco (até a metade da vida). O XP de +${xpValue} continua esperando você.`
+                      : 'Treino: sem XP.'}
+          </p>
           <div className="mt-4 flex justify-center gap-2">
             <button onClick={() => { setRound((r) => r + 1); setPaused(false); }} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10">
               <Swords className="h-4 w-4" /> {hunting ? 'Caçar de novo' : 'Lutar de novo'}

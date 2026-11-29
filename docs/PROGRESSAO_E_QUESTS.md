@@ -91,7 +91,7 @@ seguindo o herói. Três tipos de monstro:
 |---|---|---|---|
 | **Comum** | Monstros genéricos de TI (Pacote Corrompido, Cookie Velho, Log Infinito…) | muitos, reaparecem | barra de progresso |
 | **Elite** | Versão mais forte, com aviso no chão e saque melhor | 1 a cada ~2 min | 1 ponto garantido |
-| **Chamado** | Um chamado **aberto do GRTI** atribuído à pessoa (ver §4) | só os chamados reais | 2 pontos, **1 vez por dia** por chamado |
+| ~~Chamado~~ | **Mudou (T45):** os chamados saíram da caça e ficam só na ponte da Torre, valendo XP | — | — |
 
 Os monstros comuns não dependem do GRTI. Assim ninguém fica sem caça, e ninguém ganha nada por deixar um
 chamado aberto.
@@ -103,7 +103,7 @@ Comparação das duas ideias:
 
 **Proposta: barra com bônus de sorte.** Cada abate comum enche **1/4 da barra** (4 abates = 1 ponto) e tem
 **10% de chance de dar um ponto extra na hora**. A média é ~1 ponto a cada 2,9 abates, sem longas secas.
-Elites e chamados dão pontos garantidos.
+Elites dão pontos garantidos.
 
 ### 3.3 Ritmo esperado (para validar no teste)
 Com ~4 abates comuns por minuto: **~1,4 ponto por minuto**. Levar uma habilidade ao 10 (21 pontos) leva
@@ -129,8 +129,8 @@ pull pelo n8n e eventos idempotentes. O que muda:
 
 | Evento no GRTI | No jogo |
 |---|---|
-| Chamado **atribuído** à pessoa (Aberto/Em andamento) | Aparece um **monstro de chamado** no mapa dela e na Torre. Tipo e força vêm do assunto e da prioridade |
-| Chamado **fechado/aprovado** | O monstro some; o XP do PDI entra pelo ledger (como já previsto); a missão aprovada dá a melhoria de arma |
+| Chamado **atribuído** à pessoa (Aberto/Em andamento) | Aparece **adormecido** na ponte da Torre (só treino). Tipo vem do assunto |
+| Chamado **fechado e pontuado** | O monstro **acorda**: força pela pontuação (8+ = chefe). Derrotar = **10 XP por ponto**, uma vez, pelo ledger (T45) |
 | Chamado **reaberto/retrabalho** | O monstro volta, mais forte ("retrabalho") |
 
 **Sem dados pessoais**: o monstro recebe só id, título resumido, categoria, prioridade e status. Nada de

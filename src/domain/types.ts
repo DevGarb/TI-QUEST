@@ -105,6 +105,8 @@ export type Quest = {
   xpReward: number;
   evidenceRequired: boolean;
   linkedPdiMilestoneId?: string;
+  /** Pontuação do chamado (GRTI). Define o XP (10 por ponto) e a força do monstro (8+ = chefe). */
+  points?: number;
   /** Melhoria de arma ao ser aprovada. Sem o campo, vale a regra padrão (weapons.ts). null = nenhuma. */
   weaponReward?: 'rara' | 'epica' | null;
   source: 'MANUAL' | 'MOCK' | 'INTEGRATION';

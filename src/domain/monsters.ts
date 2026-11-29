@@ -3,6 +3,7 @@
  * e a força sai da dificuldade da missão. Nomes e textos são fictícios (sem dados reais do chamado).
  */
 import type { Element, Quest } from './types';
+import { difficultyFromPoints } from './tickets';
 
 export type MonsterArchetypeId = 'impressora' | 'autenticacao' | 'bug' | 'latencia' | 'inventario' | 'api503' | 'esquecido';
 
@@ -84,6 +85,9 @@ export function archetypeFor(text: string): MonsterArchetype {
 
 export type Monster = { questId: string; title: string; difficulty: Quest['difficulty']; archetype: MonsterArchetype } & MonsterStats;
 
-export function monsterFromQuest(q: Pick<Quest, 'id' | 'title' | 'region' | 'difficulty'>): Monster {
-  return { questId: q.id, title: q.title, difficulty: q.difficulty, archetype: archetypeFor(`${q.title} ${q.region}`), ...MONSTER_STATS[q.difficulty] };
+/** Monstro de um chamado. Com pontuação, a força vem dos pontos (8+ = chefe); `hpMult` enfraquece após derrotas. */
+export function monsterFromQuest(q: Pick<Quest, 'id' | 'title' | 'region' | 'difficulty' | 'points'>, hpMult = 1): Monster {
+  const difficulty = q.points !== undefined ? difficultyFromPoints(q.points) : q.difficulty;
+  const st = MONSTER_STATS[difficulty];
+  return { questId: q.id, title: q.title, difficulty, archetype: archetypeFor(`${q.title} ${q.region}`), maxHp: Math.round(st.maxHp * hpMult), damage: st.damage };
 }
