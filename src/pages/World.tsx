@@ -35,7 +35,8 @@ const ExamScreen = lazy(() => import('./ExamScreen'));
 
 type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja' | 'ferreiro' | 'atributos';
 type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }> };
-type BattleSetup = { questId: string; practice: boolean; hunt?: boolean };
+/** hunt = mapa aberto; field = Campo dos Chamados (os chamados prontos do herói, todos juntos). */
+type BattleSetup = { questId: string; practice: boolean; hunt?: boolean; field?: boolean };
 
 const DIFFICULTY: Record<Quest['difficulty'], string> = { EASY: 'Fraco', MEDIUM: 'Comum', HARD: 'Perigoso', BOSS: 'Chefe' };
 const STATUS: Partial<Record<Quest['status'], string>> = {
@@ -82,6 +83,14 @@ function WorldScreen() {
     const st = ticketState(q, ledger, active.id);
     return st === 'pronto' || st === 'aberto';
   }), [quests, ledger, active.id]);
+  /** Chamados prontos, congelados no momento em que o Campo abre (o XP coletado durante a luta não reinicia a arena). */
+  const [fieldQuests, setFieldQuests] = useState<Quest[]>([]);
+  const openField = useCallback(() => {
+    setFieldQuests(quests.filter((q) => ticketState(q, ledger, active.id) === 'pronto'));
+    setPanel(null);
+    setDialog(null);
+    setBattle({ questId: '', practice: false, hunt: true, field: true });
+  }, [quests, ledger, active.id]);
 
   // Os dados do mundo são montados uma vez ao entrar.
   const [worldData] = useState<WorldData>(() => ({
@@ -131,6 +140,7 @@ function WorldScreen() {
         if (!q) return;
         const a = archetypeFor(`${q.title} ${q.region}`);
         const st = ticketState(q, ledger, active.id);
+        const readyCount = quests.filter((x) => ticketState(x, ledger, active.id) === 'pronto').length;
         const diff = q.points !== undefined ? difficultyFromPoints(q.points) : q.difficulty;
         const pts = q.points !== undefined ? `${q.points} pontos` : 'sem pontuação';
         if (st === 'pronto') {
@@ -142,6 +152,7 @@ function WorldScreen() {
             ],
             actions: [
               { label: 'Enfrentar', primary: true, run: () => startBattle(q.id, false) },
+              ...(readyCount > 1 ? [{ label: `Campo dos Chamados (${readyCount})`, run: openField }] : []),
               { label: 'Treinar (sem XP)', run: () => startBattle(q.id, true) },
             ],
           });
@@ -157,7 +168,7 @@ function WorldScreen() {
         }
       }
     },
-    [characters, ledger, quests, startBattle, active.id],
+    [characters, ledger, quests, startBattle, active.id, openField],
   );
   useEffect(() => gameBus.on('interact', onInteract), [onInteract]);
 
@@ -283,14 +294,15 @@ function WorldScreen() {
       })()}
       {panel && (
         <PanelWindow title={PANEL_TITLES[panel]} onClose={() => setPanel(null)} wide={panel === 'grimorio' || panel === 'ficha' || panel === 'academia'}>
-          <PanelContent id={panel} characterId={active.id} mobs={mobs} onFight={(id) => startBattle(id, false)} onExam={(id) => { setPanel(null); setExam(id); }} onHunt={() => { setPanel(null); setBattle({ questId: '', practice: false, hunt: true }); }} />
+          <PanelContent id={panel} characterId={active.id} mobs={mobs} onFight={(id) => startBattle(id, false)} onExam={(id) => { setPanel(null); setExam(id); }} onHunt={() => { setPanel(null); setBattle({ questId: '', practice: false, hunt: true }); }} onField={openField} />
         </PanelWindow>
       )}
       {battle?.hunt && (
-        <Suspense fallback={<div className="fixed inset-0 z-30 grid place-items-center bg-black/80 font-tome text-xl text-gilt">Saindo para a caça…</div>}>
+        <Suspense fallback={<div className="fixed inset-0 z-30 grid place-items-center bg-black/80 font-tome text-xl text-gilt">{battle.field ? 'Abrindo o Campo dos Chamados…' : 'Saindo para a caça…'}</div>}>
           <ArenaScreen
             quest={null}
-            tickets={[]}
+            tickets={battle.field ? fieldQuests : []}
+            field={!!battle.field}
             character={active}
             level={progress.level}
             practice={false}
@@ -357,7 +369,7 @@ function PanelWindow({ title, onClose, wide, children }: { title: string; onClos
   );
 }
 
-function PanelContent({ id, characterId, mobs, onFight, onExam, onHunt }: { id: PanelId; characterId: string; mobs: Quest[]; onFight: (questId: string) => void; onExam: (examId: string) => void; onHunt: () => void }) {
+function PanelContent({ id, characterId, mobs, onFight, onExam, onHunt, onField }: { id: PanelId; characterId: string; mobs: Quest[]; onFight: (questId: string) => void; onExam: (examId: string) => void; onHunt: () => void; onField: () => void }) {
   switch (id) {
     case 'ficha':
       return <div className="font-sans"><CharacterProfile id={characterId} embedded /></div>;
@@ -366,7 +378,7 @@ function PanelContent({ id, characterId, mobs, onFight, onExam, onHunt }: { id: 
     case 'grimorio':
       return <div className="font-sans"><Grimoire /></div>;
     case 'torre':
-      return <TowerPanel mobs={mobs} characterId={characterId} onFight={onFight} />;
+      return <TowerPanel mobs={mobs} characterId={characterId} onFight={onFight} onField={onField} />;
     case 'loja':
       return <ShopPanel characterId={characterId} />;
     case 'ferreiro':
@@ -654,7 +666,7 @@ function ShopPanel({ characterId }: { characterId: string }) {
   );
 }
 
-function TowerPanel({ mobs, characterId, onFight }: { mobs: Quest[]; characterId: string; onFight: (questId: string) => void }) {
+function TowerPanel({ mobs, characterId, onFight, onField }: { mobs: Quest[]; characterId: string; onFight: (questId: string) => void; onField: () => void }) {
   const ledger = useGame((s) => s.ledger);
   const battles = useGame((s) => s.battles);
   const ready = mobs.filter((q) => ticketState(q, ledger, characterId) === 'pronto');
@@ -689,6 +701,18 @@ function TowerPanel({ mobs, characterId, onFight }: { mobs: Quest[]; characterId
       <p className="text-[17px] italic text-parchment/85">
         Na ponte da Torre ficam só os <b>seus</b> chamados. Chamado fechado e pontuado vira monstro acordado: derrote e ganhe o XP da pontuação (10 XP por ponto). A partir de 8 pontos ele é um chefe. Chamado em andamento fica adormecido e serve só para treinar.
       </p>
+      {ready.length > 0 && (
+        <div className="rounded border border-[#8affc1]/40 bg-black/25 p-3">
+          <p className="font-tome text-sm font-bold text-[#8affc1]">Campo dos Chamados</p>
+          <p className="mt-1 text-sm text-parchment/80">
+            Enfrente todos os seus {ready.length} chamado(s) prontos de uma vez, num mapa só seu: {ready.reduce((n, q) => n + ticketXpValue(q), 0)} XP em jogo.
+            Cada chamado derrotado já garante o XP, mesmo se você cair depois.
+          </p>
+          <button onClick={onField} className="mt-2 flex items-center gap-2 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
+            <Swords className="h-4 w-4" /> Entrar no Campo dos Chamados
+          </button>
+        </div>
+      )}
       <section>
         <h3 className="font-tome text-xs uppercase tracking-widest text-gilt">Prontos para derrotar ({ready.length})</h3>
         {ready.length === 0 ? <p className="py-2 text-sm italic text-parchment/60">Nenhum chamado fechado esperando por você.</p> : <ul className="divide-y divide-gilt/20">{ready.map((q) => row(q, true))}</ul>}

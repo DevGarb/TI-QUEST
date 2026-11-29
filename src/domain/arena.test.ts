@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARENA, canCast, canRoll, COMBO, createArena, IDLE_INPUT, inShape, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
+import { ARENA, canCast, canRoll, COMBO, createArena, createHunt, FIELD_RULES, type ArenaEvent, IDLE_INPUT, inShape, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
 import { CLASS_LIST, CLASSES } from './classes';
 import { CLASS_WEAPONS } from './weapons';
 import { monsterFromQuest } from './monsters';
@@ -321,4 +321,40 @@ describe('arena em tempo real', () => {
     expect(bossLow).toBeLessThanOrEqual(3);
     expect(potions).toBeGreaterThanOrEqual(8);
   }, 60000);
+});
+
+describe('Campo dos Chamados', () => {
+  const field = () => createHunt({
+    character: hero('arquimago'), level: 3, seed: 9, capLeft: 30, field: true,
+    tickets: [
+      { ...monsterFromQuest({ ...quest('EASY'), id: 'qa', points: 3 }), xp: 30 },
+      { ...monsterFromQuest({ ...quest('EASY'), id: 'qb', points: 10 }), xp: 100 },
+    ],
+  });
+
+  it('força pela pontuação (8+ = chefe maior) e etiqueta de XP', () => {
+    const s = field();
+    const t = s.enemies.filter((e) => e.questId);
+    expect(t).toHaveLength(2);
+    const boss = t.find((e) => e.questId === 'qb')!;
+    const small = t.find((e) => e.questId === 'qa')!;
+    expect(boss.maxHp).toBeGreaterThan(small.maxHp);
+    expect(boss.r).toBeGreaterThan(small.r);
+    expect(boss.label).toBe('CHEFE +100 XP');
+    expect(small.label).toBe('+30 XP');
+    expect(s.enemies.filter((e) => e.kind === 'common').length).toBeLessThanOrEqual(FIELD_RULES.startCommons);
+  });
+
+  it('cada chamado derrotado gera XP uma vez; limpar o campo é vitória', () => {
+    const s = field();
+    const evs: ArenaEvent[] = [];
+    for (let i = 0; i < 600 && s.phase === 'fight'; i++) {
+      for (const e of s.enemies) if (e.questId) { e.hp = 0.001; s.hero.x = e.x - 0.6; s.hero.y = e.y; s.hero.hp = s.hero.maxHp; }
+      evs.push(...step(s, { ...IDLE_INPUT, attack: true, aim: (() => { const t = s.enemies.find((e) => e.questId); return t ? { x: t.x, y: t.y } : null; })() }, DT));
+    }
+    expect(s.phase).toBe('won');
+    const xp = evs.filter((e) => e.t === 'ticketXp');
+    expect(xp.map((e) => (e as { questId: string }).questId).sort()).toEqual(['qa', 'qb']);
+    expect(s.hunt!.ticketKills.sort()).toEqual(['qa', 'qb']);
+  });
 });

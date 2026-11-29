@@ -157,6 +157,9 @@ export type EnemyState = {
   kind: 'boss' | 'minion' | 'elite' | 'common';
   /** Missão (chamado) que este monstro representa, na caça. */
   questId?: string;
+  /** Campo dos Chamados: XP que o chamado vale ao ser derrotado e etiqueta sobre o monstro. */
+  xp?: number;
+  label?: string;
   /** Na caça, os monstros só perseguem quando o herói chega perto ou ataca. */
   aggro: boolean;
   wander: Vec;
@@ -275,6 +278,7 @@ export type ArenaEvent =
   | { t: 'spawnWarn'; x: number; y: number }
   | { t: 'telegraph'; name: string; critical: boolean }
   | { t: 'skillPoint'; x: number; y: number; amount: number; lucky: boolean }
+  | { t: 'ticketXp'; x: number; y: number; amount: number; questId: string }
   | { t: 'cast'; powerId: string; x: number; y: number; tx: number; ty: number; color: string }
   | { t: 'nova'; x: number; y: number; r: number; color: string }
   | { t: 'cone'; x: number; y: number; dir: Vec; range: number; angle: number; color: string }
@@ -308,6 +312,8 @@ export type HuntState = {
   ticketKills: string[];
   /** Chamados que ainda podem dar recompensa hoje. */
   rewardable: string[];
+  /** Campo dos Chamados: só os chamados fechados da pessoa (valem XP); vence ao derrotar todos. */
+  field?: { total: number };
   respawnT: number;
   eliteT: number;
 };
@@ -1218,6 +1224,9 @@ export const HUNT_COMMONS: MonsterArchetype[] = [
 ];
 
 export const HUNT_RULES_ENGINE = { commonsAlive: 12, respawnEvery: 2.5, eliteFirst: 30, eliteEvery: 90 } as const;
+/** Campo dos Chamados: menos comuns (só para encher a barra) e chamados com a força da pontuação, um pouco
+ *  mais fracos que na Torre porque vêm vários de uma vez. */
+export const FIELD_RULES = { commonsAlive: 5, startCommons: 4, hpMult: 0.6, damageMult: 0.8, bossRadius: 1.05 } as const;
 
 export function commonStats(level: number) {
   return { hp: 120 + 12 * Math.max(1, level), damage: 6 + Math.round(0.8 * Math.max(1, level)) };
@@ -1231,8 +1240,10 @@ export function eliteStats(level: number) {
 export function createHunt(opts: Parameters<typeof createArena>[0] extends infer O ? Omit<O & object, 'monster'> & {
   capLeft: number;
   progress?: number;
-  tickets?: Monster[];
+  tickets?: Array<Monster & { xp?: number }>;
   rewardable?: string[];
+  /** Campo dos Chamados: os chamados fechados viram monstros com a força da pontuação e dão XP. */
+  field?: boolean;
 } : never): ArenaState {
   const base = createArena({ ...opts, monster: { questId: '', title: '', difficulty: 'EASY', archetype: HUNT_COMMONS[0]!, maxHp: 1, damage: 1 } });
   const s: ArenaState = {
@@ -1248,15 +1259,16 @@ export function createHunt(opts: Parameters<typeof createArena>[0] extends infer
       kills: { common: 0, elite: 0, ticket: 0 },
       ticketKills: [],
       rewardable: [...(opts.rewardable ?? [])],
+      ...(opts.field ? { field: { total: opts.tickets?.length ?? 0 } } : {}),
       respawnT: 0,
-      eliteT: HUNT_RULES_ENGINE.eliteFirst,
+      eliteT: opts.field ? Number.POSITIVE_INFINITY : HUNT_RULES_ENGINE.eliteFirst,
     },
   };
   s.hero.x = HUNT_MAP.w / 2;
   s.hero.y = HUNT_MAP.h / 2;
   const lvl = s.hero.level;
   // Comuns iniciais espalhados longe do herói
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < (opts.field ? FIELD_RULES.startCommons : 10); i++) {
     const p = farSpot(s, 5);
     const a = HUNT_COMMONS[Math.floor(rand(s) * HUNT_COMMONS.length)]!;
     const st = commonStats(lvl);
@@ -1265,8 +1277,17 @@ export function createHunt(opts: Parameters<typeof createArena>[0] extends infer
   // Chamados da pessoa: elites com o tipo do chamado
   for (const t of opts.tickets ?? []) {
     const p = farSpot(s, 8);
-    const st = eliteStats(lvl);
-    const e = makeEnemy('elite', t.archetype, p.x, p.y, Math.round(st.hp * 1.3), st.damage, `t${id(s)}`);
+    let e: EnemyState;
+    if (opts.field) {
+      // Força pela pontuação do chamado (via dificuldade do monstro); 8+ pontos = chefe, maior.
+      e = makeEnemy('elite', t.archetype, p.x, p.y, Math.round(t.maxHp * FIELD_RULES.hpMult), Math.round(t.damage * FIELD_RULES.damageMult), `t${id(s)}`);
+      if (t.difficulty === 'BOSS') e.r = FIELD_RULES.bossRadius;
+      e.xp = t.xp ?? 0;
+      e.label = `${t.difficulty === 'BOSS' ? 'CHEFE ' : ''}+${e.xp} XP`;
+    } else {
+      const st = eliteStats(lvl);
+      e = makeEnemy('elite', t.archetype, p.x, p.y, Math.round(st.hp * 1.3), st.damage, `t${id(s)}`);
+    }
     e.questId = t.questId;
     e.criticalT = 10 + rand(s) * 8;
     s.enemies.push(e);
@@ -1299,7 +1320,14 @@ function huntReward(s: ArenaState, e: EnemyState) {
       lucky = true;
     }
   } else if (e.kind === 'elite') {
-    if (e.questId) {
+    if (e.questId && hu.field) {
+      // Campo dos Chamados: cada chamado derrotado coleta o XP da pontuação (o jogo grava no ledger ao sair).
+      hu.kills.ticket += 1;
+      if (!hu.ticketKills.includes(e.questId)) {
+        hu.ticketKills.push(e.questId);
+        s.events.push({ t: 'ticketXp', x: e.x, y: e.y - 1, amount: e.xp ?? 0, questId: e.questId });
+      }
+    } else if (e.questId) {
       hu.kills.ticket += 1;
       if (hu.rewardable.includes(e.questId)) {
         points += HUNT_RULES.ticketPoints;
@@ -1329,7 +1357,7 @@ function huntSpawns(s: ArenaState, dt: number) {
   const lvl = s.hero.level;
   hu.respawnT -= dt;
   const commons = s.enemies.filter((e) => e.kind === 'common').length + s.spawns.length;
-  if (hu.respawnT <= 0 && commons < HUNT_RULES_ENGINE.commonsAlive) {
+  if (hu.respawnT <= 0 && commons < (hu.field ? FIELD_RULES.commonsAlive : HUNT_RULES_ENGINE.commonsAlive)) {
     hu.respawnT = HUNT_RULES_ENGINE.respawnEvery;
     const p = farSpot(s, 6);
     s.spawns.push({ x: p.x, y: p.y, at: s.t + RULES.spawnWarn });
@@ -1620,6 +1648,10 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
     if (h.hp <= 0) {
       s.phase = 'lost';
       s.events.push({ t: 'end', result: 'lost' });
+    } else if (s.hunt?.field && s.hunt.field.total > 0 && !s.enemies.some((e) => e.questId)) {
+      // Campo limpo: todos os chamados derrotados.
+      s.phase = 'won';
+      s.events.push({ t: 'end', result: 'won' });
     }
     return s.events;
   }

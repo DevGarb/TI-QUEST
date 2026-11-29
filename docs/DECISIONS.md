@@ -74,5 +74,6 @@ Nova pendência: **D21** — XP de chamado `Fechado` no GRTI entra automático (
 | T43 | Gabarito das provas fora do cliente no servidor; nota calculada no banco | Evita consulta ao gabarito pelo navegador |
 | T44 | Outbox do GRTI ganha `ticket.assigned`; título do chamado desligado por padrão | Monstro nasce ao atribuir; título pode ter nome de pessoa |
 | T45 | XP de chamado = **10 × pontos**, coletado ao **derrotar o monstro** do chamado fechado (uma vez); força pela pontuação, **8+ = chefe**; chamado aberto fica adormecido (treino); cada derrota enfraquece 25% (mín. 50%); chamados saem da caça | Pedido do gestor: XP na hora da vitória, ligado ao trabalho real; o teto continua sendo o chamado fechado no GRTI |
+| T46 | **Campo dos Chamados**: mapa individual com todos os chamados prontos da pessoa; XP garantido por abate; vida a 60% da Torre; derrotas no campo enfraquecem 25% (mín. 50%) | Quem fecha muitos chamados resolve tudo numa caçada só; cada técnico vê só os seus |
 
 Pendência: **D22** — números do combate e preços da Botica são proposta; balancear no piloto.

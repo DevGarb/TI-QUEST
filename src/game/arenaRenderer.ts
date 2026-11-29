@@ -565,7 +565,7 @@ export class ArenaRenderer {
       g.font = `bold ${Math.round(sc * 0.32)}px Georgia, serif`;
       g.textAlign = 'center';
       g.fillStyle = e.questId ? '#ffd36b' : '#e0c3ff';
-      g.fillText(e.questId ? 'Chamado' : 'Elite', p.x, p.y - size - 9);
+      g.fillText(e.questId ? (e.label ?? 'Chamado') : 'Elite', p.x, p.y - size - 9);
       g.textAlign = 'start';
     } else if (!boss && e.hp < e.maxHp) {
       g.fillStyle = 'rgba(0,0,0,.6)';

@@ -43,11 +43,16 @@ const hudOf = (s: ArenaState): Hud => {
   };
 };
 
-export default function ArenaScreen({ quest, tickets = [], character, level, practice, onExit }: {
+/** Id usado nas batalhas do Campo dos Chamados (para contar derrotas e enfraquecer os monstros). */
+export const FIELD_BATTLE_ID = 'campo:chamados';
+
+export default function ArenaScreen({ quest, tickets = [], field = false, character, level, practice, onExit }: {
   /** Monstro de um chamado (Torre) ou null para o mapa de caça. */
   quest: Quest | null;
   /** Caça: chamados abertos da pessoa, que viram elites no mapa. */
   tickets?: Quest[];
+  /** Campo dos Chamados: `tickets` são os chamados fechados da pessoa; cada abate dá o XP da pontuação. */
+  field?: boolean;
   character: Character; level: number; practice: boolean; onExit: (result: ArenaResult) => void;
 }) {
   const stored = useGame((s) => s.wallets[character.id]);
@@ -88,7 +93,7 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
   const [warn, setWarn] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ text: string; color: string } | null>(null);
   const [paused, setPaused] = useState(false);
-  const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none'; xp?: number; hunt?: { earned: number; kills: number; elites: number; tickets: number } } | null>(null);
+  const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none'; xp?: number; hunt?: { earned: number; kills: number; elites: number; tickets: number; total?: number } } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fxRef = useRef<HTMLCanvasElement>(null);
@@ -118,10 +123,17 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
         // Caça: pontos de habilidade (já limitados pelo motor), recompensa diária dos chamados e saque.
         const day = today();
         addHuntPoints(character.id, s.hunt.earned, s.hunt.progress, day);
-        for (const qid of s.hunt.ticketKills) claimDailyReward(character.id, `hunt:${qid}`, day);
+        let xp = 0;
+        if (s.hunt.field) {
+          // Campo dos Chamados: o XP de cada chamado derrotado vale mesmo se o herói cair depois.
+          for (const qid of s.hunt.ticketKills) xp += claimTicketXp(character.id, qid);
+          if (res !== 'FLED') recordBattle({ characterId: character.id, questId: FIELD_BATTLE_ID, result: res, turns: Math.round(s.t), practice: false });
+        } else {
+          for (const qid of s.hunt.ticketKills) claimDailyReward(character.id, `hunt:${qid}`, day);
+        }
         settleLoot(character.id, loot, s.used);
         const hu = s.hunt;
-        window.setTimeout(() => setResult({ res, loot, daily, hunt: { earned: hu.earned, kills: hu.kills.common, elites: hu.kills.elite, tickets: hu.kills.ticket } }), res === 'FLED' ? 0 : 900);
+        window.setTimeout(() => setResult({ res, loot, daily, xp, hunt: { earned: hu.earned, kills: hu.kills.common, elites: hu.kills.elite, tickets: hu.kills.ticket, total: hu.field?.total } }), res === 'FLED' ? 0 : 900);
         return;
       }
       let xp = 0;
@@ -147,6 +159,15 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
   );
 
   // Laço do jogo
+  /** Chamados ainda prontos (relido a cada rodada, para não repetir os já coletados). */
+  const fieldTickets = () => {
+    const st = useGame.getState();
+    const ready = tickets.filter((t) => ticketState(st.quests.find((q) => q.id === t.id) ?? t, st.ledger, character.id) === 'pronto');
+    const fieldDefeats = st.battles.filter((b) => b.questId === FIELD_BATTLE_ID && b.characterId === character.id && b.result === 'LOST').length;
+    const mult = weakenedHpMult(fieldDefeats);
+    return { field: true, tickets: ready.map((t) => ({ ...monsterFromQuest(t, mult), xp: ticketXpValue(t) })), rewardable: [] as string[] };
+  };
+
   useEffect(() => {
     const canvas = canvasRef.current;
     const fxCanvas = fxRef.current;
@@ -162,8 +183,10 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
           ...common,
           capLeft: HUNT_RULES.dailyCap - huntToday,
           progress: progress?.skillProgress ?? 0,
-          tickets: tickets.map((t) => monsterFromQuest(t)),
-          rewardable: tickets.filter((t) => rewardDays[`${character.id}:hunt:${t.id}`] !== day).map((t) => t.id),
+          ...(field ? fieldTickets() : {
+            tickets: tickets.map((t) => monsterFromQuest(t)),
+            rewardable: tickets.filter((t) => rewardDays[`${character.id}:hunt:${t.id}`] !== day).map((t) => t.id),
+          }),
         });
     stateRef.current = s;
     if (import.meta.env.DEV) (window as unknown as { __tiquestArena?: ArenaState }).__tiquestArena = s;
@@ -382,6 +405,10 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
           fx.text(e.lucky ? `Sorte! +${e.amount} ponto` : `+${e.amount} ponto de habilidade`, at(e.x, e.y), e.lucky ? '#7ef0ff' : '#ffd36b', e.lucky ? 22 : 18, 1300);
           fx.rise(at(e.x, e.y), '#ffd36b', 10, 'star', 20);
           break;
+        case 'ticketXp':
+          fx.text(`Chamado derrotado! +${e.amount} XP`, at(e.x, e.y), '#8affc1', 22, 1700);
+          fx.rise(at(e.x, e.y), '#8affc1', 14, 'star', 26);
+          break;
         case 'warn':
           setWarn(e.text);
           window.setTimeout(() => setWarn((w) => (w === e.text ? null : w)), 2200);
@@ -497,7 +524,7 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
           <div className="hud-frame w-full max-w-xl px-3 py-1.5">
             <div className="flex items-baseline justify-between gap-2">
-              <p className="truncate font-tome text-sm font-bold">Campos de Caça</p>
+              <p className="truncate font-tome text-sm font-bold">{field ? `Campo dos Chamados · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : 'Campos de Caça'}</p>
               <span className="shrink-0 font-tome text-[11px] text-gilt">+{hud.hunt.earned} pontos · restam hoje {hud.hunt.capLeft}</span>
             </div>
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Próximo ponto de habilidade" aria-valuenow={Math.round(hud.hunt.progress * 100)} aria-valuemax={100}>
@@ -642,7 +669,9 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
         <Overlay>
           {result.hunt ? (
             <>
-              <p className="font-tome text-3xl font-bold text-gilt">{result.res === 'LOST' ? 'Você caiu' : 'Caçada encerrada'}</p>
+              <p className="font-tome text-3xl font-bold text-gilt">{result.res === 'LOST' ? 'Você caiu' : result.res === 'WON' && field ? 'Campo limpo!' : 'Caçada encerrada'}</p>
+              {field && <p className="mt-2 font-tome text-2xl font-bold text-[#8affc1]">+{result.xp ?? 0} XP</p>}
+              {field && <p className="text-sm text-parchment/80">{result.hunt.tickets} de {result.hunt.total ?? 0} chamados derrotados</p>}
               <p className="mt-2 text-[17px]"><b className="text-gilt">+{result.hunt.earned} pontos de habilidade</b> para distribuir em Skills.</p>
               <p className="mt-1 text-sm text-parchment/75">{result.hunt.kills} comuns · {result.hunt.elites} elites · {result.hunt.tickets} chamados</p>
             </>
@@ -666,7 +695,11 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
             </div>
           )}
           <p className="mt-3 text-xs italic text-parchment/65">
-            {result.hunt
+            {result.hunt && field
+              ? result.res === 'WON'
+                ? 'Todos os seus chamados prontos foram derrotados. O XP já está na sua ficha.'
+                : 'O XP dos chamados derrotados já está na sua ficha. Os que sobraram continuam esperando, e a cada queda o campo volta 25% mais fraco (até a metade).'
+              : result.hunt
               ? 'Pontos de habilidade vão para as suas Skills. A caça não dá XP; o XP vem dos seus chamados na Torre.'
               : result.xp
                 ? `XP do chamado${quest?.points !== undefined ? ` de ${quest.points} pontos` : ''} coletado. Ele aparece na sua ficha.`
@@ -679,9 +712,11 @@ export default function ArenaScreen({ quest, tickets = [], character, level, pra
                       : 'Treino: sem XP.'}
           </p>
           <div className="mt-4 flex justify-center gap-2">
+{!(field && result.res === 'WON') && (
             <button onClick={() => { setRound((r) => r + 1); setPaused(false); }} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10">
               <Swords className="h-4 w-4" /> {hunting ? 'Caçar de novo' : 'Lutar de novo'}
             </button>
+            )}
             <button onClick={() => onExit(result.res)} autoFocus className="rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
               Voltar à vila
             </button>

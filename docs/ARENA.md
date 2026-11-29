@@ -8,6 +8,12 @@ ataca à vontade gastando mana**, usa os poderes da classe (com tempo de recarga
 > 1–2 fraco · 3–5 comum · 6–7 perigoso · **8+ chefe**. Chamado em andamento fica **adormecido** (só treino).
 > Cada derrota deixa o monstro 25% mais fraco (até metade da vida): o XP não depende de habilidade no jogo.
 > Moedas e itens continuam sendo só do jogo (D06).
+>
+> **Campo dos Chamados (T46):** quando a pessoa acumula chamados prontos, entra num mapa **só dela** com
+> todos eles de uma vez (Torre → "Entrar no Campo dos Chamados"). Cada um tem a força da pontuação (60% da
+> vida da Torre, porque vêm juntos), etiqueta "+N XP" e, ao cair, já garante o XP, mesmo se o herói morrer
+> depois. Derrotou todos = "Campo limpo". Alguns monstros comuns enchem a barra de habilidade. Cada um vê só
+> os próprios chamados (no GRTI, o técnico responsável).
 
 Código: motor em `src/domain/arena.ts` (puro e testado), classes em `src/domain/classes.ts`, poderes em
 `src/domain/powers.ts`, itens em `src/domain/items.ts`, monstros em `src/domain/monsters.ts`,
