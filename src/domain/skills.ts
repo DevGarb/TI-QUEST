@@ -1,0 +1,90 @@
+/**
+ * Níveis de habilidade (1 a 10) dos poderes da classe. O poder é liberado pelo nível do herói (XP do PDI);
+ * o nível da habilidade sobe com pontos de habilidade ganhos na caça (recreativo).
+ */
+import type { PowerEffect } from './powers';
+
+export const SKILL_MAX = 10;
+
+/** Custo para subir PARA o nível `to`: 2–3 = 1, 4–6 = 2, 7–9 = 3, 10 = 4. */
+export function skillCost(to: number): number {
+  if (to <= 1 || to > SKILL_MAX) return Infinity;
+  if (to <= 3) return 1;
+  if (to <= 6) return 2;
+  if (to <= 9) return 3;
+  return 4;
+}
+
+/** Pontos para levar uma habilidade do 1 ao 10 (21). */
+export const SKILL_COST_TO_MAX = Array.from({ length: SKILL_MAX - 1 }, (_, i) => skillCost(i + 2)).reduce((a, b) => a + b, 0);
+
+export const skillPowerMult = (lvl: number) => 1 + 0.1 * (Math.max(1, lvl) - 1);
+export const skillDurationMult = (lvl: number) => 1 + 0.03 * (Math.max(1, lvl) - 1);
+export const skillManaMult = (lvl: number) => 1 + 0.03 * (Math.max(1, lvl) - 1);
+/** Marco do nível 5: recarga 15% menor. */
+export const skillCooldownMult = (lvl: number) => (lvl >= 5 ? 0.85 : 1);
+
+export function skillMilestones(lvl: number): string[] {
+  const out: string[] = [];
+  if (lvl >= 5) out.push('Nível 5: recarga 15% menor.');
+  if (lvl >= 10) out.push('Nível 10: +1 projétil, raio, invocação ou golpe extra (ou +20% de efeito).');
+  return out;
+}
+
+const scaleSlow = (s: { mult: number; secs: number } | undefined, d: number) => (s ? { mult: s.mult, secs: s.secs * d } : undefined);
+
+/**
+ * Aplica nível da habilidade e multiplicador de dano (atributos) a um efeito.
+ * `mult` multiplica dano, cura e escudo; a duração cresce 3% por nível; o nível 10 dá um extra.
+ */
+export function scaleEffect(fx: PowerEffect, lvl: number, mult: number): PowerEffect {
+  const m = mult * skillPowerMult(lvl);
+  const d = skillDurationMult(lvl);
+  const top = lvl >= SKILL_MAX;
+  switch (fx.type) {
+    case 'projectile':
+      return {
+        ...fx,
+        damage: fx.damage * m * (top && !fx.count ? 1.2 : 1),
+        count: fx.count ? fx.count + (top ? 1 : 0) : fx.count,
+        dot: fx.dot ? { dps: fx.dot.dps * m, secs: fx.dot.secs * d } : undefined,
+        slow: scaleSlow(fx.slow, d),
+        root: fx.root ? fx.root * d : undefined,
+        mark: fx.mark ? fx.mark * d : undefined,
+      };
+    case 'nova':
+      return { ...fx, damage: fx.damage * m * (top ? 1.2 : 1), stun: fx.stun ? fx.stun * d : undefined, slow: scaleSlow(fx.slow, d), mark: fx.mark ? fx.mark * d : undefined };
+    case 'cone':
+      return { ...fx, damage: fx.damage * m * (top ? 1.2 : 1), stun: fx.stun ? fx.stun * d : undefined };
+    case 'zone':
+      return { ...fx, dps: fx.dps * m, secs: fx.secs * d * (top ? 1.2 : 1), heal: fx.heal ? fx.heal * m : undefined, slow: scaleSlow(fx.slow, d) };
+    case 'barrage':
+      return { ...fx, damage: fx.damage * m, count: fx.count + (top ? 2 : 0), stun: fx.stun ? fx.stun * d : undefined, slow: scaleSlow(fx.slow, d) };
+    case 'dash':
+      return { ...fx, damage: fx.damage ? fx.damage * m * (top ? 1.2 : 1) : undefined };
+    case 'buff':
+      return { ...fx, secs: fx.secs * d * (top ? 1.2 : 1) };
+    case 'shield':
+      return { ...fx, amount: fx.amount * m * (top ? 1.2 : 1), secs: fx.secs * d };
+    case 'heal':
+      return { ...fx, amount: Math.min(1, fx.amount * skillPowerMult(lvl)), hot: fx.hot ? { perSec: fx.hot.perSec * m, secs: fx.hot.secs * d } : undefined };
+    case 'mana':
+      return { ...fx, amount: fx.amount * skillPowerMult(lvl) };
+    case 'summon':
+      return { ...fx, damage: fx.damage * m, secs: fx.secs * d, count: (fx.count ?? 1) + (top ? 1 : 0) };
+  }
+}
+
+/* ───────── Caça: pontos de habilidade ───────── */
+
+/**
+ * Cada abate comum enche 15% da barra (~7 abates = 1 ponto) e tem 5% de chance de ponto extra na hora.
+ * Elite = 1 ponto; chamado = 2. Calibrado com o caçador automático para ~2–3 pontos/min (limite diário 30).
+ */
+export const HUNT_RULES = {
+  commonProgress: 0.15,
+  luckyChance: 0.05,
+  elitePoints: 1,
+  ticketPoints: 2,
+  dailyCap: 30,
+} as const;

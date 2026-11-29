@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { STORAGE_KEY, useGame } from './gameStore';
+import { STORAGE_KEY, attrPointsFree, useGame } from './gameStore';
 
 describe('gameStore', () => {
   beforeEach(() => {
@@ -110,5 +110,64 @@ describe('arsenal e Ferreiro', () => {
     expect(useGame.getState().characters.find((c) => c.id === 'char_isabelle')!.weapon).toBe('cajado');
     useGame.getState().updateCharacter('char_isabelle', { weapon: 'martelo' });
     expect(useGame.getState().characters.find((c) => c.id === 'char_isabelle')!.weapon).toBe('cajado');
+  });
+});
+
+describe('mês, atributos, habilidades e provas', () => {
+  beforeEach(() => useGame.getState().resetDemo());
+
+  it('só o Mestre fecha o mês; check-in dá os pontos e o pacote uma vez', () => {
+    expect(useGame.getState().closeMonth('2026-11', [{ characterId: 'char_isabelle', absences: 1 }])).toBe(0);
+    useGame.getState().loginAsGameMaster();
+    expect(useGame.getState().closeMonth('2026-11', [{ characterId: 'char_isabelle', absences: 1 }])).toBe(1);
+    const g = useGame.getState().monthGrants[0]!;
+    expect(g.points).toBe(20);
+    expect(Object.keys(g)).not.toContain('reason');
+    expect(useGame.getState().claimMonth('char_isabelle', g.id)).toBe(true);
+    expect(useGame.getState().claimMonth('char_isabelle', g.id)).toBe(false);
+    expect(useGame.getState().wallets.char_isabelle!.items.elixir).toBe(1);
+    expect(attrPointsFree(useGame.getState(), 'char_isabelle')).toBe(20);
+    // mês já resgatado não é sobrescrito
+    expect(useGame.getState().closeMonth('2026-11', [{ characterId: 'char_isabelle', absences: 0 }])).toBe(0);
+  });
+
+  it('distribui só pontos livres e redistribui pagando moedas', () => {
+    const s = useGame.getState();
+    s.loginAsGameMaster();
+    s.closeMonth('2026-10', [{ characterId: 'char_felipe', absences: 0 }]);
+    useGame.getState().claimMonth('char_felipe', 'mg_2026-10_char_felipe');
+    expect(useGame.getState().allocateAttrs('char_felipe', { for: 22 })).toBe(false);
+    expect(useGame.getState().allocateAttrs('char_felipe', { for: 15, vit: 6 })).toBe(true);
+    expect(attrPointsFree(useGame.getState(), 'char_felipe')).toBe(0);
+    expect(useGame.getState().respecAttrs('char_felipe')).toBe(true);
+    expect(useGame.getState().wallets.char_felipe!.gold).toBe(0);
+    expect(attrPointsFree(useGame.getState(), 'char_felipe')).toBe(21);
+    expect(useGame.getState().respecAttrs('char_felipe')).toBe(false);
+  });
+
+  it('pontos de habilidade da caça sobem o nível; poder bloqueado não sobe', () => {
+    useGame.getState().addHuntPoints('char_victor', 3, 0.4, '2026-11-29');
+    expect(useGame.getState().upgradeSkill('char_victor', 'martelada')).toBe(true);
+    expect(useGame.getState().upgradeSkill('char_victor', 'martelada')).toBe(true);
+    expect(useGame.getState().upgradeSkill('char_victor', 'martelada')).toBe(false); // nível 4 custa 2, sobrou 1
+    expect(useGame.getState().upgradeSkill('char_victor', 'golem')).toBe(false); // libera no nível 8 do herói
+    const pr = useGame.getState().progress.char_victor!;
+    expect(pr.skillLevels.martelada).toBe(3);
+    expect(pr.huntDay).toEqual({ date: '2026-11-29', points: 3 });
+  });
+
+  it('prova: envia com nota ≥ 70%, só uma pendente, o Mestre valida e a insígnia aparece', () => {
+    const tel = { pastes: [], pasteBlocked: 0, copies: 0, leaves: 0, awayMs: 0, perQuestionMs: [], totalMs: 1000 };
+    const xpBefore = useGame.getState().ledger.length;
+    expect(useGame.getState().submitExam('char_isabelle', 'sql_2', [1, 1, 1, 'distinct'], tel)).toBeNull(); // precisa do nível 1
+    expect(useGame.getState().submitExam('char_isabelle', 'sql_1', [0, 0, 0, 'x'], tel)).toBeNull(); // nota baixa
+    const a = useGame.getState().submitExam('char_isabelle', 'sql_1', [1, 2, 1, 'COUNT'], tel)!;
+    expect(a.status).toBe('PENDING');
+    expect(useGame.getState().submitExam('char_isabelle', 'sql_1', [1, 2, 1, 'COUNT'], tel)).toBeNull();
+    expect(useGame.getState().reviewExam(a.id, 'APPROVED')).toBe(false); // só o Mestre
+    useGame.getState().loginAsGameMaster();
+    expect(useGame.getState().reviewExam(a.id, 'APPROVED', 'Boa!')).toBe(true);
+    expect(useGame.getState().examAttempts[0]!.status).toBe('APPROVED');
+    expect(useGame.getState().ledger).toHaveLength(xpBefore); // provas não mexem no XP do PDI
   });
 });

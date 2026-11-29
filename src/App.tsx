@@ -6,6 +6,7 @@ import CharacterProfile from './pages/CharacterProfile';
 import ComingSoon from './pages/ComingSoon';
 import Grimoire from './pages/Grimoire';
 import World from './pages/World';
+import Guild from './pages/Guild';
 import CharacterCreator from './pages/CharacterCreator';
 import { useGame } from './store/gameStore';
 
@@ -34,6 +35,7 @@ export default function App() {
         <Route path="rewards" element={<ComingSoon title="Conquistas" phase="P1" description="Títulos, badges e cosméticos. Sem recompensas reais (D06)." />} />
         <Route path="leaderboard" element={<ComingSoon title="Temporada" phase="P1" description="Placar recreativo com configurações de privacidade (D12)." />} />
         <Route path="gm" element={<GmOnly><ComingSoon title="Console do Game Master" phase="Fases 2 e 6" description="CRUD de missões, checklist semanal de 100 pts, validação com justificativa e auditoria do ledger." /></GmOnly>} />
+        <Route path="guilda" element={<GmOnly><Guild /></GmOnly>} />
         <Route path="reports" element={<GmOnly><ComingSoon title="Relatórios" phase="Fase 6" description="Tendência, andamento de PDI, qualidade e participação recreativa — separados." /></GmOnly>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

@@ -1,7 +1,7 @@
 /**
  * Desenha a arena (Canvas 2D, visão de cima em pixel art). Só lê o estado do motor (domain/arena.ts).
  */
-import { ARENA, type ArenaState, type EnemyState, type Projectile } from '../domain/arena';
+import { type ArenaState, type EnemyState, type Projectile } from '../domain/arena';
 import { CLASSES } from '../domain/classes';
 import type { Appearance } from '../domain/appearance';
 import { ITEMS } from '../domain/items';
@@ -33,6 +33,9 @@ export class ArenaRenderer {
   private floor: HTMLCanvasElement | null = null;
   private heroSheet: HTMLCanvasElement | null = null;
   private mobSheets = new Map<string, HTMLCanvasElement>();
+  private mapW = 18;
+  private mapH = 11;
+  private theme: 'boss' | 'hunt' = 'boss';
   private w = 0;
   private h = 0;
   private dpr = 1;
@@ -57,20 +60,24 @@ export class ArenaRenderer {
   /** Celular em pé: câmera segue o herói com zoom; senão a arena inteira cabe na tela. */
   private updateCamera(s: ArenaState) {
     const portrait = this.h > this.w * 1.1;
-    const viewW = portrait ? 9.5 : ARENA.w + 0.6;
-    const viewH = portrait ? (this.h / this.w) * viewW : ARENA.h + 1.4;
+    const big = s.w > 20;
+    // Arena da Torre: cabe inteira na tela. Celular e mapa de caça: a câmera segue o herói.
+    const viewW = portrait ? 9.5 : big ? 19 : s.w + 0.6;
+    const viewH = portrait ? (this.h / this.w) * viewW : big ? (this.h / this.w) * viewW : s.h + 1.4;
     const scale = Math.min(this.w / viewW, this.h / viewH);
-    let cx = ARENA.w / 2;
-    let cy = ARENA.h / 2;
-    if (portrait) {
+    let cx = s.w / 2;
+    let cy = s.h / 2;
+    const follow = portrait || big;
+    if (follow) {
       const halfW = this.w / scale / 2;
       const halfH = this.h / scale / 2;
-      cx = Math.max(halfW - 0.3, Math.min(ARENA.w - halfW + 0.3, s.hero.x));
-      cy = Math.max(halfH - 0.6, Math.min(ARENA.h - halfH + 0.6, s.hero.y));
-      if (halfH * 2 > ARENA.h + 1.2) cy = ARENA.h / 2;
+      cx = Math.max(halfW - 0.3, Math.min(s.w - halfW + 0.3, s.hero.x));
+      cy = Math.max(halfH - 0.6, Math.min(s.h - halfH + 0.6, s.hero.y));
+      if (halfW * 2 > s.w + 0.6) cx = s.w / 2;
+      if (halfH * 2 > s.h + 1.2) cy = s.h / 2;
     }
     if (Math.abs(scale - this.cam.scale) > 0.01) this.floor = null;
-    this.cam = { scale, ox: this.w / 2 - cx * scale, oy: this.h / 2 - cy * scale + (portrait ? 0 : scale * 0.3) };
+    this.cam = { scale, ox: this.w / 2 - cx * scale, oy: this.h / 2 - cy * scale + (follow ? 0 : scale * 0.3) };
   }
 
   toScreen(x: number, y: number) {
@@ -82,48 +89,65 @@ export class ArenaRenderer {
   }
 
   private buildFloor() {
-    const s = this.cam.scale;
+    const sc = this.cam.scale;
+    const W = this.mapW;
+    const H = this.mapH;
+    const field = this.theme === 'hunt';
     const c = document.createElement('canvas');
-    c.width = Math.ceil(ARENA.w * s);
-    c.height = Math.ceil(ARENA.h * s);
+    c.width = Math.ceil(W * sc);
+    c.height = Math.ceil(H * sc);
     const g = c.getContext('2d')!;
-    // Lajotas de pedra 1×1 casa com variação de tom e musgo (semente fixa).
+    // Arena: lajotas de pedra. Caça: campo de grama com trilhas e flores (semente fixa).
     let seed = 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let y = 0; y < ARENA.h; y++)
-      for (let x = 0; x < ARENA.w; x++) {
-        const v = Math.floor(rnd() * 3);
-        g.fillStyle = ['#4a4f45', '#454a40', '#50554a'][v]!;
-        g.fillRect(x * s, y * s, s, s);
-        g.fillStyle = 'rgba(0,0,0,.28)';
-        g.fillRect(x * s, y * s + s - Math.max(1, s * 0.06), s, Math.max(1, s * 0.06));
-        g.fillRect(x * s + s - Math.max(1, s * 0.06), y * s, Math.max(1, s * 0.06), s);
-        g.fillStyle = 'rgba(255,255,255,.05)';
-        g.fillRect(x * s, y * s, s, Math.max(1, s * 0.05));
-        if (rnd() < 0.18) {
-          g.fillStyle = 'rgba(86,140,60,.45)';
-          g.fillRect(x * s + rnd() * s * 0.6, y * s + rnd() * s * 0.6, s * 0.25, s * 0.15);
+    const tones = field ? ['#3f6b35', '#3a6331', '#44723a'] : ['#4a4f45', '#454a40', '#50554a'];
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        g.fillStyle = tones[Math.floor(rnd() * 3)]!;
+        g.fillRect(x * sc, y * sc, sc, sc);
+        if (!field) {
+          g.fillStyle = 'rgba(0,0,0,.28)';
+          g.fillRect(x * sc, y * sc + sc - Math.max(1, sc * 0.06), sc, Math.max(1, sc * 0.06));
+          g.fillRect(x * sc + sc - Math.max(1, sc * 0.06), y * sc, Math.max(1, sc * 0.06), sc);
+          g.fillStyle = 'rgba(255,255,255,.05)';
+          g.fillRect(x * sc, y * sc, sc, Math.max(1, sc * 0.05));
         }
-        if (rnd() < 0.06) {
-          g.fillStyle = 'rgba(201,162,74,.35)';
-          g.fillRect(x * s + s * 0.4, y * s + s * 0.4, s * 0.2, s * 0.2);
+        if (rnd() < (field ? 0.35 : 0.18)) {
+          g.fillStyle = field ? 'rgba(120,170,80,.55)' : 'rgba(86,140,60,.45)';
+          g.fillRect(x * sc + rnd() * sc * 0.7, y * sc + rnd() * sc * 0.7, sc * 0.12, sc * 0.25);
+        }
+        if (rnd() < (field ? 0.05 : 0.06)) {
+          g.fillStyle = field ? ['#f2d27a', '#ff9fb2', '#cfe6ff'][Math.floor(rnd() * 3)]! : 'rgba(201,162,74,.35)';
+          g.fillRect(x * sc + sc * 0.4, y * sc + sc * 0.4, sc * 0.16, sc * 0.16);
         }
       }
-    // Círculo rúnico no centro
-    g.strokeStyle = 'rgba(201,162,74,.25)';
-    g.lineWidth = Math.max(1, s * 0.06);
-    g.beginPath();
-    g.arc((ARENA.w / 2) * s, (ARENA.h / 2) * s, s * 3, 0, Math.PI * 2);
-    g.stroke();
-    g.beginPath();
-    g.arc((ARENA.w / 2) * s, (ARENA.h / 2) * s, s * 2.4, 0, Math.PI * 2);
-    g.stroke();
+    if (field) {
+      // Trilhas de terra em cruz
+      g.fillStyle = 'rgba(122,92,52,.55)';
+      g.fillRect(0, (H / 2 - 0.6) * sc, W * sc, sc * 1.2);
+      g.fillRect((W / 2 - 0.6) * sc, 0, sc * 1.2, H * sc);
+    } else {
+      g.strokeStyle = 'rgba(201,162,74,.25)';
+      g.lineWidth = Math.max(1, sc * 0.06);
+      g.beginPath();
+      g.arc((W / 2) * sc, (H / 2) * sc, sc * 3, 0, Math.PI * 2);
+      g.stroke();
+      g.beginPath();
+      g.arc((W / 2) * sc, (H / 2) * sc, sc * 2.4, 0, Math.PI * 2);
+      g.stroke();
+    }
     this.floor = c;
   }
 
   render(s: ArenaState, now: number) {
     const g = this.g;
     if (!g) return;
+    if (s.w !== this.mapW || s.h !== this.mapH || s.mode !== this.theme) {
+      this.mapW = s.w;
+      this.mapH = s.h;
+      this.theme = s.mode;
+      this.floor = null;
+    }
     this.updateCamera(s);
     if (!this.floor) this.buildFloor();
     const sc = this.cam.scale;
@@ -135,13 +159,13 @@ export class ArenaRenderer {
     // Muralha em volta
     const o = this.toScreen(0, 0);
     g.fillStyle = '#2d2620';
-    g.fillRect(o.x - sc * 0.5, o.y - sc * 1.1, ARENA.w * sc + sc, ARENA.h * sc + sc * 1.6);
+    g.fillRect(o.x - sc * 0.5, o.y - sc * 1.1, s.w * sc + sc, s.h * sc + sc * 1.6);
     g.fillStyle = '#3d342b';
-    for (let x = -0.5; x < ARENA.w + 0.5; x += 1) g.fillRect(o.x + x * sc, o.y - sc * 1.1, sc * 0.9, sc * 0.55);
+    for (let x = -0.5; x < s.w + 0.5; x += 1) g.fillRect(o.x + x * sc, o.y - sc * 1.1, sc * 0.9, sc * 0.55);
     g.fillStyle = '#4a3f33';
-    g.fillRect(o.x - sc * 0.5, o.y - sc * 0.55, ARENA.w * sc + sc, sc * 0.55);
+    g.fillRect(o.x - sc * 0.5, o.y - sc * 0.55, s.w * sc + sc, sc * 0.55);
     // Tochas
-    for (const tx of [1.5, ARENA.w / 2, ARENA.w - 1.5]) {
+    for (const tx of [1.5, s.w / 2, s.w - 1.5]) {
       const p = this.toScreen(tx, -0.6);
       const f = 0.75 + Math.sin(now / 90 + tx) * 0.15;
       const grd = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, sc * 2.2);
@@ -209,7 +233,9 @@ export class ArenaRenderer {
 
   /** Seta na borda quando o monstro principal está fora da tela (celular). */
   private offscreenArrow(s: ArenaState, now: number) {
-    const boss = s.enemies.find((e) => e.kind === 'boss');
+    const boss =
+      s.enemies.find((e) => e.kind === 'boss') ??
+      s.enemies.filter((e) => e.questId).sort((a, b) => Math.hypot(a.x - s.hero.x, a.y - s.hero.y) - Math.hypot(b.x - s.hero.x, b.y - s.hero.y))[0];
     if (!boss) return;
     const p = this.toScreen(boss.x, boss.y - 0.8);
     const m = 28;
@@ -222,7 +248,7 @@ export class ArenaRenderer {
     g.translate(cx, cy);
     g.rotate(a);
     g.globalAlpha = 0.7 + Math.sin(now / 150) * 0.3;
-    g.fillStyle = '#ff4d4d';
+    g.fillStyle = boss.kind === 'boss' ? '#ff4d4d' : '#ffd36b';
     g.beginPath();
     g.moveTo(14, 0);
     g.lineTo(-8, -10);
@@ -292,7 +318,7 @@ export class ArenaRenderer {
           g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         } else {
           const o = this.toScreen(0, 0);
-          g.rect(o.x, o.y, ARENA.w * sc, ARENA.h * sc);
+          g.rect(o.x, o.y, this.mapW * sc, this.mapH * sc);
           for (const c of sh.safes) {
             const p = this.toScreen(c.x, c.y);
             g.moveTo(p.x + c.r * sc, p.y);
@@ -493,9 +519,9 @@ export class ArenaRenderer {
   private enemy(e: EnemyState, t: number, now: number) {
     const g = this.g!;
     const sc = this.cam.scale;
-    const boss = e.kind === 'boss';
-    const size = (boss ? 2.4 : 0.95) * sc;
-    this.shadow(e.x, e.y, boss ? 1.6 : 0.7);
+    const boss = e.kind === 'boss' || e.kind === 'elite';
+    const size = (e.kind === 'boss' ? 2.4 : e.kind === 'elite' ? 1.8 : 0.95) * sc;
+    this.shadow(e.x, e.y, boss ? (e.kind === 'boss' ? 1.6 : 1.2) : 0.7);
     const p = this.toScreen(e.x, e.y);
     const frame = Math.floor(now / 380 + e.x) % 2;
     const sheet = boss ? makeMonsterSheet(e.archetype.id) : this.mobSheet(e.archetype.color);
@@ -529,7 +555,19 @@ export class ArenaRenderer {
       for (let i = 0; i < 3; i++) g.fillRect(p.x + Math.sin(now / 130 + i * 2) * size * 0.3, p.y - size * (0.3 + ((now / 600 + i / 3) % 1) * 0.6), 3, 3);
     }
     if (e.stunUntil > t) this.stars(p.x, p.y - size * 0.95, now);
-    if (!boss && e.hp < e.maxHp) {
+    if (e.kind === 'elite') {
+      // Barra de vida e etiqueta dos elites (chamados aparecem como "Chamado")
+      const bw = sc * 1.4;
+      g.fillStyle = 'rgba(0,0,0,.65)';
+      g.fillRect(p.x - bw / 2, p.y - size - 6, bw, 5);
+      g.fillStyle = e.questId ? '#ffd36b' : '#c77dff';
+      g.fillRect(p.x - bw / 2, p.y - size - 6, bw * (e.hp / e.maxHp), 5);
+      g.font = `bold ${Math.round(sc * 0.32)}px Georgia, serif`;
+      g.textAlign = 'center';
+      g.fillStyle = e.questId ? '#ffd36b' : '#e0c3ff';
+      g.fillText(e.questId ? 'Chamado' : 'Elite', p.x, p.y - size - 9);
+      g.textAlign = 'start';
+    } else if (!boss && e.hp < e.maxHp) {
       g.fillStyle = 'rgba(0,0,0,.6)';
       g.fillRect(p.x - sc * 0.35, p.y - size - 4, sc * 0.7, 4);
       g.fillStyle = '#ff6b6b';

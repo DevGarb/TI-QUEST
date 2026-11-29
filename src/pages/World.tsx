@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Award, BookOpen, Coins, Hammer, Compass, Lock, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
+import { Award, BookOpen, Coins, Dumbbell, Hammer, Compass, Lock, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { CLASSES } from '../domain/classes';
@@ -21,16 +21,20 @@ import { archetypeFor } from '../domain/monsters';
 import type { ArenaResult } from './Arena';
 import { ITEM_LIST } from '../domain/items';
 import { armoryOf, walletOf } from '../store/gameStore';
+import { AttributesPanel, ExamsSection, MonthCheckin, RespecSection, SkillsPanel } from './ProgressPanels';
+import { HUNT_RULES } from '../domain/skills';
+import { allExams } from '../store/gameStore';
 import WeaponIcon from '../components/WeaponIcon';
 import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponStats } from '../domain/weapons';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
 const GameCanvas = lazy(() => import('../game/GameCanvas'));
 const ArenaScreen = lazy(() => import('./Arena'));
+const ExamScreen = lazy(() => import('./ExamScreen'));
 
-type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja' | 'ferreiro';
+type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja' | 'ferreiro' | 'atributos';
 type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }> };
-type BattleSetup = { questId: string; practice: boolean };
+type BattleSetup = { questId: string; practice: boolean; hunt?: boolean };
 
 const OPEN = new Set(['AVAILABLE', 'ASSIGNED', 'IN_PROGRESS', 'AWAITING_VALIDATION']);
 const DIFFICULTY: Record<Quest['difficulty'], string> = { EASY: 'Fraco', MEDIUM: 'Comum', HARD: 'Perigoso', BOSS: 'Chefe' };
@@ -42,6 +46,7 @@ const MENU: Array<{ id: PanelId; label: string; key: string; icon: typeof User }
   { id: 'ficha', label: 'Ficha', key: 'C', icon: User },
   { id: 'missoes', label: 'Missões', key: 'M', icon: ScrollText },
   { id: 'grimorio', label: 'Grimório', key: 'G', icon: BookOpen },
+  { id: 'atributos', label: 'Atributos', key: 'T', icon: Dumbbell },
   { id: 'skills', label: 'Skills', key: 'K', icon: Network },
   { id: 'loja', label: 'Botica', key: 'B', icon: Coins },
   { id: 'ferreiro', label: 'Ferreiro', key: 'F', icon: Hammer },
@@ -69,6 +74,8 @@ function WorldScreen() {
   const [hint, setHint] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [battle, setBattle] = useState<BattleSetup | null>(null);
+  const [exam, setExam] = useState<string | null>(null);
+  const customExams = useGame((s) => s.customExams);
 
   const mobs = useMemo(() => quests.filter((q) => (q.type === 'TICKET' || q.type === 'BOSS') && OPEN.has(q.status)), [quests]);
 
@@ -82,7 +89,7 @@ function WorldScreen() {
     mobs: mobs.map((q) => ({ id: q.id, title: q.title, difficulty: q.difficulty, archetype: archetypeFor(`${q.title} ${q.region}`).id })),
   }));
 
-  const paused = panel !== null || dialog !== null || battle !== null;
+  const paused = panel !== null || dialog !== null || battle !== null || exam !== null;
   const startBattle = useCallback((questId: string, practice: boolean) => {
     setDialog(null);
     setPanel(null);
@@ -131,7 +138,7 @@ function WorldScreen() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (battle) return;
+      if (battle || exam) return;
       if (el.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (e.key === 'Escape') {
         if (dialog) setDialog(null);
@@ -150,7 +157,7 @@ function WorldScreen() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dialog, panel, battle]);
+  }, [dialog, panel, battle, exam]);
 
   const cls = CLASSES[active.classId];
 
@@ -238,12 +245,33 @@ function WorldScreen() {
       </nav>
 
       {dialog && <DialogBox dialog={dialog} onClose={() => setDialog(null)} />}
+      {!panel && !battle && !exam && <MonthCheckin characterId={active.id} />}
+      {exam && (() => {
+        const e = allExams(customExams).find((x) => x.id === exam);
+        return e ? (
+          <Suspense fallback={null}>
+            <ExamScreen exam={e} characterId={active.id} onClose={() => setExam(null)} />
+          </Suspense>
+        ) : null;
+      })()}
       {panel && (
         <PanelWindow title={PANEL_TITLES[panel]} onClose={() => setPanel(null)} wide={panel === 'grimorio' || panel === 'ficha'}>
-          <PanelContent id={panel} characterId={active.id} mobs={mobs} onFight={(id) => startBattle(id, false)} />
+          <PanelContent id={panel} characterId={active.id} mobs={mobs} onFight={(id) => startBattle(id, false)} onExam={(id) => { setPanel(null); setExam(id); }} onHunt={() => { setPanel(null); setBattle({ questId: '', practice: false, hunt: true }); }} />
         </PanelWindow>
       )}
-      {battle && (() => {
+      {battle?.hunt && (
+        <Suspense fallback={<div className="fixed inset-0 z-30 grid place-items-center bg-black/80 font-tome text-xl text-gilt">Saindo para a caça…</div>}>
+          <ArenaScreen
+            quest={null}
+            tickets={mobs.filter((q) => q.assignedCharacterIds.includes(active.id))}
+            character={active}
+            level={progress.level}
+            practice={false}
+            onExit={() => setBattle(null)}
+          />
+        </Suspense>
+      )}
+      {battle && !battle.hunt && (() => {
         const q = quests.find((x) => x.id === battle.questId);
         if (!q) return null;
         return (
@@ -274,9 +302,10 @@ const PANEL_TITLES: Record<PanelId, string> = {
   academia: 'Academia Arcana · PDI e Treinamentos',
   creditos: 'Créditos da Arte',
   arena: 'Arena dos Duelos',
-  masmorra: 'Masmorra dos Incidentes',
+  masmorra: 'Masmorra · Campos de Caça',
   loja: 'Botica da Vila',
   ferreiro: 'Ferreiro da Guilda',
+  atributos: 'Atributos de Combate',
 };
 
 function PanelWindow({ title, onClose, wide, children }: { title: string; onClose: () => void; wide?: boolean; children: ReactNode }) {
@@ -301,7 +330,7 @@ function PanelWindow({ title, onClose, wide, children }: { title: string; onClos
   );
 }
 
-function PanelContent({ id, characterId, mobs, onFight }: { id: PanelId; characterId: string; mobs: Quest[]; onFight: (questId: string) => void }) {
+function PanelContent({ id, characterId, mobs, onFight, onExam, onHunt }: { id: PanelId; characterId: string; mobs: Quest[]; onFight: (questId: string) => void; onExam: (examId: string) => void; onHunt: () => void }) {
   switch (id) {
     case 'ficha':
       return <div className="font-sans"><CharacterProfile id={characterId} embedded /></div>;
@@ -316,15 +345,17 @@ function PanelContent({ id, characterId, mobs, onFight }: { id: PanelId; charact
     case 'ferreiro':
       return <SmithPanel characterId={characterId} />;
     case 'academia':
-      return <AcademyPanel characterId={characterId} />;
+      return <AcademyPanel characterId={characterId} onExam={onExam} />;
     case 'creditos':
       return <CreditsPanel />;
     case 'arena':
       return <Notice icon={<Swords className="h-8 w-8" />}>A Arena ainda está sendo erguida. Os duelos 1x1 chegam numa próxima fase, sem valer XP profissional.</Notice>;
     case 'masmorra':
-      return <Notice icon={<Swords className="h-8 w-8" />}>A Masmorra guarda os incidentes mais perigosos. O combate por turnos com d20 chega na próxima fase.</Notice>;
+      return <HuntPanel characterId={characterId} onHunt={onHunt} />;
     case 'skills':
-      return <Notice icon={<Network className="h-8 w-8" />}>A Árvore de Skills ainda não foi implementada. Seus pontos de skill ficam guardados até lá.</Notice>;
+      return <SkillsPanel characterId={characterId} />;
+    case 'atributos':
+      return <AttributesPanel characterId={characterId} />;
   }
 }
 
@@ -369,11 +400,12 @@ const PDI_STATUS: Record<PdiStatus, { label: string; cls: string }> = {
   CONCLUIDO: { label: 'Concluído', cls: 'text-[#2f6b2a]' },
 };
 
-function AcademyPanel({ characterId }: { characterId: string }) {
+function AcademyPanel({ characterId, onExam }: { characterId: string; onExam: (examId: string) => void }) {
   const quests = useGame((s) => s.quests);
   const milestones = milestonesOf(characterId);
   return (
     <div className="space-y-6">
+      <ExamsSection characterId={characterId} onStart={onExam} />
       <section>
         <h3 className="font-tome text-base font-bold text-gilt">Sua Jornada · PDI 30 / 60 / 90 dias</h3>
         <p className="mt-1 text-sm italic text-parchment/70">Rascunho proposto: o Mestre valida as metas com você antes de valerem.</p>
@@ -447,6 +479,31 @@ function CreditsPanel() {
           ))}
         </ul>
       </section>
+    </div>
+  );
+}
+
+function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: () => void }) {
+  const progress = useGame((s) => s.progress[characterId]);
+  const quests = useGame((s) => s.quests);
+  const today = new Date().toISOString().slice(0, 10);
+  const used = progress?.huntDay.date === today ? progress.huntDay.points : 0;
+  const tickets = quests.filter((q) => (q.type === 'TICKET' || q.type === 'BOSS') && OPEN.has(q.status) && q.assignedCharacterIds.includes(characterId));
+  return (
+    <div className="space-y-4">
+      <p className="text-[17px] italic text-parchment/85">
+        Atrás da Masmorra ficam os Campos de Caça: monstros comuns reaparecem sem parar, elites surgem de tempos em tempos e seus chamados abertos rondam como monstros fortes.
+      </p>
+      <ul className="space-y-1 text-sm text-parchment/80">
+        <li>• Cada monstro comum enche {Math.round(HUNT_RULES.commonProgress * 100)}% da barra de habilidade (~{Math.ceil(1 / HUNT_RULES.commonProgress)} abates = 1 ponto), com {Math.round(HUNT_RULES.luckyChance * 100)}% de chance de ponto extra.</li>
+        <li>• Elite: 1 ponto. Seu chamado: 2 pontos, uma vez por dia por chamado.</li>
+        <li>• Limite diário: {HUNT_RULES.dailyCap} pontos. Depois disso a caça vale moedas e itens.</li>
+      </ul>
+      <p className="font-tome text-sm text-gilt">Hoje: {used}/{HUNT_RULES.dailyCap} pontos · {tickets.length} chamado(s) seu(s) no mapa</p>
+      <button onClick={onHunt} className="flex items-center gap-2 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
+        <Swords className="h-4 w-4" /> Entrar na caça
+      </button>
+      <p className="text-xs italic text-parchment/55">A caça é recreativa: pontos de habilidade não mudam o XP do PDI.</p>
     </div>
   );
 }
@@ -530,6 +587,7 @@ function SmithPanel({ characterId }: { characterId: string }) {
           </ul>
         )}
       </section>
+      <RespecSection characterId={characterId} />
       {msg && <p className="text-sm text-[#8affc1]" aria-live="polite">{msg}</p>}
     </div>
   );

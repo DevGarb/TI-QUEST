@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { Coins, Footprints, Lock, Pause, Play, Swords, Wind } from 'lucide-react';
-import { canCast, canRoll, createArena, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { canCast, canRoll, createArena, createHunt, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK } from '../domain/appearance';
 import { BOSS_GOLD, ITEM_LIST, ITEMS, REPEAT_GOLD, type ItemId, type Loot } from '../domain/items';
 import { monsterFromQuest } from '../domain/monsters';
+import { HUNT_RULES } from '../domain/skills';
 import { isUnlocked, powerById, powersOf, type Power } from '../domain/powers';
 import type { Character, Quest } from '../domain/types';
 import PowerIcon from '../components/PowerIcon';
@@ -12,7 +13,8 @@ import WeaponIcon from '../components/WeaponIcon';
 import { RARITY_COLOR, RARITY_LABEL, equippedWeapon, weaponStats } from '../domain/weapons';
 import { ArenaRenderer } from '../game/arenaRenderer';
 import { BattleVfx } from '../game/battleVfx';
-import { useGame, walletOf } from '../store/gameStore';
+import { allExams, useGame, walletOf } from '../store/gameStore';
+import { insigniaBonus } from '../domain/quiz';
 
 export type ArenaResult = 'WON' | 'LOST' | 'FLED';
 
@@ -25,6 +27,7 @@ type Hud = {
   hp: number; maxHp: number; mana: number; maxMana: number; shield: number;
   cds: Record<string, number>; items: Record<ItemId, number>; gold: number;
   bossHp: number; bossMax: number; t: number;
+  hunt?: { earned: number; capLeft: number; progress: number; kills: number; elites: number; tickets: number };
 };
 
 const hudOf = (s: ArenaState): Hud => {
@@ -35,11 +38,16 @@ const hudOf = (s: ArenaState): Hud => {
     hp: Math.ceil(s.hero.hp), maxHp: s.hero.maxHp, mana: Math.floor(s.hero.mana), maxMana: s.hero.maxMana,
     shield: s.hero.shieldUntil > s.t ? Math.round(s.hero.shield) : 0, cds, items: { ...s.hero.items }, gold: s.loot.gold,
     bossHp: boss ? Math.ceil(boss.hp) : 0, bossMax: boss?.maxHp ?? 1, t: s.t,
+    hunt: s.hunt ? { earned: s.hunt.earned, capLeft: s.hunt.capLeft, progress: s.hunt.progress, kills: s.hunt.kills.common, elites: s.hunt.kills.elite, tickets: s.hunt.kills.ticket } : undefined,
   };
 };
 
-export default function ArenaScreen({ quest, character, level, practice, onExit }: {
-  quest: Quest; character: Character; level: number; practice: boolean; onExit: (result: ArenaResult) => void;
+export default function ArenaScreen({ quest, tickets = [], character, level, practice, onExit }: {
+  /** Monstro de um chamado (Torre) ou null para o mapa de caça. */
+  quest: Quest | null;
+  /** Caça: chamados abertos da pessoa, que viram elites no mapa. */
+  tickets?: Quest[];
+  character: Character; level: number; practice: boolean; onExit: (result: ArenaResult) => void;
 }) {
   const stored = useGame((s) => s.wallets[character.id]);
   const wallet = useMemo(() => stored ?? walletOf({}, character.id), [stored, character.id]);
@@ -47,9 +55,16 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
   const recordBattle = useGame((s) => s.recordBattle);
   const claimDailyReward = useGame((s) => s.claimDailyReward);
 
-  const monster = useMemo(() => monsterFromQuest(quest), [quest]);
+  const hunting = quest === null;
+  const monster = useMemo(() => (quest ? monsterFromQuest(quest) : null), [quest]);
+  const addHuntPoints = useGame((s) => s.addHuntPoints);
+  const rewardDays = useGame((s) => s.rewardDays);
   const cls = CLASSES[character.classId];
   const armory = useGame((s) => s.armory[character.id]);
+  const progress = useGame((s) => s.progress[character.id]);
+  const examAttempts = useGame((s) => s.examAttempts);
+  const customExams = useGame((s) => s.customExams);
+  const extra = useMemo(() => insigniaBonus(examAttempts, allExams(customExams), character.id), [examAttempts, customExams, character.id]);
   const weaponId = equippedWeapon(character.classId, character.weapon);
   const weapon = weaponStats(character.classId, weaponId, armory?.rarity[weaponId] ?? 'comum');
   const appearance = character.appearance ?? CLASS_LOOK[character.classId];
@@ -61,7 +76,7 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
   const [warn, setWarn] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ text: string; color: string } | null>(null);
   const [paused, setPaused] = useState(false);
-  const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none' } | null>(null);
+  const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none'; hunt?: { earned: number; kills: number; elites: number; tickets: number } } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fxRef = useRef<HTMLCanvasElement>(null);
@@ -87,7 +102,17 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
       ended.current = true;
       let loot: Loot = { gold: s.loot.gold, items: { ...s.loot.items } };
       let daily: 'first' | 'repeat' | 'none' = 'none';
-      if (!practice) {
+      if (s.hunt) {
+        // Caça: pontos de habilidade (já limitados pelo motor), recompensa diária dos chamados e saque.
+        const day = today();
+        addHuntPoints(character.id, s.hunt.earned, s.hunt.progress, day);
+        for (const qid of s.hunt.ticketKills) claimDailyReward(character.id, `hunt:${qid}`, day);
+        settleLoot(character.id, loot, s.used);
+        const hu = s.hunt;
+        window.setTimeout(() => setResult({ res, loot, daily, hunt: { earned: hu.earned, kills: hu.kills.common, elites: hu.kills.elite, tickets: hu.kills.ticket } }), res === 'FLED' ? 0 : 900);
+        return;
+      }
+      if (!practice && quest) {
         if (res === 'WON') {
           if (claimDailyReward(character.id, quest.id, today())) {
             daily = 'first';
@@ -100,11 +125,11 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
         // As poções pegas no chão já foram para a mão do herói; settleLoot soma o saque e desconta o que foi usado.
         settleLoot(character.id, loot, s.used);
       }
-      recordBattle({ characterId: character.id, questId: quest.id, result: res, turns: Math.round(s.t), practice });
+      if (quest) recordBattle({ characterId: character.id, questId: quest.id, result: res, turns: Math.round(s.t), practice });
       if (res === 'FLED') onExit('FLED');
       else window.setTimeout(() => setResult({ res, loot, daily }), 900);
     },
-    [practice, claimDailyReward, character.id, quest.id, quest.difficulty, settleLoot, recordBattle, onExit],
+    [practice, claimDailyReward, character.id, quest, settleLoot, recordBattle, onExit, addHuntPoints],
   );
 
   // Laço do jogo
@@ -114,7 +139,18 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
     if (!canvas || !fxCanvas) return;
     ended.current = false;
     setResult(null);
-    const s = createArena({ character, level, monster, items: practice ? { pocao_vida: 5, pocao_mana: 5, elixir: 1 } : wallet.items, seed: (Date.now() ^ (round * 7919)) >>> 0, practice, weaponRarity: armory?.rarity });
+    const common = { character, level, items: practice ? { pocao_vida: 5, pocao_mana: 5, elixir: 1 } : wallet.items, seed: (Date.now() ^ (round * 7919)) >>> 0, practice, weaponRarity: armory?.rarity, allocated: progress?.allocated, skillLevels: progress?.skillLevels, extra };
+    const day = today();
+    const huntToday = progress?.huntDay.date === day ? progress.huntDay.points : 0;
+    const s = monster
+      ? createArena({ ...common, monster })
+      : createHunt({
+          ...common,
+          capLeft: HUNT_RULES.dailyCap - huntToday,
+          progress: progress?.skillProgress ?? 0,
+          tickets: tickets.map(monsterFromQuest),
+          rewardable: tickets.filter((t) => rewardDays[`${character.id}:hunt:${t.id}`] !== day).map((t) => t.id),
+        });
     stateRef.current = s;
     setHud(hudOf(s));
     const renderer = new ArenaRenderer(canvas, appearance);
@@ -327,6 +363,10 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
         case 'item':
           fx.rise(at(s.hero.x, s.hero.y - 0.4), ITEMS[e.id].color, 12, 'sq', 22);
           break;
+        case 'skillPoint':
+          fx.text(e.lucky ? `Sorte! +${e.amount} ponto` : `+${e.amount} ponto de habilidade`, at(e.x, e.y), e.lucky ? '#7ef0ff' : '#ffd36b', e.lucky ? 22 : 18, 1300);
+          fx.rise(at(e.x, e.y), '#ffd36b', 10, 'star', 20);
+          break;
         case 'warn':
           setWarn(e.text);
           window.setTimeout(() => setWarn((w) => (w === e.text ? null : w)), 2200);
@@ -420,7 +460,7 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
   const hpPct = hud ? hud.hp / hud.maxHp : 1;
 
   return (
-    <div className="fixed inset-0 z-30 select-none overflow-hidden bg-[#120d09] font-fell text-parchment" role="dialog" aria-label={`Arena contra ${monster.archetype.name}`}>
+    <div className="fixed inset-0 z-30 select-none overflow-hidden bg-[#120d09] font-fell text-parchment" role="dialog" aria-label={monster ? `Arena contra ${monster.archetype.name}` : 'Campos de Caça'}>
       <div ref={wrapRef} className="absolute inset-0">
         <canvas
           ref={canvasRef}
@@ -437,7 +477,22 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
         <canvas ref={fxRef} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden />
       </div>
 
-      {/* Chefe */}
+      {/* Chefe (Torre) ou placar da caça */}
+      {hunting && hud?.hunt && (
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
+          <div className="hud-frame w-full max-w-xl px-3 py-1.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="truncate font-tome text-sm font-bold">Campos de Caça</p>
+              <span className="shrink-0 font-tome text-[11px] text-gilt">+{hud.hunt.earned} pontos · restam hoje {hud.hunt.capLeft}</span>
+            </div>
+            <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Próximo ponto de habilidade" aria-valuenow={Math.round(hud.hunt.progress * 100)} aria-valuemax={100}>
+              <div className="h-full bg-gradient-to-r from-[#c9a24a] to-[#f6e3a1] transition-[width] duration-150" style={{ width: `${hud.hunt.progress * 100}%` }} />
+            </div>
+            <p className="mt-0.5 text-[11px] italic text-parchment/65">Abates: {hud.hunt.kills} comuns · {hud.hunt.elites} elites · {hud.hunt.tickets} chamados</p>
+          </div>
+        </div>
+      )}
+      {monster && quest && (
       <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
         <div className="hud-frame w-full max-w-xl px-3 py-1.5">
           <div className="flex items-baseline justify-between gap-2">
@@ -450,6 +505,7 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
           <p className="mt-0.5 truncate text-[11px] italic text-parchment/65" title={quest.title}>Chamado: {quest.title}</p>
         </div>
       </div>
+      )}
 
       {/* Herói */}
       <div className="pointer-events-none absolute left-2 top-[78px] w-[min(46vw,260px)] sm:left-4 sm:top-4">
@@ -550,10 +606,10 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
       {paused && !result && (
         <Overlay>
           <p className="font-tome text-2xl font-bold text-gilt">Pausa</p>
-          <p className="mt-2 text-sm italic text-parchment/75">Fugir não tira nada; o monstro continua rondando a Torre.</p>
+          <p className="mt-2 text-sm italic text-parchment/75">{hunting ? 'Voltar guarda os pontos, moedas e itens desta caçada.' : 'Fugir não tira nada; o monstro continua rondando a Torre.'}</p>
           <div className="mt-4 flex justify-center gap-2">
             <button onClick={flee} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10">
-              <Footprints className="h-4 w-4" /> Fugir
+              <Footprints className="h-4 w-4" /> {hunting ? 'Voltar à vila' : 'Fugir'}
             </button>
             <button onClick={() => setPaused(false)} autoFocus className="flex items-center gap-1 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
               <Play className="h-4 w-4" /> Continuar
@@ -564,8 +620,18 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
 
       {result && (
         <Overlay>
-          <p className={`font-tome text-3xl font-bold ${result.res === 'WON' ? 'text-gilt' : 'text-[#ff9f6b]'}`}>{result.res === 'WON' ? 'Vitória!' : 'Derrota'}</p>
-          <p className="mt-2 text-[17px]">{result.res === 'WON' ? `${monster.archetype.name} foi derrotado.` : `${monster.archetype.name} venceu desta vez. Nada de XP foi perdido.`}</p>
+          {result.hunt ? (
+            <>
+              <p className="font-tome text-3xl font-bold text-gilt">{result.res === 'LOST' ? 'Você caiu' : 'Caçada encerrada'}</p>
+              <p className="mt-2 text-[17px]"><b className="text-gilt">+{result.hunt.earned} pontos de habilidade</b> para distribuir em Skills.</p>
+              <p className="mt-1 text-sm text-parchment/75">{result.hunt.kills} comuns · {result.hunt.elites} elites · {result.hunt.tickets} chamados</p>
+            </>
+          ) : (
+            <>
+              <p className={`font-tome text-3xl font-bold ${result.res === 'WON' ? 'text-gilt' : 'text-[#ff9f6b]'}`}>{result.res === 'WON' ? 'Vitória!' : 'Derrota'}</p>
+              <p className="mt-2 text-[17px]">{result.res === 'WON' ? `${monster?.archetype.name} foi derrotado.` : `${monster?.archetype.name} venceu desta vez. Nada de XP foi perdido.`}</p>
+            </>
+          )}
           {practice ? (
             <p className="mt-2 text-sm italic text-parchment/75">Treino: sem saque e sem gastar poções da bolsa.</p>
           ) : (
@@ -581,7 +647,7 @@ export default function ArenaScreen({ quest, character, level, practice, onExit 
           <p className="mt-3 text-xs italic text-parchment/65">A arena é recreativa: o XP do chamado só entra quando o Mestre validar a missão real.</p>
           <div className="mt-4 flex justify-center gap-2">
             <button onClick={() => { setRound((r) => r + 1); setPaused(false); }} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10">
-              <Swords className="h-4 w-4" /> Lutar de novo
+              <Swords className="h-4 w-4" /> {hunting ? 'Caçar de novo' : 'Lutar de novo'}
             </button>
             <button onClick={() => onExit(result.res)} autoFocus className="rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
               Voltar à vila

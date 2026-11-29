@@ -10,12 +10,73 @@ import { addLoot, ITEMS, STARTER_WALLET, type ItemId, type Loot, type Wallet } f
 import { CLASS_WEAPONS, canUpgrade, pendingWeaponRewards, type Rarity } from '../domain/weapons';
 import type { WeaponId } from '../domain/types';
 
+import { COMBAT_ATTRS, PDI_MILESTONE_POINTS, monthPoints, respecCost, sumAttrs, type CombatAttrs } from '../domain/attributes';
+import { SKILL_MAX, skillCost } from '../domain/skills';
+import { isUnlocked, powerById } from '../domain/powers';
+import { PDI_DRAFT } from '../domain/pdi';
+import { levelFromXp, totalXp } from '../domain/progression';
+import { GM_USER } from '../domain/seed';
+
+/** Progresso recreativo do herói: atributos distribuídos, níveis de habilidade e caça do dia. */
+export type Progress = {
+  allocated: Partial<CombatAttrs>;
+  respecs: number;
+  skillLevels: Record<string, number>;
+  /** Pontos de habilidade ainda não gastos. */
+  skillPoints: number;
+  skillRespecs: number;
+  /** Barra de progresso para o próximo ponto (0–1). */
+  skillProgress: number;
+  huntDay: { date: string; points: number };
+};
+export const EMPTY_PROGRESS: Progress = { allocated: {}, respecs: 0, skillLevels: {}, skillPoints: 0, skillRespecs: 0, skillProgress: 0, huntDay: { date: '', points: 0 } };
+
+/** Fechamento do mês lançado pelo Mestre: só o número de pontos (o motivo de faltas nunca é registrado). */
+export type MonthGrant = { id: string; characterId: string; month: string; points: number; grantedBy: string; at: string; claimedAt?: string };
+
+export function progressOf(progress: Record<string, Progress>, characterId: string): Progress {
+  return progress[characterId] ?? EMPTY_PROGRESS;
+}
+
+/** Pontos de atributo ganhos: meses resgatados + 3 por marco de PDI concluído (ou com missão aprovada). */
+export function attrPointsEarned(st: { monthGrants: MonthGrant[]; quests: Quest[] }, characterId: string): number {
+  const months = st.monthGrants.filter((g) => g.characterId === characterId && g.claimedAt).reduce((n, g) => n + g.points, 0);
+  const milestones = PDI_DRAFT.filter(
+    (m) => m.characterId === characterId && (m.status === 'CONCLUIDO' || (m.questId && st.quests.some((q) => q.id === m.questId && q.status === 'APPROVED'))),
+  ).length;
+  return months + milestones * PDI_MILESTONE_POINTS;
+}
+
+export function attrPointsFree(st: { monthGrants: MonthGrant[]; quests: Quest[]; progress: Record<string, Progress> }, characterId: string): number {
+  return attrPointsEarned(st, characterId) - sumAttrs(progressOf(st.progress, characterId).allocated);
+}
+
+import { PASS_SCORE, autoScore as examAutoScore, insigniaTier, type Attempt, type AttemptStatus, type Exam, type Telemetry } from '../domain/quiz';
+import { SEED_EXAMS } from '../domain/examsSeed';
+
+/** Todas as provas: banco inicial + criadas pelo Mestre. */
+export function allExams(customExams: Exam[]): Exam[] {
+  return [...SEED_EXAMS, ...customExams];
+}
+
+/** Pode fazer a prova? Precisa ter a insígnia do nível anterior e nenhuma tentativa pendente dela. */
+export function canTakeExam(st: { customExams: Exam[]; examAttempts: Attempt[] }, characterId: string, exam: Exam): boolean {
+  const exams = allExams(st.customExams);
+  const tier = insigniaTier(st.examAttempts, exams, characterId, exam.track);
+  const pending = st.examAttempts.some((a) => a.characterId === characterId && a.examId === exam.id && a.status === 'PENDING');
+  const approved = st.examAttempts.some((a) => a.characterId === characterId && a.examId === exam.id && a.status === 'APPROVED');
+  return !pending && !approved && exam.tier <= tier + 1;
+}
+
+/** Pacote do check-in mensal. */
+export const CHECKIN_PACK = { pocao_vida: 3, pocao_mana: 3, elixir: 1 } as const;
+
 /** Arsenal do herói: raridade de cada tipo de arma e missões cuja melhoria já foi usada. */
 export type Armory = { rarity: Partial<Record<WeaponId, Rarity>>; claimed: string[] };
 const EMPTY_ARMORY: Armory = { rarity: {}, claimed: [] };
 
 export const STORAGE_KEY = 'ti-quest:state';
-export const STORAGE_VERSION = 7;
+export const STORAGE_VERSION = 8;
 
 export type Session = { role: UserRole; characterId: string | null };
 
@@ -57,6 +118,14 @@ type GameState = {
   rewardDays: Record<string, string>;
   /** Arsenal de cada herói (raridade das armas). */
   armory: Record<string, Armory>;
+  /** Atributos, habilidades e caça de cada herói. */
+  progress: Record<string, Progress>;
+  /** Meses fechados pelo Mestre. */
+  monthGrants: MonthGrant[];
+  /** Provas criadas pelo Mestre (além do banco inicial). */
+  customExams: Exam[];
+  /** Provas enviadas, com respostas e telemetria, aguardando ou já validadas. */
+  examAttempts: Attempt[];
 
   loginAsPlayer: (characterId: string) => void;
   loginAsGameMaster: () => void;
@@ -75,6 +144,26 @@ type GameState = {
   buyItem: (characterId: string, itemId: ItemId, qty?: number) => boolean;
   /** Marca a recompensa diária do monstro de um chamado. Devolve false se já foi coletada hoje. */
   claimDailyReward: (characterId: string, questId: string, day: string) => boolean;
+  /** GM: fecha o mês para cada herói informando só as faltas injustificadas. Não altera meses já resgatados. */
+  closeMonth: (month: string, entries: { characterId: string; absences: number }[]) => number;
+  /** Jogador confirma o check-in do mês: recebe os pontos e o pacote de consumíveis. */
+  claimMonth: (characterId: string, grantId: string) => boolean;
+  /** Distribui pontos livres nos atributos. */
+  allocateAttrs: (characterId: string, delta: Partial<CombatAttrs>) => boolean;
+  /** Redistribui os atributos pagando moedas no Ferreiro. */
+  respecAttrs: (characterId: string) => boolean;
+  /** Sobe uma habilidade de nível gastando pontos de habilidade. */
+  upgradeSkill: (characterId: string, powerId: string) => boolean;
+  /** Zera os níveis de habilidade (devolve os pontos) pagando moedas. */
+  respecSkills: (characterId: string) => boolean;
+  /** Soma os pontos de habilidade ganhos na caça (o limite diário já vem aplicado pelo motor). */
+  addHuntPoints: (characterId: string, points: number, progress: number, day: string) => void;
+  /** Envia uma prova (nota automática ≥ 70%) para validação do Mestre. */
+  submitExam: (characterId: string, examId: string, answers: (number | string | null)[], telemetry: Telemetry) => Attempt | null;
+  /** GM: aprova, reprova ou pede para refazer. */
+  reviewExam: (attemptId: string, status: Exclude<AttemptStatus, 'PENDING'>, note?: string) => boolean;
+  /** GM: cria uma prova nova. */
+  addExam: (exam: Omit<Exam, 'id' | 'custom'>) => Exam | null;
   /** Usa a melhoria de uma missão aprovada numa arma da classe. Devolve false se não puder. */
   applyWeaponReward: (characterId: string, questId: string, weaponId: WeaponId) => boolean;
 
@@ -91,6 +180,10 @@ const initialData = () => ({
   wallets: {} as Record<string, Wallet>,
   rewardDays: {} as Record<string, string>,
   armory: {} as Record<string, Armory>,
+  progress: {} as Record<string, Progress>,
+  monthGrants: [] as MonthGrant[],
+  customExams: [] as Exam[],
+  examAttempts: [] as Attempt[],
 });
 
 export function armoryOf(armory: Record<string, Armory>, characterId: string): Armory {
@@ -210,6 +303,132 @@ export const useGame = create<GameState>()(
         return true;
       },
 
+      closeMonth: (month, entries) => {
+        if (get().session.role !== 'GAME_MASTER' || !/^\d{4}-\d{2}$/.test(month)) return 0;
+        let n = 0;
+        set((s) => {
+          const grants = [...s.monthGrants];
+          for (const e of entries) {
+            const i = grants.findIndex((g) => g.characterId === e.characterId && g.month === month);
+            if (i >= 0 && grants[i]!.claimedAt) continue;
+            const g: MonthGrant = { id: `mg_${month}_${e.characterId}`, characterId: e.characterId, month, points: monthPoints(e.absences), grantedBy: GM_USER.id, at: new Date().toISOString() };
+            if (i >= 0) grants[i] = g;
+            else grants.push(g);
+            n++;
+          }
+          return { monthGrants: grants };
+        });
+        return n;
+      },
+
+      claimMonth: (characterId, grantId) => {
+        const g = get().monthGrants.find((x) => x.id === grantId && x.characterId === characterId);
+        if (!g || g.claimedAt) return false;
+        set((s) => {
+          const w = walletOf(s.wallets, characterId);
+          const items = { ...w.items };
+          for (const [k, v] of Object.entries(CHECKIN_PACK) as [ItemId, number][]) items[k] += v;
+          return {
+            monthGrants: s.monthGrants.map((x) => (x.id === grantId ? { ...x, claimedAt: new Date().toISOString() } : x)),
+            wallets: { ...s.wallets, [characterId]: { gold: w.gold, items } },
+          };
+        });
+        return true;
+      },
+
+      allocateAttrs: (characterId, delta) => {
+        const st = get();
+        const add = COMBAT_ATTRS.reduce((n, k) => n + Math.max(0, Math.floor(delta[k] ?? 0)), 0);
+        if (add <= 0 || COMBAT_ATTRS.some((k) => (delta[k] ?? 0) < 0) || attrPointsFree(st, characterId) < add) return false;
+        const pr = progressOf(st.progress, characterId);
+        const allocated = { ...pr.allocated };
+        for (const k of COMBAT_ATTRS) allocated[k] = (allocated[k] ?? 0) + Math.floor(delta[k] ?? 0);
+        set((s) => ({ progress: { ...s.progress, [characterId]: { ...pr, allocated } } }));
+        return true;
+      },
+
+      respecAttrs: (characterId) => {
+        const st = get();
+        const pr = progressOf(st.progress, characterId);
+        const w = walletOf(st.wallets, characterId);
+        const cost = respecCost(pr.respecs);
+        if (sumAttrs(pr.allocated) === 0 || w.gold < cost) return false;
+        set((s) => ({
+          progress: { ...s.progress, [characterId]: { ...pr, allocated: {}, respecs: pr.respecs + 1 } },
+          wallets: { ...s.wallets, [characterId]: { ...w, gold: w.gold - cost } },
+        }));
+        return true;
+      },
+
+      upgradeSkill: (characterId, powerId) => {
+        const st = get();
+        const c = st.characters.find((x) => x.id === characterId);
+        const p = powerById(powerId);
+        if (!c || !p || p.classId !== c.classId || !isUnlocked(p, levelFromXp(totalXp(st.ledger, characterId)))) return false;
+        const pr = progressOf(st.progress, characterId);
+        const cur = pr.skillLevels[powerId] ?? 1;
+        const cost = skillCost(cur + 1);
+        if (cur >= SKILL_MAX || pr.skillPoints < cost) return false;
+        set((s) => ({ progress: { ...s.progress, [characterId]: { ...pr, skillPoints: pr.skillPoints - cost, skillLevels: { ...pr.skillLevels, [powerId]: cur + 1 } } } }));
+        return true;
+      },
+
+      respecSkills: (characterId) => {
+        const st = get();
+        const pr = progressOf(st.progress, characterId);
+        const w = walletOf(st.wallets, characterId);
+        const cost = respecCost(pr.skillRespecs);
+        let refund = 0;
+        for (const lvl of Object.values(pr.skillLevels)) for (let n = 2; n <= lvl; n++) refund += skillCost(n);
+        if (refund === 0 || w.gold < cost) return false;
+        set((s) => ({
+          progress: { ...s.progress, [characterId]: { ...pr, skillLevels: {}, skillPoints: pr.skillPoints + refund, skillRespecs: pr.skillRespecs + 1 } },
+          wallets: { ...s.wallets, [characterId]: { ...w, gold: w.gold - cost } },
+        }));
+        return true;
+      },
+
+      addHuntPoints: (characterId, points, progress, day) =>
+        set((s) => {
+          const pr = progressOf(s.progress, characterId);
+          const today = pr.huntDay.date === day ? pr.huntDay.points : 0;
+          return {
+            progress: {
+              ...s.progress,
+              [characterId]: { ...pr, skillPoints: pr.skillPoints + points, skillProgress: progress, huntDay: { date: day, points: today + points } },
+            },
+          };
+        }),
+
+      submitExam: (characterId, examId, answers, telemetry) => {
+        const st = get();
+        const exam = allExams(st.customExams).find((e) => e.id === examId);
+        if (!exam || !canTakeExam(st, characterId, exam)) return null;
+        const score = examAutoScore(exam, answers);
+        if (score < PASS_SCORE) return null;
+        const attempt: Attempt = {
+          id: `ex_${Date.now().toString(36)}_${st.examAttempts.length}`, characterId, examId, answers, autoScore: score,
+          status: 'PENDING', telemetry, at: new Date().toISOString(),
+        };
+        set((s) => ({ examAttempts: [...s.examAttempts, attempt] }));
+        return attempt;
+      },
+
+      reviewExam: (attemptId, status, note) => {
+        if (get().session.role !== 'GAME_MASTER') return false;
+        const a = get().examAttempts.find((x) => x.id === attemptId);
+        if (!a || a.status !== 'PENDING') return false;
+        set((s) => ({ examAttempts: s.examAttempts.map((x) => (x.id === attemptId ? { ...x, status, note: note?.trim() || undefined, reviewedAt: new Date().toISOString() } : x)) }));
+        return true;
+      },
+
+      addExam: (input) => {
+        if (get().session.role !== 'GAME_MASTER' || !input.title.trim() || input.questions.length === 0) return null;
+        const exam: Exam = { ...input, title: input.title.trim(), id: `custom_${Date.now().toString(36)}`, custom: true };
+        set((s) => ({ customExams: [...s.customExams, exam] }));
+        return exam;
+      },
+
       resetDemo: () => set(initialData()),
     }),
     {
@@ -219,11 +438,14 @@ export const useGame = create<GameState>()(
       partialize: (s) => ({
         session: s.session, characters: s.characters, quests: s.quests, ledger: s.ledger, grimoire: s.grimoire,
         battles: s.battles, wallets: s.wallets, rewardDays: s.rewardDays, armory: s.armory,
+        progress: s.progress, monthGrants: s.monthGrants, customExams: s.customExams, examAttempts: s.examAttempts,
       }),
       // v4/v5 → v6: classes novas (mapeia as antigas), bolsas e recompensas diárias. Batalhas por turno são descartadas.
       migrate: (persisted, version) => {
-        // v6 → v7: só acrescenta o arsenal (armas por herói).
-        if (version === 6) return { ...(persisted as object), armory: {} } as unknown as GameState;
+        // v7 → v8: progresso (atributos, habilidades, caça) e meses fechados.
+        if (version === 7) return { ...(persisted as object), progress: {}, monthGrants: [], customExams: [], examAttempts: [] } as unknown as GameState;
+        // v6 → v7 (+ v8): arsenal, progresso e meses.
+        if (version === 6) return { ...(persisted as object), armory: {}, progress: {}, monthGrants: [], customExams: [], examAttempts: [] } as unknown as GameState;
         if (version === 4 || version === 5) {
           const p = persisted as Partial<GameState>;
           return {
@@ -233,6 +455,10 @@ export const useGame = create<GameState>()(
             wallets: {},
             rewardDays: {},
             armory: {},
+            progress: {},
+            monthGrants: [],
+            customExams: [],
+            examAttempts: [],
           } as unknown as GameState;
         }
         return (version === STORAGE_VERSION ? persisted : initialData()) as GameState;

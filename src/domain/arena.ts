@@ -10,9 +10,12 @@
  * Por desempenho, `step` altera o estado recebido.
  */
 import { CLASSES } from './classes';
-import { computeAttributes } from './progression';
+import { combatStats, totalAttrs, type CombatAttrs } from './attributes';
+import { scaleEffect, skillCooldownMult, skillManaMult } from './skills';
 import { isUnlocked, powerById, powersOf, type Power, type PowerEffect } from './powers';
 import { ITEMS, STARTER_WALLET, type Inventory, type ItemId, type Loot } from './items';
+import { HUNT_RULES } from './skills';
+import { ARCHETYPES } from './monsters';
 import type { Monster, MonsterArchetype } from './monsters';
 import type { AttributeId, Character, ClassId, Element, Weapon, WeaponId } from './types';
 import { equippedWeapon, weaponStats, type Rarity } from './weapons';
@@ -21,6 +24,8 @@ export type Vec = { x: number; y: number };
 
 /** Tamanho da arena em casas. */
 export const ARENA = { w: 18, h: 11 } as const;
+/** Tamanho do mapa de caça. */
+export const HUNT_MAP = { w: 34, h: 22 } as const;
 
 /** Números do combate [PROPOSTO — balancear no piloto]. */
 export const RULES = {
@@ -131,13 +136,30 @@ export type HeroState = {
   slowMult: number;
   powerIds: string[];
   items: Inventory;
-  /** Multiplicador de dano vindo de atributo e nível. */
-  power: number;
+  /** Multiplicador do ataque básico (atributo da arma + nível). */
+  basicMult: number;
+  /** Multiplicador de dano, cura e escudo dos poderes (Inteligência + nível). */
+  powerMult: number;
+  critBonus: number;
+  attackSpeedMult: number;
+  rollCdMult: number;
+  damageReduction: number;
+  /** Nível de cada habilidade (1–10). */
+  skillLevels: Record<string, number>;
+  speedMult: number;
+  /** Bônus de saque raro (insígnias). */
+  lootLuck: number;
 };
 
 export type EnemyState = {
   id: string;
-  kind: 'boss' | 'minion';
+  /** boss = chamado na Torre; elite = monstro forte da caça (ou chamado no mapa); minion/common = monstros fracos. */
+  kind: 'boss' | 'minion' | 'elite' | 'common';
+  /** Missão (chamado) que este monstro representa, na caça. */
+  questId?: string;
+  /** Na caça, os monstros só perseguem quando o herói chega perto ou ataca. */
+  aggro: boolean;
+  wander: Vec;
   archetype: MonsterArchetype;
   x: number;
   y: number;
@@ -252,6 +274,7 @@ export type ArenaEvent =
   | { t: 'perfect'; x: number; y: number }
   | { t: 'spawnWarn'; x: number; y: number }
   | { t: 'telegraph'; name: string; critical: boolean }
+  | { t: 'skillPoint'; x: number; y: number; amount: number; lucky: boolean }
   | { t: 'cast'; powerId: string; x: number; y: number; tx: number; ty: number; color: string }
   | { t: 'nova'; x: number; y: number; r: number; color: string }
   | { t: 'cone'; x: number; y: number; dir: Vec; range: number; angle: number; color: string }
@@ -273,7 +296,28 @@ export type ArenaEvent =
 
 export type ArenaPhase = 'fight' | 'won' | 'lost';
 
+export type HuntState = {
+  /** Pontos de habilidade que ainda podem ser ganhos hoje (limite diário). */
+  capLeft: number;
+  /** Barra para o próximo ponto (0–1). */
+  progress: number;
+  /** Pontos ganhos nesta caçada. */
+  earned: number;
+  kills: { common: number; elite: number; ticket: number };
+  /** Chamados (missões) derrotados nesta caçada que dão recompensa hoje. */
+  ticketKills: string[];
+  /** Chamados que ainda podem dar recompensa hoje. */
+  rewardable: string[];
+  respawnT: number;
+  eliteT: number;
+};
+
 export type ArenaState = {
+  /** 'boss' = monstro de um chamado na Torre; 'hunt' = mapa de caça. */
+  mode: 'boss' | 'hunt';
+  w: number;
+  h: number;
+  hunt?: HuntState;
   t: number;
   rng: number;
   nextId: number;
@@ -327,15 +371,26 @@ export function createArena(opts: {
   character: Character; level: number; monster: Monster; items?: Inventory; seed?: number; practice?: boolean;
   /** Raridade de cada arma do herói (o que não estiver aqui é comum). */
   weaponRarity?: Partial<Record<WeaponId, Rarity>>;
+  /** Pontos distribuídos nos atributos de combate (somados à base da classe). */
+  allocated?: Partial<CombatAttrs>;
+  /** Nível de cada habilidade (1–10). */
+  skillLevels?: Record<string, number>;
+  /** Bônus fixos extras (insígnias), em fração. */
+  extra?: { critBonus?: number; damageReduction?: number; speed?: number; lootLuck?: number };
 }): ArenaState {
   const { character, level, monster, practice = false } = opts;
   const cls = CLASSES[character.classId];
-  const attrs = computeAttributes(character, level);
-  const mod = Math.floor(attrs[ELEMENT_ATTRIBUTE[cls.element]] / 20);
-  const maxHp = heroMaxHp(level);
-  const maxMana = heroMaxMana(level);
+  const wid = equippedWeapon(character.classId, character.weapon);
+  const cs = combatStats(totalAttrs(character.classId, opts.allocated), wid);
+  const lvlMult = 1 + (Math.max(1, level) - 1) * 0.05;
+  const maxHp = heroMaxHp(level) + cs.bonusHp;
+  const maxMana = heroMaxMana(level) + cs.bonusMana;
+  void cls;
   const boss = makeEnemy('boss', monster.archetype, ARENA.w * 0.75, ARENA.h / 2, monster.maxHp, monster.damage, 'boss');
   return {
+    mode: 'boss',
+    w: ARENA.w,
+    h: ARENA.h,
     t: 0,
     rng: (opts.seed ?? 1) >>> 0,
     nextId: 1,
@@ -346,10 +401,7 @@ export function createArena(opts: {
       name: character.employeeDisplayName,
       classId: character.classId,
       level,
-      weapon: (() => {
-        const wid = equippedWeapon(character.classId, character.weapon);
-        return weaponStats(character.classId, wid, opts.weaponRarity?.[wid] ?? 'comum');
-      })(),
+      weapon: weaponStats(character.classId, wid, opts.weaponRarity?.[wid] ?? 'comum'),
       x: ARENA.w * 0.22,
       y: ARENA.h / 2,
       hp: maxHp,
@@ -380,7 +432,15 @@ export function createArena(opts: {
       slowMult: 1,
       powerIds: powersOf(character.classId).filter((p) => practice || isUnlocked(p, level)).map((p) => p.id),
       items: { ...(opts.items ?? STARTER_WALLET.items) },
-      power: 1 + mod * 0.08 + (Math.max(1, level) - 1) * 0.07,
+      basicMult: cs.basicMult * lvlMult,
+      powerMult: cs.powerMult * lvlMult,
+      critBonus: cs.critBonus + (opts.extra?.critBonus ?? 0),
+      attackSpeedMult: cs.attackSpeed,
+      rollCdMult: cs.rollCooldownMult,
+      damageReduction: Math.min(0.6, cs.damageReduction + (opts.extra?.damageReduction ?? 0)),
+      skillLevels: { ...(opts.skillLevels ?? {}) },
+      speedMult: 1 + (opts.extra?.speed ?? 0),
+      lootLuck: opts.extra?.lootLuck ?? 0,
     },
     enemies: [boss],
     projectiles: [],
@@ -399,13 +459,14 @@ export function createArena(opts: {
 }
 
 function makeEnemy(kind: EnemyState['kind'], archetype: MonsterArchetype, x: number, y: number, hp: number, damage: number, id: string): EnemyState {
-  const boss = kind === 'boss';
+  const boss = kind === 'boss' || kind === 'elite';
   return {
     id, kind, archetype, x, y,
     r: boss ? 0.75 : 0.32,
     hp, maxHp: hp, damage,
     speed: boss ? archetype.speed : 2.5,
     state: 'chase', stateT: 0, attack: null, lastPattern: null, dotAcc: 0, dotShowAt: 0,
+    aggro: kind === 'boss' || kind === 'minion', wander: { x: 0, y: 0 },
     attackCd: boss ? 1.2 : 0.8,
     criticalT: RULES.criticalEvery,
     specialT: 5,
@@ -466,17 +527,18 @@ function id(s: ArenaState) {
 function damageEnemy(s: ArenaState, e: EnemyState, base: number, element: Element | null, opts: { crit?: boolean; scale?: boolean } = {}): number {
   if (e.hp <= 0) return 0;
   const h = s.hero;
-  let amount = base * (opts.scale === false ? 1 : h.power * buffSum(h, 'damage', s.t));
+  let amount = base * (opts.scale === false ? 1 : buffSum(h, 'damage', s.t));
   const weak = !!element && element === e.archetype.weakness;
   if (weak) amount *= RULES.weaknessMult;
   if (e.markUntil > s.t) amount *= RULES.markMult;
-  const crit = opts.crit ?? rand(s) < RULES.critChance + buffMax(h, 'crit', s.t);
+  const crit = opts.crit ?? rand(s) < RULES.critChance + h.critBonus + buffMax(h, 'crit', s.t);
   if (crit) amount *= RULES.critMult;
   const dealt = Math.max(1, Math.round(amount));
   e.hp = Math.max(0, e.hp - dealt);
   e.hitFlash = 0.12;
+  e.aggro = true;
   s.events.push({ t: 'hit', x: e.x, y: e.y - e.r, amount: dealt, target: 'enemy', crit, weak });
-  if (crit && e.kind === 'boss') s.events.push({ t: 'hitstop', secs: 0.045, scale: 0.05 });
+  if (crit && (e.kind === 'boss' || e.kind === 'elite')) s.events.push({ t: 'hitstop', secs: 0.045, scale: 0.05 });
   if (e.hp <= 0) killEnemy(s, e);
   return dealt;
 }
@@ -513,7 +575,7 @@ function damageHero(s: ArenaState, amount: number, from?: Vec & { kind?: EnemySt
     return false;
   }
   if (h.invulnUntil > s.t) return false;
-  let a = amount * (1 - buffMax(h, 'armor', s.t));
+  let a = amount * (1 - buffMax(h, 'armor', s.t)) * (1 - h.damageReduction);
   let absorbed = 0;
   if (h.shield > 0 && h.shieldUntil > s.t) {
     absorbed = Math.min(h.shield, a);
@@ -538,23 +600,30 @@ function damageHero(s: ArenaState, amount: number, from?: Vec & { kind?: EnemySt
 }
 
 function killEnemy(s: ArenaState, e: EnemyState) {
-  s.events.push({ t: 'death', x: e.x, y: e.y, boss: e.kind === 'boss' });
+  s.events.push({ t: 'death', x: e.x, y: e.y, boss: e.kind === 'boss' || e.kind === 'elite' });
   s.kills += 1;
-  if (e.kind === 'minion') {
+  if (s.hunt) huntReward(s, e);
+  if (e.kind === 'elite') {
+    drop(s, e.x, e.y, 'gold', 6 + Math.floor(rand(s) * 6));
+    if (rand(s) < 0.3 + s.hero.lootLuck) drop(s, e.x + 0.4, e.y, rand(s) < 0.5 ? 'pocao_vida' : 'pocao_mana', 1);
+    if (rand(s) < 0.04 + s.hero.lootLuck) drop(s, e.x - 0.4, e.y, 'elixir', 1);
+  }
+  if (e.kind === 'minion' || e.kind === 'common') {
     drop(s, e.x, e.y, 'gold', 1 + Math.floor(rand(s) * 3));
     const r = rand(s);
-    if (r < 0.06) drop(s, e.x + 0.3, e.y, 'pocao_vida', 1);
-    else if (r < 0.12) drop(s, e.x + 0.3, e.y, 'pocao_mana', 1);
+    const luck = s.hero.lootLuck;
+    if (r < 0.06 + luck) drop(s, e.x + 0.3, e.y, 'pocao_vida', 1);
+    else if (r < 0.12 + luck * 2) drop(s, e.x + 0.3, e.y, 'pocao_mana', 1);
   }
 }
 
 function drop(s: ArenaState, x: number, y: number, kind: Pickup['kind'], amount: number) {
-  s.pickups.push({ id: id(s), x: clamp(x, 0.5, ARENA.w - 0.5), y: clamp(y, 0.5, ARENA.h - 0.5), kind, amount, born: s.t });
+  s.pickups.push({ id: id(s), x: clamp(x, 0.5, s.w - 0.5), y: clamp(y, 0.5, s.h - 0.5), kind, amount, born: s.t });
 }
 
 function applyHitEffects(s: ArenaState, e: EnemyState, p: { dot?: { dps: number; secs: number }; slow?: { mult: number; secs: number }; root?: number; mark?: number; stun?: number }) {
   if (e.hp <= 0) return;
-  if (p.dot) e.dots.push({ dps: p.dot.dps * s.hero.power, until: s.t + p.dot.secs });
+  if (p.dot) e.dots.push({ dps: p.dot.dps, until: s.t + p.dot.secs });
   if (p.slow) {
     e.slowMult = Math.min(e.slowUntil > s.t ? e.slowMult : 1, p.slow.mult);
     e.slowUntil = Math.max(e.slowUntil, s.t + p.slow.secs);
@@ -566,7 +635,7 @@ function applyHitEffects(s: ArenaState, e: EnemyState, p: { dot?: { dps: number;
   if (p.mark) e.markUntil = Math.max(e.markUntil, s.t + p.mark);
   if (p.stun) {
     // Chefes resistem: atordoamento pela metade e o golpe crítico em preparo é cancelado.
-    const secs = e.kind === 'boss' ? p.stun * 0.5 : p.stun;
+    const secs = e.kind === 'boss' || e.kind === 'elite' ? p.stun * 0.5 : p.stun;
     e.stunUntil = Math.max(e.stunUntil, s.t + secs);
     if (e.state === 'windup') {
       e.state = 'recover';
@@ -602,7 +671,7 @@ function basicAttack(s: ArenaState, target: Vec) {
   const step = h.combo.until >= s.t ? (h.combo.step % 3) + 1 : 1;
   const c = COMBO[step - 1]!;
   const finisher = step === 3;
-  const aspd = buffSum(h, 'attackSpeed', s.t);
+  const aspd = buffSum(h, 'attackSpeed', s.t) * h.attackSpeedMult;
   h.attackCd = (w.interval * c.next) / aspd;
   h.combo = { step, until: s.t + h.attackCd + COMBO_WINDOW };
   h.anim = { name: 'attack', start: s.t, dur: Math.min(0.45, (w.interval / aspd) * 0.9) };
@@ -617,7 +686,7 @@ function basicAttack(s: ArenaState, target: Vec) {
     for (const e of [...s.enemies]) {
       if (!inCone(h, d, e, w.reach + c.reach + (heavy ? 0.4 : 0) + e.r, c.angle + (heavy ? 40 : 0))) continue;
       hit = true;
-      damageEnemy(s, e, w.damage * c.mult, cls.element, { crit });
+      damageEnemy(s, e, w.damage * c.mult * h.basicMult, cls.element, { crit });
       if (w.epic && w.id === 'maca_escudo') healHero(s, 2);
       if (finisher) {
         knock(e, h, 1.3);
@@ -637,7 +706,7 @@ function basicAttack(s: ArenaState, target: Vec) {
     const speed = w.projectile === 'flecha' || w.projectile === 'virote' ? 13 : 10;
     s.projectiles.push({
       id: id(s), owner: 'hero', kind: w.projectile ?? 'orbe', color: cls.hex, x: h.x + d.x * 0.4, y: h.y + d.y * 0.4 - 0.3,
-      vx: d.x * speed, vy: d.y * speed, r: finisher ? 0.34 : 0.22, life: w.reach / speed, damage: w.damage * c.mult, element: cls.element,
+      vx: d.x * speed, vy: d.y * speed, r: finisher ? 0.34 : 0.22, life: w.reach / speed, damage: w.damage * c.mult * h.basicMult, element: cls.element,
       pierce: finisher || (w.epic && (w.id === 'arco_longo' || w.id === 'besta')), homing: false, hit: [],
       ...(w.projectile === 'frasco' ? { explode: (finisher ? 1.6 : 1.1) + (w.epic ? 0.5 : 0) } : {}),
       ...(w.epic && w.id === 'cajado' ? { explode: 0.9 } : {}),
@@ -653,7 +722,7 @@ function startRoll(s: ArenaState, move: Vec) {
   const h = s.hero;
   const dir = len(move) > 0.1 ? norm(move) : h.aim;
   h.roll = { start: s.t, dir, perfect: false };
-  h.rollCd = s.t + RULES.rollCooldown;
+  h.rollCd = s.t + RULES.rollCooldown * h.rollCdMult;
   h.anim = { name: 'roll', start: s.t, dur: RULES.rollTime };
   h.kb = { x: 0, y: 0 };
   s.events.push({ t: 'roll', x: h.x, y: h.y, dir });
@@ -676,21 +745,30 @@ function inCone(from: Vec, d: Vec, e: Vec, range: number, angleDeg: number): boo
 export function canCast(s: ArenaState, powerId: string): boolean {
   const p = powerById(powerId);
   const h = s.hero;
-  return !!p && s.phase === 'fight' && h.powerIds.includes(powerId) && (h.cooldowns[powerId] ?? 0) <= s.t && h.mana >= p.mana && h.stunUntil <= s.t;
+  return !!p && s.phase === 'fight' && h.powerIds.includes(powerId) && (h.cooldowns[powerId] ?? 0) <= s.t && h.mana >= powerCost(s, p) && h.stunUntil <= s.t;
+}
+
+/** Custo de mana do poder no nível atual da habilidade. */
+export function powerCost(s: ArenaState, p: Power): number {
+  return Math.round(p.mana * skillManaMult(s.hero.skillLevels[p.id] ?? 1));
+}
+export function powerCooldown(s: ArenaState, p: Power): number {
+  return p.cooldown * skillCooldownMult(s.hero.skillLevels[p.id] ?? 1);
 }
 
 function cast(s: ArenaState, p: Power, input: ArenaInput) {
   const h = s.hero;
-  h.mana -= p.mana;
-  h.cooldowns[p.id] = s.t + p.cooldown;
+  h.mana -= powerCost(s, p);
+  h.cooldowns[p.id] = s.t + powerCooldown(s, p);
   h.anim = { name: 'cast', start: s.t, dur: 0.45 };
   const raw = aimPoint(s, input);
   const d = norm({ x: raw.x - h.x, y: raw.y - h.y });
   const dd = d.x === 0 && d.y === 0 ? h.aim : d;
   const range = Math.min(8, dist(h, raw));
-  const target = { x: clamp(h.x + dd.x * range, 0.5, ARENA.w - 0.5), y: clamp(h.y + dd.y * range, 0.5, ARENA.h - 0.5) };
+  const target = { x: clamp(h.x + dd.x * range, 0.5, s.w - 0.5), y: clamp(h.y + dd.y * range, 0.5, s.h - 0.5) };
   s.events.push({ t: 'cast', powerId: p.id, x: h.x, y: h.y, tx: target.x, ty: target.y, color: p.color });
-  for (const fx of p.effects) applyEffect(s, p, fx, dd, target);
+  const lvl = h.skillLevels[p.id] ?? 1;
+  for (const fx of p.effects) applyEffect(s, p, scaleEffect(fx, lvl, h.powerMult), dd, target);
 }
 
 function applyEffect(s: ArenaState, p: Power, fx: PowerEffect, d: Vec, target: Vec) {
@@ -745,8 +823,8 @@ function applyEffect(s: ArenaState, p: Power, fx: PowerEffect, d: Vec, target: V
     case 'dash': {
       const dir = len(s.lastMove ?? { x: 0, y: 0 }) > 0.1 && !fx.damage ? norm(s.lastMove!) : d;
       const from = { x: h.x, y: h.y };
-      h.x = clamp(h.x + dir.x * fx.distance, 0.5, ARENA.w - 0.5);
-      h.y = clamp(h.y + dir.y * fx.distance, 0.5, ARENA.h - 0.5);
+      h.x = clamp(h.x + dir.x * fx.distance, 0.5, s.w - 0.5);
+      h.y = clamp(h.y + dir.y * fx.distance, 0.5, s.h - 0.5);
       s.events.push({ t: 'dash', x: from.x, y: from.y, tx: h.x, ty: h.y, color: p.color });
       if (fx.damage) for (const e of [...s.enemies]) if (distToSegment(e, from, h) < e.r + 0.6) damageEnemy(s, e, fx.damage, p.element);
       break;
@@ -755,14 +833,14 @@ function applyEffect(s: ArenaState, p: Power, fx: PowerEffect, d: Vec, target: V
       h.buffs.push({ until: s.t + fx.secs, damage: fx.damage, speed: fx.speed, attackSpeed: fx.attackSpeed, crit: fx.crit, armor: fx.armor });
       break;
     case 'shield':
-      h.shield = Math.max(h.shieldUntil > s.t ? h.shield : 0, 0) + fx.amount * h.power;
+      h.shield = Math.max(h.shieldUntil > s.t ? h.shield : 0, 0) + fx.amount;
       h.shieldUntil = s.t + fx.secs;
       h.reflect = fx.reflect ?? 0;
-      s.events.push({ t: 'shield', x: h.x, y: h.y, amount: Math.round(fx.amount * h.power) });
+      s.events.push({ t: 'shield', x: h.x, y: h.y, amount: Math.round(fx.amount) });
       break;
     case 'heal':
       if (fx.amount > 0) healHero(s, h.maxHp * fx.amount);
-      if (fx.hot) h.hots.push({ perSec: fx.hot.perSec * h.power, until: s.t + fx.hot.secs });
+      if (fx.hot) h.hots.push({ perSec: fx.hot.perSec, until: s.t + fx.hot.secs });
       break;
     case 'mana':
       gainMana(s, fx.amount);
@@ -770,8 +848,8 @@ function applyEffect(s: ArenaState, p: Power, fx: PowerEffect, d: Vec, target: V
     case 'summon':
       for (let i = 0; i < (fx.count ?? 1); i++) {
         const a = (i / (fx.count ?? 1)) * Math.PI * 2 + Math.PI / 2;
-        const x = clamp(h.x + Math.cos(a) * 0.9, 0.5, ARENA.w - 0.5);
-        const y = clamp(h.y + Math.sin(a) * 0.9, 0.5, ARENA.h - 0.5);
+        const x = clamp(h.x + Math.cos(a) * 0.9, 0.5, s.w - 0.5);
+        const y = clamp(h.y + Math.sin(a) * 0.9, 0.5, s.h - 0.5);
         s.summons.push({ id: id(s), kind: fx.kind, x, y, until: s.t + fx.secs, damage: fx.damage, every: fx.every, range: fx.range, cd: 0.3, color: p.color, dir: 'right' });
         s.events.push({ t: 'summon', x, y, kind: fx.kind });
       }
@@ -789,7 +867,7 @@ function distToSegment(p: Vec, a: Vec, b: Vec): number {
 
 function knock(e: EnemyState, from: Vec, power: number) {
   const d = norm({ x: e.x - from.x, y: e.y - from.y });
-  const k = e.kind === 'boss' ? power * 0.35 : power;
+  const k = e.kind === 'boss' || e.kind === 'elite' ? power * 0.35 : power;
   e.kb = { x: d.x * k * 6, y: d.y * k * 6 };
 }
 
@@ -856,7 +934,7 @@ const PATTERN_NAME: Record<PatternId, string> = {
 function enemyThink(s: ArenaState, e: EnemyState, dt: number) {
   const h = s.hero;
   const a = e.archetype;
-  const boss = e.kind === 'boss';
+  const boss = e.kind === 'boss' || e.kind === 'elite';
   // Empurrão
   if (len(e.kb) > 0.05) {
     e.x += e.kb.x * dt;
@@ -884,6 +962,27 @@ function enemyThink(s: ArenaState, e: EnemyState, dt: number) {
   const d = len(toHero);
   const nd = norm(toHero);
 
+  // Caça: passeia até o herói chegar perto (ou atacar); depois persegue e só desiste se ele for longe.
+  if (!e.aggro) {
+    if (d < (e.kind === 'elite' ? 7 : 5.5)) e.aggro = true;
+    else {
+      e.specialT -= dt;
+      if (e.specialT <= 0) {
+        e.specialT = 1.5 + rand(s) * 2;
+        const a = rand(s) * Math.PI * 2;
+        e.wander = rand(s) < 0.35 ? { x: 0, y: 0 } : { x: Math.cos(a), y: Math.sin(a) };
+      }
+      e.x += e.wander.x * e.speed * 0.35 * dt;
+      e.y += e.wander.y * e.speed * 0.35 * dt;
+      return;
+    }
+  } else if (s.mode === 'hunt' && e.kind !== 'boss' && d > 14) {
+    e.aggro = false;
+    e.state = 'chase';
+    e.attack = null;
+    return;
+  }
+
   if (e.state === 'windup' && e.attack) {
     e.stateT -= dt;
     if (e.stateT <= 0) resolveEnemyAttack(s, e);
@@ -900,11 +999,11 @@ function enemyThink(s: ArenaState, e: EnemyState, dt: number) {
     e.criticalT -= dt;
     e.specialT -= dt;
     if (e.criticalT <= 0) {
-      e.criticalT = RULES.criticalEvery;
+      e.criticalT = e.kind === 'elite' ? RULES.criticalEvery * 1.6 : RULES.criticalEvery;
       startCritical(s, e);
       return;
     }
-    if (e.specialT <= 0) {
+    if (e.specialT <= 0 && e.kind === 'boss') {
       e.specialT = 7;
       special(s, e);
     }
@@ -1003,8 +1102,8 @@ function startPattern(s: ArenaState, e: EnemyState, id: PatternId) {
       const lead = s.lastMove ?? { x: 0, y: 0 };
       shapes = [0, 1.6, -1.2].map((k, i) => ({
         shape: 'circle' as const,
-        x: clamp(h.x + lead.x * k * 1.2 + (i === 2 ? 1 : 0), 0.6, ARENA.w - 0.6),
-        y: clamp(h.y + lead.y * k * 1.2 + (i === 2 ? -0.8 : 0), 0.6, ARENA.h - 0.6),
+        x: clamp(h.x + lead.x * k * 1.2 + (i === 2 ? 1 : 0), 0.6, s.w - 0.6),
+        y: clamp(h.y + lead.y * k * 1.2 + (i === 2 ? -0.8 : 0), 0.6, s.h - 0.6),
         r: 1.1,
       }));
       break;
@@ -1018,20 +1117,21 @@ function startCritical(s: ArenaState, e: EnemyState) {
   const h = s.hero;
   const a = e.archetype;
   let shapes: Shape[];
-  if (KIT[a.id].critical === 'safe') {
+  const safe = KIT[a.id].critical === 'safe' && e.kind === 'boss';
+  if (safe) {
     // Arena inteira perigosa, menos dois círculos seguros longe do monstro.
     const safes = [0, 1].map((i) => {
-      const x = clamp(1.5 + rand(s) * (ARENA.w - 3), 1.5, ARENA.w - 1.5);
-      const y = clamp(1.5 + rand(s) * (ARENA.h - 3), 1.5, ARENA.h - 1.5);
-      return Math.hypot(x - e.x, y - e.y) < 3 ? { x: ARENA.w - x, y: ARENA.h - y, r: 1.5 } : { x, y, r: i ? 1.3 : 1.5 };
+      const x = clamp(1.5 + rand(s) * (s.w - 3), 1.5, s.w - 1.5);
+      const y = clamp(1.5 + rand(s) * (s.h - 3), 1.5, s.h - 1.5);
+      return Math.hypot(x - e.x, y - e.y) < 3 ? { x: s.w - x, y: s.h - y, r: 1.5 } : { x, y, r: i ? 1.3 : 1.5 };
     });
     shapes = [{ shape: 'safe', safes }];
   } else {
     shapes = [{ shape: 'circle', x: h.x, y: h.y, r: 2.6 }];
   }
-  startAttack(e, { pattern: 'critical', name: a.criticalName, kind: 'heavy', shapes, mult: RULES.criticalMult, total: KIT[a.id].critical === 'safe' ? 1.8 : 1.3, critical: true });
+  startAttack(e, { pattern: 'critical', name: a.criticalName, kind: 'heavy', shapes, mult: RULES.criticalMult, total: safe ? 1.8 : 1.3, critical: true });
   s.events.push({ t: 'telegraph', name: a.criticalName, critical: true });
-  s.events.push({ t: 'warn', text: KIT[a.id].critical === 'safe' ? `${a.name} prepara ${a.criticalName}! Corra para um círculo seguro.` : `${a.name} prepara ${a.criticalName}! Saia do círculo.` });
+  s.events.push({ t: 'warn', text: safe ? `${a.name} prepara ${a.criticalName}! Corra para um círculo seguro.` : `${a.name} prepara ${a.criticalName}! Saia do círculo.` });
 }
 
 function resolveEnemyAttack(s: ArenaState, e: EnemyState) {
@@ -1040,7 +1140,7 @@ function resolveEnemyAttack(s: ArenaState, e: EnemyState) {
   e.state = 'recover';
   e.attack = null;
   e.stateT = atk.critical ? 0.9 : atk.kind === 'heavy' ? 0.55 : 0.35;
-  e.attackCd = e.kind === 'boss' ? 0.7 + rand(s) * 0.6 : 1.1;
+  e.attackCd = e.kind === 'boss' || e.kind === 'elite' ? 0.7 + rand(s) * 0.6 : 1.1;
   if (atk.kind === 'ranged') {
     const sh = atk.shapes[0]!;
     const base = sh.shape === 'line' ? Math.atan2(sh.dir.y, sh.dir.x) : 0;
@@ -1059,8 +1159,8 @@ function resolveEnemyAttack(s: ArenaState, e: EnemyState) {
     const sh = atk.shapes[0]!;
     if (sh.shape === 'line') {
       s.events.push({ t: 'dash', x: e.x, y: e.y, tx: e.x + sh.dir.x * sh.length, ty: e.y + sh.dir.y * sh.length, color: e.archetype.color });
-      e.x = clamp(e.x + sh.dir.x * sh.length, e.r, ARENA.w - e.r);
-      e.y = clamp(e.y + sh.dir.y * sh.length, e.r, ARENA.h - e.r);
+      e.x = clamp(e.x + sh.dir.x * sh.length, e.r, s.w - e.r);
+      e.y = clamp(e.y + sh.dir.y * sh.length, e.r, s.h - e.r);
     }
   }
   const hit = atk.shapes.some((sh) => inShape(sh, h, RULES.heroRadius * 0.6));
@@ -1072,7 +1172,7 @@ function resolveEnemyAttack(s: ArenaState, e: EnemyState) {
     for (const sh of atk.shapes) {
       if (sh.shape === 'circle') s.events.push({ t: 'strike', x: sh.x, y: sh.y, r: sh.r, color: atk.critical ? '#ff3b3b' : e.archetype.color });
       else if (sh.shape === 'ring') s.events.push({ t: 'nova', x: sh.x, y: sh.y, r: sh.r1, color: e.archetype.color });
-      else if (sh.shape === 'safe') s.events.push({ t: 'strike', x: ARENA.w / 2, y: ARENA.h / 2, r: ARENA.w, color: '#ff3b3b' });
+      else if (sh.shape === 'safe') s.events.push({ t: 'strike', x: s.w / 2, y: s.h / 2, r: s.w, color: '#ff3b3b' });
       else if (sh.shape === 'line' && atk.pattern === 'beam') s.events.push({ t: 'dash', x: sh.x, y: sh.y, tx: sh.x + sh.dir.x * sh.length, ty: sh.y + sh.dir.y * sh.length, color: e.archetype.color });
     }
   }
@@ -1083,8 +1183,8 @@ function special(s: ArenaState, e: EnemyState) {
   switch (e.archetype.special) {
     case 'blink': {
       const a = rand(s) * Math.PI * 2;
-      const tx = clamp(h.x + Math.cos(a) * 2.4, 1, ARENA.w - 1);
-      const ty = clamp(h.y + Math.sin(a) * 2.4, 1, ARENA.h - 1);
+      const tx = clamp(h.x + Math.cos(a) * 2.4, 1, s.w - 1);
+      const ty = clamp(h.y + Math.sin(a) * 2.4, 1, s.h - 1);
       s.events.push({ t: 'blink', x: e.x, y: e.y, tx, ty });
       e.x = tx;
       e.y = ty;
@@ -1106,14 +1206,168 @@ function special(s: ArenaState, e: EnemyState) {
   }
 }
 
+/* ───────────────────────── caça ───────────────────────── */
+
+/** Monstros comuns da caça (genéricos de TI; não dependem dos chamados). */
+export const HUNT_COMMONS: MonsterArchetype[] = [
+  { id: 'esquecido', name: 'Pacote Corrompido', epithet: 'perdido entre roteadores', weakness: 'natureza', ranged: false, speed: 2.4, special: null, attackName: 'Mordida', criticalName: '', color: '#b066ff', keywords: [] },
+  { id: 'esquecido', name: 'Cookie Velho', epithet: 'expirou faz tempo', weakness: 'luz', ranged: false, speed: 2.2, special: null, attackName: 'Mordida', criticalName: '', color: '#e0a83a', keywords: [] },
+  { id: 'esquecido', name: 'Log Infinito', epithet: 'nunca para de crescer', weakness: 'engenho', ranged: false, speed: 2, special: null, attackName: 'Mordida', criticalName: '', color: '#7cc46a', keywords: [] },
+  { id: 'esquecido', name: 'Spam Alado', epithet: 'chega sem ser chamado', weakness: 'sabedoria', ranged: false, speed: 2.8, special: null, attackName: 'Mordida', criticalName: '', color: '#ff6b6b', keywords: [] },
+  { id: 'esquecido', name: 'Driver Fantasma', epithet: 'instalado e esquecido', weakness: 'arcano', ranged: false, speed: 2.3, special: null, attackName: 'Mordida', criticalName: '', color: '#5ab0ff', keywords: [] },
+];
+
+export const HUNT_RULES_ENGINE = { commonsAlive: 8, respawnEvery: 3, eliteFirst: 30, eliteEvery: 90 } as const;
+
+export function commonStats(level: number) {
+  return { hp: 120 + 12 * Math.max(1, level), damage: 6 + Math.round(0.8 * Math.max(1, level)) };
+}
+export function eliteStats(level: number) {
+  const c = commonStats(level);
+  return { hp: c.hp * 4, damage: Math.round(c.damage * 1.6) };
+}
+
+/** Cria o mapa de caça. `tickets` = chamados abertos da pessoa (viram elites); `rewardable` = quais ainda dão pontos hoje. */
+export function createHunt(opts: Parameters<typeof createArena>[0] extends infer O ? Omit<O & object, 'monster'> & {
+  capLeft: number;
+  progress?: number;
+  tickets?: Monster[];
+  rewardable?: string[];
+} : never): ArenaState {
+  const base = createArena({ ...opts, monster: { questId: '', title: '', difficulty: 'EASY', archetype: HUNT_COMMONS[0]!, maxHp: 1, damage: 1 } });
+  const s: ArenaState = {
+    ...base,
+    mode: 'hunt',
+    w: HUNT_MAP.w,
+    h: HUNT_MAP.h,
+    enemies: [],
+    hunt: {
+      capLeft: Math.max(0, opts.capLeft),
+      progress: opts.progress ?? 0,
+      earned: 0,
+      kills: { common: 0, elite: 0, ticket: 0 },
+      ticketKills: [],
+      rewardable: [...(opts.rewardable ?? [])],
+      respawnT: 0,
+      eliteT: HUNT_RULES_ENGINE.eliteFirst,
+    },
+  };
+  s.hero.x = HUNT_MAP.w / 2;
+  s.hero.y = HUNT_MAP.h / 2;
+  const lvl = s.hero.level;
+  // Comuns iniciais espalhados longe do herói
+  for (let i = 0; i < 6; i++) {
+    const p = farSpot(s, 6);
+    const a = HUNT_COMMONS[Math.floor(rand(s) * HUNT_COMMONS.length)]!;
+    const st = commonStats(lvl);
+    s.enemies.push(makeEnemy('common', a, p.x, p.y, st.hp, st.damage, `c${id(s)}`));
+  }
+  // Chamados da pessoa: elites com o tipo do chamado
+  for (const t of opts.tickets ?? []) {
+    const p = farSpot(s, 8);
+    const st = eliteStats(lvl);
+    const e = makeEnemy('elite', t.archetype, p.x, p.y, Math.round(st.hp * 1.3), st.damage, `t${id(s)}`);
+    e.questId = t.questId;
+    e.criticalT = 10 + rand(s) * 8;
+    s.enemies.push(e);
+  }
+  return s;
+}
+
+function farSpot(s: ArenaState, minDist: number): Vec {
+  for (let i = 0; i < 30; i++) {
+    const p = { x: 1 + rand(s) * (s.w - 2), y: 1 + rand(s) * (s.h - 2) };
+    if (dist(p, s.hero) >= minDist) return p;
+  }
+  return { x: s.hero.x > s.w / 2 ? 2 : s.w - 2, y: s.hero.y > s.h / 2 ? 2 : s.h - 2 };
+}
+
+/** Pontos de habilidade por abate, respeitando o limite diário. */
+function huntReward(s: ArenaState, e: EnemyState) {
+  const hu = s.hunt!;
+  let points = 0;
+  let lucky = false;
+  if (e.kind === 'common') {
+    hu.kills.common += 1;
+    hu.progress += HUNT_RULES.commonProgress;
+    if (hu.progress >= 1 - 1e-9) {
+      hu.progress -= 1;
+      points += 1;
+    }
+    if (rand(s) < HUNT_RULES.luckyChance) {
+      points += 1;
+      lucky = true;
+    }
+  } else if (e.kind === 'elite') {
+    if (e.questId) {
+      hu.kills.ticket += 1;
+      if (hu.rewardable.includes(e.questId)) {
+        points += HUNT_RULES.ticketPoints;
+        hu.ticketKills.push(e.questId);
+        hu.rewardable = hu.rewardable.filter((q) => q !== e.questId);
+      }
+    } else {
+      hu.kills.elite += 1;
+      points += HUNT_RULES.elitePoints;
+    }
+  }
+  if (points <= 0) return;
+  const awarded = Math.min(points, hu.capLeft);
+  if (awarded > 0) {
+    hu.capLeft -= awarded;
+    hu.earned += awarded;
+    s.events.push({ t: 'skillPoint', x: e.x, y: e.y - 0.8, amount: awarded, lucky });
+  }
+  if (hu.capLeft <= 0 && awarded < points) {
+    s.events.push({ t: 'warn', text: 'Limite diário de pontos de habilidade atingido. A caça continua valendo moedas e itens.' });
+    hu.progress = Math.min(hu.progress, 0.99);
+  }
+}
+
+function huntSpawns(s: ArenaState, dt: number) {
+  const hu = s.hunt!;
+  const lvl = s.hero.level;
+  hu.respawnT -= dt;
+  const commons = s.enemies.filter((e) => e.kind === 'common').length + s.spawns.length;
+  if (hu.respawnT <= 0 && commons < HUNT_RULES_ENGINE.commonsAlive) {
+    hu.respawnT = HUNT_RULES_ENGINE.respawnEvery;
+    const p = farSpot(s, 6);
+    s.spawns.push({ x: p.x, y: p.y, at: s.t + RULES.spawnWarn });
+    s.events.push({ t: 'spawnWarn', x: p.x, y: p.y });
+  }
+  hu.eliteT -= dt;
+  if (hu.eliteT <= 0) {
+    hu.eliteT = HUNT_RULES_ENGINE.eliteEvery;
+    if (!s.enemies.some((e) => e.kind === 'elite' && !e.questId)) {
+      const p = farSpot(s, 8);
+      const arch = Object.values(ARCHETYPES)[Math.floor(rand(s) * Object.keys(ARCHETYPES).length)]!;
+      const st = eliteStats(lvl);
+      const e = makeEnemy('elite', arch, p.x, p.y, st.hp, st.damage, `e${id(s)}`);
+      e.criticalT = 12;
+      s.enemies.push(e);
+      s.events.push({ t: 'warn', text: `Um monstro elite apareceu: ${arch.name}!` });
+    }
+  }
+  for (const sp of s.spawns) {
+    if (sp.at > s.t) continue;
+    const a = HUNT_COMMONS[Math.floor(rand(s) * HUNT_COMMONS.length)]!;
+    const st = commonStats(lvl);
+    const m = makeEnemy('common', a, sp.x, sp.y, st.hp, st.damage, `c${id(s)}`);
+    m.attackCd = 0.6;
+    s.enemies.push(m);
+    s.events.push({ t: 'spawn', x: m.x, y: m.y });
+  }
+  s.spawns = s.spawns.filter((sp) => sp.at > s.t);
+}
+
 /** Agenda um lacaio: aparece um aviso no chão e ele nasce depois de RULES.spawnWarn. */
 function spawnMinion(s: ArenaState, x?: number, y?: number) {
   const boss = s.enemies.find((e) => e.kind === 'boss');
   const alive = s.enemies.filter((e) => e.kind === 'minion').length + s.spawns.length;
   if (!boss || alive >= RULES.minionMax) return;
   const side = rand(s) < 0.5;
-  const px = clamp(x ?? (side ? 0.8 : ARENA.w - 0.8), 0.6, ARENA.w - 0.6);
-  const py = clamp(y ?? 0.8 + rand(s) * (ARENA.h - 1.6), 0.6, ARENA.h - 0.6);
+  const px = clamp(x ?? (side ? 0.8 : s.w - 0.8), 0.6, s.w - 0.6);
+  const py = clamp(y ?? 0.8 + rand(s) * (s.h - 1.6), 0.6, s.h - 0.6);
   s.spawns.push({ x: px, y: py, at: s.t + RULES.spawnWarn });
   s.events.push({ t: 'spawnWarn', x: px, y: py });
 }
@@ -1161,21 +1415,21 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
   // Movimento
   if (h.roll) {
     h.moving = true;
-    h.x = clamp(h.x + h.roll.dir.x * RULES.rollSpeed * dt, 0.4, ARENA.w - 0.4);
-    h.y = clamp(h.y + h.roll.dir.y * RULES.rollSpeed * dt, 0.4, ARENA.h - 0.4);
+    h.x = clamp(h.x + h.roll.dir.x * RULES.rollSpeed * dt, 0.4, s.w - 0.4);
+    h.y = clamp(h.y + h.roll.dir.y * RULES.rollSpeed * dt, 0.4, s.h - 0.4);
   } else {
     h.moving = !stunned && len(mv) > 0;
     const acting = (h.anim.name === 'attack' || h.anim.name === 'cast') && s.t < h.anim.start + h.anim.dur;
     if (h.moving) {
       const slow = h.slowUntil > s.t ? h.slowMult : 1;
-      const sp = RULES.heroSpeed * buffSum(h, 'speed', s.t) * slow * (acting ? RULES.attackMoveMult : 1);
-      h.x = clamp(h.x + mv.x * sp * dt, 0.4, ARENA.w - 0.4);
-      h.y = clamp(h.y + mv.y * sp * dt, 0.4, ARENA.h - 0.4);
+      const sp = RULES.heroSpeed * h.speedMult * buffSum(h, 'speed', s.t) * slow * (acting ? RULES.attackMoveMult : 1);
+      h.x = clamp(h.x + mv.x * sp * dt, 0.4, s.w - 0.4);
+      h.y = clamp(h.y + mv.y * sp * dt, 0.4, s.h - 0.4);
     }
   }
   if (len(h.kb) > 0.05) {
-    h.x = clamp(h.x + h.kb.x * dt, 0.4, ARENA.w - 0.4);
-    h.y = clamp(h.y + h.kb.y * dt, 0.4, ARENA.h - 0.4);
+    h.x = clamp(h.x + h.kb.x * dt, 0.4, s.w - 0.4);
+    h.y = clamp(h.y + h.kb.y * dt, 0.4, s.h - 0.4);
     h.kb.x *= Math.max(0, 1 - 10 * dt);
     h.kb.y *= Math.max(0, 1 - 10 * dt);
   }
@@ -1194,7 +1448,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
       if (p && canCast(s, p.id)) {
         h.buffer = null;
         cast(s, p, input);
-      } else if (p && h.powerIds.includes(p.id) && h.mana < p.mana) {
+      } else if (p && h.powerIds.includes(p.id) && h.mana < powerCost(s, p)) {
         h.buffer = null;
         if (s.t > s.warnT) {
           s.events.push({ t: 'warn', text: 'Mana insuficiente para esse poder.' });
@@ -1266,7 +1520,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
         }
       }
     }
-    if (p.x < -1 || p.y < -1 || p.x > ARENA.w + 1 || p.y > ARENA.h + 1) p.life = 0;
+    if (p.x < -1 || p.y < -1 || p.x > s.w + 1 || p.y > s.h + 1) p.life = 0;
   }
   s.projectiles = s.projectiles.filter((p) => p.life > 0);
 
@@ -1279,7 +1533,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
     for (const e of [...s.enemies]) {
       if (e.hp <= 0 || dist(z, e) > z.r + e.r) continue;
       if (z.dps > 0) {
-        const amount = z.dps * dt * h.power * (e.markUntil > s.t ? RULES.markMult : 1) * (e.archetype.weakness === CLASSES[h.classId].element ? RULES.weaknessMult : 1);
+        const amount = z.dps * dt * (e.markUntil > s.t ? RULES.markMult : 1) * (e.archetype.weakness === CLASSES[h.classId].element ? RULES.weaknessMult : 1);
         e.hp -= amount;
         e.dotAcc += amount;
         e.hitFlash = 0.05;
@@ -1293,12 +1547,12 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
       if (z.slow) applyHitEffects(s, e, { slow: z.slow });
       if (z.pull) {
         const d = norm({ x: z.x - e.x, y: z.y - e.y });
-        const k = e.kind === 'boss' ? 0.4 : 1;
+        const k = e.kind === 'boss' || e.kind === 'elite' ? 0.4 : 1;
         e.x += d.x * z.pull * k * dt;
         e.y += d.y * z.pull * k * dt;
       }
     }
-    if (z.heal && dist(z, h) <= z.r) h.hp = Math.min(h.maxHp, h.hp + z.heal * h.power * dt);
+    if (z.heal && dist(z, h) <= z.r) h.hp = Math.min(h.maxHp, h.hp + z.heal * dt);
     if (z.kind === 'nevoa' && dist(z, h) <= z.r) {
       h.slowMult = 0.55;
       h.slowUntil = s.t + 0.3;
@@ -1353,8 +1607,21 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
         e.y += (e.y - o.y) * push;
       }
     }
-    e.x = clamp(e.x, e.r, ARENA.w - e.r);
-    e.y = clamp(e.y, e.r, ARENA.h - e.r);
+    e.x = clamp(e.x, e.r, s.w - e.r);
+    e.y = clamp(e.y, e.r, s.h - e.r);
+  }
+
+  // Caça: só reaparecimento e derrota (não há vitória; a pessoa volta quando quiser)
+  if (s.mode === 'hunt') {
+    s.enemies = s.enemies.filter((e) => e.hp > 0);
+    huntSpawns(s, dt);
+    for (const p of s.pickups) if (dist(p, h) < 0.7) collect(s, p);
+    s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < 20);
+    if (h.hp <= 0) {
+      s.phase = 'lost';
+      s.events.push({ t: 'end', result: 'lost' });
+    }
+    return s.events;
   }
 
   // Mortes, lacaios e vitória

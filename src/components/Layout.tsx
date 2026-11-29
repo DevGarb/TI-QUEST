@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { BarChart3, BookOpen, Crown, Gamepad2, Gift, Home, ListChecks, LogOut, Network, RotateCcw, Swords, Trophy, Users } from 'lucide-react';
+import { BarChart3, BookOpen, CalendarCheck, Crown, Gamepad2, Gift, Home, ListChecks, LogOut, Network, RotateCcw, Swords, Trophy, Users } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { Avatar, LevelBadge, classColor } from './ui';
@@ -21,6 +21,7 @@ const NAV: NavItem[] = [
 ];
 const GM_NAV: NavItem[] = [
   { to: '/gm', label: 'Console GM', icon: Crown },
+  { to: '/guilda', label: 'Console da Guilda', icon: CalendarCheck },
   { to: '/reports', label: 'Relatórios', icon: BarChart3 },
 ];
 
