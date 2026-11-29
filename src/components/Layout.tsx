@@ -118,8 +118,9 @@ export default function Layout() {
                 aria-label="Trocar de perfil"
                 title="Trocar de perfil"
                 onClick={() => {
+                  // Navega antes de sair: numa página só do Mestre, sair primeiro faria a guarda mandar para o início.
+                  navigate('/characters', { replace: true });
                   logout();
-                  navigate('/characters');
                 }}
               >
                 <LogOut className="h-4 w-4" />

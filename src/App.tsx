@@ -13,7 +13,7 @@ import { useGame } from './store/gameStore';
 function GmOnly({ children }: { children: JSX.Element }) {
   // Guarda apenas de UI. localStorage não é autorização real (seção 14.5).
   const isGM = useGame((s) => s.session.role === 'GAME_MASTER');
-  return isGM ? children : <Navigate to="/" replace />;
+  return isGM ? children : <Navigate to="/characters" replace />;
 }
 
 export default function App() {

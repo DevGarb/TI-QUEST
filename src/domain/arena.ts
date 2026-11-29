@@ -1217,7 +1217,7 @@ export const HUNT_COMMONS: MonsterArchetype[] = [
   { id: 'esquecido', name: 'Driver Fantasma', epithet: 'instalado e esquecido', weakness: 'arcano', ranged: false, speed: 2.3, special: null, attackName: 'Mordida', criticalName: '', color: '#5ab0ff', keywords: [] },
 ];
 
-export const HUNT_RULES_ENGINE = { commonsAlive: 8, respawnEvery: 3, eliteFirst: 30, eliteEvery: 90 } as const;
+export const HUNT_RULES_ENGINE = { commonsAlive: 12, respawnEvery: 2.5, eliteFirst: 30, eliteEvery: 90 } as const;
 
 export function commonStats(level: number) {
   return { hp: 120 + 12 * Math.max(1, level), damage: 6 + Math.round(0.8 * Math.max(1, level)) };
@@ -1256,8 +1256,8 @@ export function createHunt(opts: Parameters<typeof createArena>[0] extends infer
   s.hero.y = HUNT_MAP.h / 2;
   const lvl = s.hero.level;
   // Comuns iniciais espalhados longe do herói
-  for (let i = 0; i < 6; i++) {
-    const p = farSpot(s, 6);
+  for (let i = 0; i < 10; i++) {
+    const p = farSpot(s, 5);
     const a = HUNT_COMMONS[Math.floor(rand(s) * HUNT_COMMONS.length)]!;
     const st = commonStats(lvl);
     s.enemies.push(makeEnemy('common', a, p.x, p.y, st.hp, st.damage, `c${id(s)}`));
