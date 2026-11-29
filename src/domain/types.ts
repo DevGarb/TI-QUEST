@@ -13,7 +13,36 @@ export type AttributeId =
 
 export type Attributes = Record<AttributeId, number>;
 
-export type ClassId = 'tecnomante' | 'guardiao' | 'engenheiro' | 'lider_tecnico';
+export type ClassId =
+  | 'arquimago'
+  | 'guardiao_firewall'
+  | 'cacador_bugs'
+  | 'ferreiro_codigo'
+  | 'druida_redes'
+  | 'paladino_suporte'
+  | 'alquimista_dados'
+  | 'arqueiro_nuvem'
+  | 'oraculo_ia'
+  | 'cavaleiro_hardware';
+
+/** Elemento da classe e dos poderes (fraquezas dos monstros usam o mesmo). */
+export type Element = 'arcano' | 'luz' | 'natureza' | 'engenho' | 'sabedoria';
+
+/** Arma da classe: define o ataque básico e a animação. */
+export type Weapon = {
+  id: 'cajado' | 'espada_escudo' | 'besta' | 'martelo' | 'cajado_nodoso' | 'maca_escudo' | 'frascos' | 'arco_longo' | 'orbe' | 'lanca';
+  name: string;
+  /** Animação do herói ao atacar (linhas da folha LPC). */
+  anim: 'spellcast' | 'slash' | 'thrust' | 'shoot';
+  range: 'melee' | 'ranged';
+  /** Projétil do ataque básico à distância. */
+  projectile?: 'orbe' | 'virote' | 'folha' | 'frasco' | 'flecha' | 'centelha';
+  /** Alcance em casas (corpo a corpo: raio do golpe; distância: alcance do projétil). */
+  reach: number;
+  /** Segundos entre ataques básicos. */
+  interval: number;
+  damage: number;
+};
 
 export type ClassDefinition = {
   id: ClassId;
@@ -21,8 +50,13 @@ export type ClassDefinition = {
   tagline: string;
   specialization: string;
   developmentFocus: string;
-  color: 'cyan' | 'purple' | 'amber' | 'green';
-  icon: 'cpu' | 'shield' | 'code' | 'crown';
+  /** Tom da interface do site (chips, anéis). */
+  color: 'cyan' | 'purple' | 'amber' | 'green' | 'red';
+  /** Cor da classe no jogo. */
+  hex: string;
+  icon: 'staff' | 'shield' | 'bug' | 'hammer' | 'network' | 'heart' | 'flask' | 'cloud' | 'eye' | 'cpu';
+  element: Element;
+  weapon: Weapon;
   baseAttributes: Attributes;
   /** Trilha de skills sugerida (seção 7.1). Detalhamento real na Fase 4. */
   skillTrack: string[];

@@ -1,0 +1,176 @@
+# Arena — combate em tempo real contra os chamados
+
+Cada chamado aberto vira um **monstro** que ronda a Torre do Arauto. Na arena o herói **anda livremente,
+ataca à vontade gastando mana**, usa os poderes da classe (com tempo de recarga) e bebe poções.
+
+> **Regra de ouro:** a arena é **recreativa**. Vencer **não dá XP** e perder **não tira nada**.
+> Moedas e itens são do jogo: nunca viram XP, avaliação ou recompensa real (GDD §5.1, §6 e D06).
+
+Código: motor em `src/domain/arena.ts` (puro e testado), classes em `src/domain/classes.ts`, poderes em
+`src/domain/powers.ts`, itens em `src/domain/items.ts`, monstros em `src/domain/monsters.ts`,
+tela em `src/pages/Arena.tsx`, desenho em `src/game/arenaRenderer.ts`, armas em `src/game/weaponArt.ts`,
+efeitos em `src/game/battleVfx.ts`.
+
+## Controles
+
+| Ação | Computador | Celular |
+|---|---|---|
+| Andar | WASD ou setas | arrastar na metade esquerda da tela (joystick) |
+| Mirar | mouse | automático (inimigo mais próximo) |
+| Ataque básico | segurar clique ou Espaço | segurar o botão da arma |
+| Poderes | teclas 1–4 (miram no cursor) | botões de poder |
+| Poções | Q (vida), E (mana), R (elixir) | botões à direita |
+| Pausar / fugir | Esc | botão de pausa |
+
+## Mana, poções e moedas
+- Cada **ataque básico gasta 2 de mana**; cada poder tem seu custo. A mana volta sozinha (2,5 por segundo).
+  Atacando sem parar, a mana acaba. Aí entram as poções, ou é preciso esperar recuperar.
+- **Poções**: Vida (+60), Mana (+60), Elixir do Sysadmin (enche as duas). Cada herói começa com 50 moedas,
+  3 poções de vida e 3 de mana.
+- **Moedas** caem dos lacaios e do monstro principal. Ao vencer, o monstro de um chamado dá a **recompensa
+  do dia** (moedas pela dificuldade + uma poção; o chefe também dá elixir). Lutar de novo contra o mesmo
+  chamado no mesmo dia dá só 5 moedas, para não virar "farm".
+- **Botica** (menu → Botica, tecla B): compra poções com moedas.
+- **Treino** libera os 4 poderes, empresta poções e não gasta nem guarda nada.
+- Próximo passo (com a Fase 2 do Danilo): missão validada pelo Mestre também dar moedas e itens, além do XP.
+
+## O monstro
+- Persegue o herói e **avisa os golpes com um círculo no chão**: quem sai do círculo não leva o golpe.
+- A cada 8 segundos prepara um **golpe crítico** (círculo vermelho grande, 2,5× o dano).
+- Chama **lacaios** (pacotes corrompidos) a cada 6 segundos, até 5 ao mesmo tempo.
+- Cada tipo tem um jeito próprio: a Impressora atira 3 folhas, o Bug e a Serpente somem e reaparecem
+  ao lado do herói, o Espectro deixa névoa que deixa lento, o Mímico e o Ticket Esquecido chamam
+  lacaios extras e o Colosso golpeia o chão em área.
+- Atordoar um chefe dura metade do tempo e cancela o golpe que ele estava preparando.
+
+| Dificuldade | Vida | Dano |
+|---|---|---|
+| Fraco | 800 | 9 |
+| Comum | 1300 | 12 |
+| Perigoso | 2000 | 15 |
+| Chefe | 3600 | 19 |
+
+| Monstro | Assunto do chamado | Fraqueza |
+|---|---|---|
+| Impressora Fantasma | impressora, periférico, scanner, toner | Engenho |
+| Serpente do Loop | autenticação, GPO, login, senha, acesso | Luz |
+| Bug Intermitente | bug, erro, exceção, painel, sistema | Sabedoria |
+| Espectro da Latência | rede, latência, Wi-Fi, VPN, switch | Natureza |
+| Mímico do Almoxarifado | inventário, almoxarifado, estoque, patrimônio | Sabedoria |
+| Colosso 503 | API, 503, integração, webhook | Arcano |
+| Ticket Esquecido | qualquer outro assunto | Luz |
+
+Dano no ponto fraco: ×1,5. Inimigo **marcado**: +25% de dano. Crítico: 5% de chance, dano ×2.
+O dano cresce com o atributo do elemento da classe e com o nível.
+
+## Classes, armas e poderes
+Os poderes liberam nos níveis 1, 3, 5 e 8 (★ = supremo). Classes são temáticas: não representam cargo,
+supervisão nem privilégios. A classe é atribuída pelo Game Master.
+
+| Classe | Área real | Arma | Ataque básico | Elemento |
+|---|---|---|---|---|
+| Arquimago da Automação | Automação de rotinas: n8n, scripts, RPA e integrações simples | Cajado do Fluxo | À distância (12 de dano a cada 0.55s) | Arcano |
+| Guardião do Firewall | Segurança da informação, contenção de incidentes e políticas de acesso | Espada e Escudo de Regras | Corpo a corpo (13 de dano a cada 0.5s) | Luz |
+| Caçador de Bugs | Qualidade: testes, homologação, code review e investigação de defeitos | Besta de Depuração | À distância (13 de dano a cada 0.6s) | Sabedoria |
+| Ferreiro de Código | Desenvolvimento: back-end, APIs, banco de dados e entregas | Martelo de Refatoração | Corpo a corpo (17 de dano a cada 0.65s) | Engenho |
+| Druida das Redes | Redes: cabeamento, Wi-Fi, switches, VPN e conectividade | Cajado de Fibra | À distância (13 de dano a cada 0.55s) | Natureza |
+| Paladino do Suporte | Service desk: atendimento, chamados, acessos e orientação ao usuário | Maça e Escudo do Atendimento | Corpo a corpo (12 de dano a cada 0.55s) | Luz |
+| Alquimista de Dados | Dados: BI, relatórios, dashboards, ETL e planilhas | Frascos de Consulta | À distância (13 de dano a cada 0.7s) | Sabedoria |
+| Arqueiro da Nuvem | Nuvem: Microsoft 365, e-mail, armazenamento e serviços em nuvem | Arco Longo do Céu | À distância (13 de dano a cada 0.6s) | Natureza |
+| Oráculo da IA | Inteligência artificial: prompts, assistentes e uso responsável de IA | Orbe Preditivo | À distância (10 de dano a cada 0.45s) | Arcano |
+| Cavaleiro do Hardware | Hardware: computadores, periféricos, impressoras, estoque e manutenção | Lança de Manutenção | Corpo a corpo (15 de dano a cada 0.6s) | Engenho |
+
+### Arquimago da Automação
+| Nv | Poder | Mana | Recarga | Efeito | Na TI |
+|---|---|---|---|---|---|
+| 1 | Feitiço do Fluxo | 10 | 2s | Runa que atravessa a fila de inimigos e deixa dano contínuo por 3 s. | Automação de rotinas (n8n, scripts) |
+| 3 | Gatilho Automático | 22 | 14s | Invoca um autômato que dispara sozinho no inimigo mais próximo por 10 s. | Gatilhos e agendamentos |
+| 5 | Loop Infinito | 26 | 10s | Círculo rúnico no ponto escolhido que causa dano e deixa os inimigos lentos por 4 s. | Rotinas recorrentes e filas |
+| 8 ★ | Grande Automação | 55 | 30s | Chuva de 8 runas sobre a área escolhida. | Inovação aplicada com automação |
+
+### Guardião do Firewall
+| Nv | Poder | Mana | Recarga | Efeito | Na TI |
+|---|---|---|---|---|---|
+| 1 | Golpe de Bloqueio | 8 | 3s | Golpe largo de espada que empurra os inimigos para trás. | Bloqueio de ameaças |
+| 3 | Escudo Firewall | 18 | 12s | Escudo de 50 por 6 s que devolve metade do dano absorvido. | Firewall e regras de acesso |
+| 5 | Quarentena | 24 | 12s | Onda de luz que atordoa todos por perto por 1,5 s. | Contenção de incidentes |
+| 8 ★ | Bastião | 50 | 35s | Escudo de 140, metade do dano recebido por 8 s e onda atordoante. | Resposta a incidentes |
+
+### Caçador de Bugs
+| Nv | Poder | Mana | Recarga | Efeito | Na TI |
+|---|---|---|---|---|---|
+| 1 | Virote Rastreador | 8 | 2.5s | Virote que persegue o alvo e o marca: +25% de dano recebido por 5 s. | Reproduzir e rastrear defeitos |
+| 3 | Rajada de Testes | 14 | 5s | Leque de 5 virotes. | Casos de teste |
+| 5 | Armadilha de Breakpoint | 20 | 10s | Armadilha no chão que prende e fere quem pisar por 5 s. | Depuração com breakpoints |
+| 8 ★ | Teste de Regressão | 45 | 30s | Por 6 s: ataques 2,5× mais rápidos e todos críticos. | Testes automatizados |
+
+### Ferreiro de Código
+| Nv | Poder | Mana | Recarga | Efeito | Na TI |
+|---|---|---|---|---|---|
+| 1 | Martelada de Refatoração | 9 | 3s | Golpe pesado à frente que atordoa por 0,6 s. | Refatoração |
+| 3 | Forja Quente | 16 | 14s | Por 8 s: +50% de dano e ataques mais rápidos. | Boas práticas de código |
+| 5 | Merge Sísmico | 24 | 10s | Tremor em volta que fere e deixa os inimigos lentos. | Integração de código (merge) |
+| 8 ★ | Golem de Compilação | 50 | 35s | Golem de ferro que luta ao seu lado por 14 s. | Arquitetura de sistemas |
+
+### Druida das Redes
+| Nv | Poder | Mana | Recarga | Efeito | Na TI |
+|---|---|---|---|---|---|
+| 1 | Raiz de Cabo | 9 | 3s | Cabo vivo que prende o alvo por 1,5 s. | Cabeamento estruturado |
+| 3 | Malha Mesh | 18 | 12s | Recupera 6 de vida por segundo por 6 s e você corre mais rápido. | Wi-Fi e redes mesh |
+| 5 | Tempestade de Pacotes | 26 | 10s | Nuvem de raios no ponto escolhido por 4 s. | Análise de tráfego |
+| 8 ★ | Espírito da Rede | 50 | 35s | Dois lobos espirituais caçam os inimigos por 12 s. | Monitoramento de rede |
+
+### Paladino do Suporte
+| Nv | Poder | Mana | Recarga | Efeito | Na TI |
+|---|---|---|---|---|---|
+| 1 | Golpe do Atendimento | 8 | 3s | Golpe de maça que cura você em metade do dano causado. | Atendimento ao usuário |
+| 3 | Cura Remota | 22 | 10s | Recupera 40% da vida. | Acesso remoto |
+| 5 | Base de Conhecimento | 24 | 12s | Círculo sagrado em você por 5 s: fere inimigos e cura você. | Base de conhecimento |
+| 8 ★ | Juramento do SLA | 55 | 40s | Cura total, escudo de 80 e +40% de dano por 8 s. | Cumprimento de SLA |
+
+### Alquimista de Dados
+| Nv | Poder | Mana | Recarga | Efeito | Na TI |
+|---|---|---|---|---|---|
+| 1 | Frasco Volátil | 10 | 2.5s | Frasco que explode em área ao cair. | Limpeza de dados |
+| 3 | Consulta Lenta | 18 | 9s | Nuvem tóxica que fere e deixa lento por 5 s. | Otimização de consultas SQL |
+| 5 | Elixir de Insight | 0 | 18s | Recupera 30 de mana e dá 35% de chance de crítico por 8 s. | Dashboards e indicadores |
+| 8 ★ | Transmutação ETL | 50 | 30s | Dez frascos chovem sobre a área e deixam lentos. | Pipelines de ETL |
+
+### Arqueiro da Nuvem
+| Nv | Poder | Mana | Recarga | Efeito | Na TI |
+|---|---|---|---|---|---|
+| 1 | Flecha Perfurante | 9 | 2.5s | Flecha forte que atravessa todos os inimigos na linha. | Administração de contas na nuvem |
+| 3 | Chuva de Flechas | 20 | 9s | Flechas caem sobre a área escolhida por 3 s. | Armazenamento e compartilhamento |
+| 5 | Salto Elástico | 10 | 6s | Salto rápido na direção do movimento e corrida acelerada por 3 s. | Escalabilidade |
+| 8 ★ | Tempestade na Nuvem | 50 | 30s | Oito raios caem sobre a área e atordoam. | Governança de nuvem |
+
+### Oráculo da IA
+| Nv | Poder | Mana | Recarga | Efeito | Na TI |
+|---|---|---|---|---|---|
+| 1 | Prompt Certeiro | 8 | 2s | Três centelhas rápidas que perseguem o alvo. | Engenharia de prompt |
+| 3 | Visão Preditiva | 16 | 14s | Marca todos os inimigos por perto (+25% de dano) e dá 30% de crítico por 6 s. | Avaliação de respostas da IA |
+| 5 | Alucinação | 24 | 12s | Onda de ilusões que atordoa por 2 s. | Uso responsável de IA |
+| 8 ★ | Singularidade | 50 | 35s | Vórtice que puxa os inimigos e causa dano por 5 s. | Automação com IA |
+
+### Cavaleiro do Hardware
+| Nv | Poder | Mana | Recarga | Efeito | Na TI |
+|---|---|---|---|---|---|
+| 1 | Investida | 10 | 5s | Avança com a lança e fere tudo no caminho. | Atendimento em campo |
+| 3 | Giro da Lança | 12 | 5s | Giro completo que fere e empurra quem estiver em volta. | Manutenção preventiva |
+| 5 | Armadura de Placa-Mãe | 18 | 14s | Escudo de 60 e 40% menos dano recebido por 8 s. | Montagem e componentes |
+| 8 ★ | Sobrecarga de Tensão | 50 | 35s | Descarga elétrica que atordoa todos por perto; seus ataques ficam mais rápidos por 8 s. | Elétrica e energia (nobreak) |
+
+## Balanceamento
+`src/domain/arena.test.ts` tem um "jogador automático" que luta sozinho e garante que todas as 10 classes,
+no nível 1, vencem monstros Fracos, e que o Chefe é difícil no nível 1. Na simulação feita na criação:
+- nível 1: Fraco em 20–40 s com algumas poções; Comum vencível com poções; Perigoso exige mais nível;
+- nível 5: Perigoso vencível; Chefe ainda difícil.
+
+Os números são **proposta** (pendência D22). Para ajustar, mude `RULES` (`arena.ts`), `MONSTER_STATS`
+(`monsters.ts`), o dano das armas (`classes.ts`) e dos poderes (`powers.ts`) e rode `npm test`.
+
+## Arte
+- Heróis: camadas LPC com as animações de andar, conjurar, golpear, estocar e disparar (`docs/ARTE.md`).
+- Armas e escudos: pixel art original desenhada por código (`weaponArt.ts`), presa à mão do herói e
+  girada para animar o golpe, a estocada ou o disparo.
+- Monstros, lacaios, invocações, projéteis e arena: gerados por código.

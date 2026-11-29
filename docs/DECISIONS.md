@@ -43,16 +43,19 @@ Registro das hipóteses assumidas na implementação (instrução prioritária d
 
 Nova pendência: **D21** — XP de chamado `Fechado` no GRTI entra automático (recomendado) ou passa por nova validação do GM? Ver `INTEGRACAO_GRTI.md` §4.
 
-## Fase 3 — Batalha PvE contra os chamados
+## Fase 3 — Arena em tempo real contra os chamados (substitui a batalha por turnos)
 
 | # | Decisão | Motivo |
 |---|---|---|
-| T22 | Combate **solo** por turnos com d20 e semente guardada no estado (determinístico, testável) | GDD §5.4 pede combate simples e testável; a semente permite repetir e testar batalhas |
-| T23 | Tipo do monstro vem do **assunto** do chamado (palavras-chave), força vem da **dificuldade** da missão | Não exige dado novo do GRTI; funciona com o título e a dificuldade que já existem |
-| T24 | Intenção do monstro sempre visível antes do turno dele | Decisão tática clara, sem sorte escondida |
-| T25 | Poderes de "party" adaptados para solo (ver `BATALHA.md`) | Ainda não há batalha em grupo; os textos voltam a falar de aliados quando houver |
-| T26 | Vitória **não** gera XP nem entra no ledger; histórico recreativo separado (`battles`) | GDD §5.1 e §6: XP só pela validação da missão real |
-| T27 | Modo **Treino** libera todos os poderes da classe | Os personagens da demo são nível 1–2 e só teriam 1 poder |
-| T28 | A vila 3D para de desenhar enquanto a batalha está aberta | Economiza GPU e bateria |
+| T22 | Combate **em tempo real**: andar livre, ataque básico à vontade gastando mana, poderes com recarga | Pedido do gestor: jogabilidade mais dinâmica que o turno |
+| T23 | Tipo do monstro vem do **assunto** do chamado; força vem da **dificuldade** da missão | Não exige dado novo do GRTI |
+| T24 | Golpes do monstro **avisados no chão** antes de bater | Desviar é habilidade; nada de dano "surpresa" |
+| T25 | **10 classes** escolhidas pelo gestor, cada uma com arma e ataque (corpo a corpo ou distância) | Substitui as 4 classes iniciais; "Líder Técnico" saiu por soar como cargo |
+| T26 | Classes antigas migram: Tecnomante → Arquimago, Guardião → Cavaleiro do Hardware, Engenheiro → Ferreiro de Código, Líder Técnico → Caçador de Bugs | Dados salvos continuam válidos; o GM reatribui se quiser |
+| T27 | Ataque básico custa 2 de mana; mana volta 2,5/s | Mana pesa e as poções têm valor, sem travar quem fica sem |
+| T28 | Moedas e poções por herói; recompensa do monstro de cada chamado **uma vez por dia** | Evita "farm"; tudo recreativo, fora do ledger |
+| T29 | Treino libera os 4 poderes, empresta poções e não guarda saque | Personagens da demo são nível 1–2 |
+| T30 | Armas desenhadas por código e presas à mão do herói | As armas LPC têm animações de tamanho diferente; arte própria fica uniforme |
+| T31 | Motor puro e determinístico (semente no estado) com jogador automático nos testes | Balanceamento verificável |
 
-Pendência nova: **D22** — números de combate (`RULES`, `MONSTER_STATS`) são proposta; balancear no piloto.
+Pendência: **D22** — números do combate e preços da Botica são proposta; balancear no piloto.

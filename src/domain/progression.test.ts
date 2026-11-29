@@ -45,8 +45,8 @@ describe('XP derivado do ledger', () => {
 describe('atributos', () => {
   it('base da classe + bônus de nível, com teto 100', () => {
     const c = SEED_CHARACTERS[0]!;
-    expect(computeAttributes(c, 1).automacao).toBe(70);
-    expect(computeAttributes(c, 11).automacao).toBe(80);
+    expect(computeAttributes(c, 1).automacao).toBe(75);
+    expect(computeAttributes(c, 11).automacao).toBe(85);
     expect(computeAttributes(c, 60).automacao).toBe(100);
   });
 });

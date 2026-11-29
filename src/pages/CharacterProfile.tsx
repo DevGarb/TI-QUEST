@@ -104,11 +104,10 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
               </dd>
             </div>
           </dl>
-          {character.classId === 'lider_tecnico' && (
-            <p className="mt-4 rounded-md border border-neon-amber/30 bg-neon-amber/5 p-3 text-xs text-neon-amber/90">
-              Classe temática do jogo. Não representa cargo formal, supervisão ou coordenação, e não concede privilégios administrativos.
-            </p>
-          )}
+          <p className="mt-4 rounded-md border border-line bg-panel-2 p-3 text-xs text-slate-400">
+            Arma: <b className="text-slate-200">{cls.weapon.name}</b> ({cls.weapon.range === 'melee' ? 'corpo a corpo' : 'à distância'}).
+            Classes são temáticas: não representam cargo, supervisão nem privilégios administrativos.
+          </p>
           {isGM && <GmClassAssign id={character.id} current={character.classId} />}
         </Panel>
 

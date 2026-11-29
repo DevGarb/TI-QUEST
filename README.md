@@ -25,9 +25,11 @@ npm run dev        # http://localhost:3000
 - **Criar Herói**: aparência em pixel art (corpo, pele, cabelo, roupas, capa, chapéu, óculos) montada a partir da arte LPC, com prévia animada.
 - **Vila da Guilda em HD-2D**: personagens em pixel art num cenário 3D (three.js) com luz noturna, lanternas, vagalumes e efeito miniatura. Andar por teclado ou clique.
 - **Lugares**: Taverna (quadro de missões), Biblioteca (Grimório de P.O.P.s), Torre do Arauto (chamados abertos viram monstros para enfrentar), Academia Arcana (trilha de PDI 30/60/90 e aulas), Arena e Masmorra (em breve).
-- **Classes e poderes**: 4 classes com 4 poderes cada (liberados por nível), barra de poderes no mundo (teclas 1–4).
-- **Batalha contra os chamados**: cada chamado aberto vira um monstro (7 tipos, pelo assunto); batalha por turnos com d20,
-  poderes com efeitos visuais e modo treino. É recreativa: não dá XP (regras em [`docs/BATALHA.md`](docs/BATALHA.md)).
+- **10 classes da TI**, cada uma com arma própria (cajado, espada e escudo, besta, martelo, arco…) e 4 poderes liberados por nível.
+- **Arena em tempo real contra os chamados**: cada chamado aberto vira um monstro (7 tipos, pelo assunto). O herói anda,
+  ataca à vontade gastando mana, usa poderes com recarga e bebe poções; o monstro avisa os golpes no chão.
+  Funciona no computador e no celular (joystick). É recreativa: não dá XP (regras em [`docs/ARENA.md`](docs/ARENA.md)).
+- **Moedas, poções e Botica**: moedas caem dos monstros; poções compradas na Botica da vila.
 - **Progressão auditável**: XP derivado de um ledger idempotente; só entra com validação do Game Master.
 - **Painel do Game Master** (visão de gestão) e ficha do personagem com histórico de XP privado.
 
@@ -41,7 +43,7 @@ React 18 · TypeScript (strict) · Vite 6 · Tailwind 3 · Zustand 5 · three.js
 |---|---|
 | [`docs/GDD_PRD.md`](docs/GDD_PRD.md) | Visão do produto, regras e roadmap original |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Decisões técnicas e pendências |
-| [`docs/BATALHA.md`](docs/BATALHA.md) | Regras da batalha, poderes, monstros e balanceamento |
+| [`docs/ARENA.md`](docs/ARENA.md) | Arena: controles, classes, armas, poderes, monstros, itens e balanceamento |
 | [`docs/GAMIFICACAO_GRTI.md`](docs/GAMIFICACAO_GRTI.md) | Como a pontuação do GRTI vira XP, atributos e bônus |
 | [`docs/INTEGRACAO_GRTI.md`](docs/INTEGRACAO_GRTI.md) | Proposta de integração com o GRTI |
 | [`docs/ARTE.md`](docs/ARTE.md) | Ferramentas de arte grátis e como elas se combinam |

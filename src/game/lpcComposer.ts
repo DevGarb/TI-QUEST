@@ -6,7 +6,10 @@ import { appearanceKey, recolorPixels, resolveLayers, type Appearance } from '..
 import palettes from '../assets/lpc/palettes.json';
 
 export const LPC_FRAME = 64;
-export const LPC_SIZE = 9 * LPC_FRAME;
+export const LPC_COLS = 13;
+export const LPC_ROWS = 21;
+export const LPC_W = LPC_COLS * LPC_FRAME;
+export const LPC_H = LPC_ROWS * LPC_FRAME;
 
 const FILES = import.meta.glob<string>('../assets/lpc/*.png', { eager: true, query: '?url', import: 'default' });
 const URLS = new Map(Object.entries(FILES).map(([path, url]) => [path.split('/').pop()!.replace('.png', ''), url]));
@@ -39,10 +42,12 @@ export function composeSheet(appearance: Appearance): Promise<HTMLCanvasElement>
       const layers = resolveLayers(appearance);
       const imgs = await Promise.all(layers.map((l) => loadImage(l.file)));
       const out = document.createElement('canvas');
-      out.width = out.height = LPC_SIZE;
+      out.width = LPC_W;
+      out.height = LPC_H;
       const ctx = out.getContext('2d')!;
       const tmp = document.createElement('canvas');
-      tmp.width = tmp.height = LPC_SIZE;
+      tmp.width = LPC_W;
+      tmp.height = LPC_H;
       const tctx = tmp.getContext('2d', { willReadFrequently: true })!;
       layers.forEach((l, i) => {
         if (!l.recolor) {
@@ -50,9 +55,9 @@ export function composeSheet(appearance: Appearance): Promise<HTMLCanvasElement>
           return;
         }
         const pal = PALETTES[l.recolor.material]!;
-        tctx.clearRect(0, 0, LPC_SIZE, LPC_SIZE);
+        tctx.clearRect(0, 0, LPC_W, LPC_H);
         tctx.drawImage(imgs[i]!, 0, 0);
-        const data = tctx.getImageData(0, 0, LPC_SIZE, LPC_SIZE);
+        const data = tctx.getImageData(0, 0, LPC_W, LPC_H);
         const to = pal.colors[l.recolor.to];
         if (to && l.recolor.to !== pal.base) recolorPixels(data.data, pal.colors[pal.base]!, to);
         tctx.putImageData(data, 0, 0);
@@ -66,5 +71,16 @@ export function composeSheet(appearance: Appearance): Promise<HTMLCanvasElement>
   return p;
 }
 
-/** Linhas da folha: andar (0-3), feitiço (4-7), dano (8). Direções: cima, esquerda, baixo, direita. */
+/** Direções na folha: cima, esquerda, baixo, direita. */
 export const LPC_DIR_ROW = { up: 0, left: 1, down: 2, right: 3 } as const;
+
+/** Animações da folha: primeira linha e número de quadros (ver tools/build_lpc_layers.py). */
+export const LPC_ANIM = {
+  walk: { row: 0, frames: 9 },
+  spellcast: { row: 4, frames: 7 },
+  hurt: { row: 8, frames: 6 },
+  slash: { row: 9, frames: 6 },
+  thrust: { row: 13, frames: 8 },
+  shoot: { row: 17, frames: 13 },
+} as const;
+export type LpcAnim = keyof typeof LPC_ANIM;

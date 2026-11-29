@@ -60,7 +60,7 @@ export type VillageMap = {
   structures: Structure[];
   spawn: Pos;
   /** Onde ficam os colegas (NPCs), por id de classe. */
-  npcSpots: Record<string, Pos>;
+  npcSpots: Pos[];
   /** Área de onde surgem os monstros dos chamados abertos (frente da Torre). */
   mobArea: { x: number; y: number; w: number; h: number };
 };
@@ -158,12 +158,11 @@ export function buildVillage(): VillageMap {
     places,
     structures,
     spawn: { x: 21, y: 19 },
-    npcSpots: {
-      tecnomante: { x: 31, y: 12 },
-      guardiao: { x: 11, y: 19 },
-      engenheiro: { x: 8, y: 13 },
-      lider_tecnico: { x: 23, y: 10 },
-    },
+    // Pontos onde os colegas ficam (na ordem); os que caírem em casa bloqueada são ignorados.
+    npcSpots: [
+      { x: 31, y: 12 }, { x: 11, y: 19 }, { x: 8, y: 13 }, { x: 23, y: 10 }, { x: 17, y: 21 },
+      { x: 26, y: 20 }, { x: 14, y: 14 }, { x: 28, y: 16 }, { x: 19, y: 12 }, { x: 33, y: 20 },
+    ],
     mobArea: { x: 39, y: 15, w: 6, h: 5 },
   };
 }

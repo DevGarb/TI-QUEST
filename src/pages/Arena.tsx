@@ -1,0 +1,582 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import { Coins, Footprints, Lock, Pause, Play, Swords } from 'lucide-react';
+import { canCast, createArena, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { CLASSES } from '../domain/classes';
+import { CLASS_LOOK } from '../domain/appearance';
+import { BOSS_GOLD, ITEM_LIST, ITEMS, REPEAT_GOLD, type ItemId, type Loot } from '../domain/items';
+import { monsterFromQuest } from '../domain/monsters';
+import { isUnlocked, powerById, powersOf, type Power } from '../domain/powers';
+import type { Character, Quest } from '../domain/types';
+import PowerIcon from '../components/PowerIcon';
+import WeaponIcon from '../components/WeaponIcon';
+import { ArenaRenderer } from '../game/arenaRenderer';
+import { BattleVfx } from '../game/battleVfx';
+import { useGame, walletOf } from '../store/gameStore';
+
+export type ArenaResult = 'WON' | 'LOST' | 'FLED';
+
+const DT = 1 / 60;
+const DIFFICULTY_LABEL: Record<Quest['difficulty'], string> = { EASY: 'Fraco', MEDIUM: 'Comum', HARD: 'Perigoso', BOSS: 'Chefe' };
+const TOUCH = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+const today = () => new Date().toISOString().slice(0, 10);
+
+type Hud = {
+  hp: number; maxHp: number; mana: number; maxMana: number; shield: number;
+  cds: Record<string, number>; items: Record<ItemId, number>; gold: number;
+  bossHp: number; bossMax: number; t: number;
+};
+
+const hudOf = (s: ArenaState): Hud => {
+  const boss = s.enemies.find((e) => e.kind === 'boss');
+  const cds: Record<string, number> = {};
+  for (const id of s.hero.powerIds) cds[id] = Math.max(0, (s.hero.cooldowns[id] ?? 0) - s.t);
+  return {
+    hp: Math.ceil(s.hero.hp), maxHp: s.hero.maxHp, mana: Math.floor(s.hero.mana), maxMana: s.hero.maxMana,
+    shield: s.hero.shieldUntil > s.t ? Math.round(s.hero.shield) : 0, cds, items: { ...s.hero.items }, gold: s.loot.gold,
+    bossHp: boss ? Math.ceil(boss.hp) : 0, bossMax: boss?.maxHp ?? 1, t: s.t,
+  };
+};
+
+export default function ArenaScreen({ quest, character, level, practice, onExit }: {
+  quest: Quest; character: Character; level: number; practice: boolean; onExit: (result: ArenaResult) => void;
+}) {
+  const stored = useGame((s) => s.wallets[character.id]);
+  const wallet = useMemo(() => stored ?? walletOf({}, character.id), [stored, character.id]);
+  const settleLoot = useGame((s) => s.settleLoot);
+  const recordBattle = useGame((s) => s.recordBattle);
+  const claimDailyReward = useGame((s) => s.claimDailyReward);
+
+  const monster = useMemo(() => monsterFromQuest(quest), [quest]);
+  const cls = CLASSES[character.classId];
+  const appearance = character.appearance ?? CLASS_LOOK[character.classId];
+  const powers = useMemo(() => powersOf(character.classId), [character.classId]);
+
+  const [round, setRound] = useState(0);
+  const stateRef = useRef<ArenaState | null>(null);
+  const [hud, setHud] = useState<Hud | null>(null);
+  const [warn, setWarn] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ text: string; color: string } | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none' } | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const fxRef = useRef<HTMLCanvasElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const keys = useRef(new Set<string>());
+  const mouse = useRef<{ x: number; y: number; down: boolean } | null>(null);
+  const joy = useRef<{ id: number; ox: number; oy: number; x: number; y: number } | null>(null);
+  const touchAttack = useRef(false);
+  const pending = useRef<{ cast: string | null; item: ItemId | null }>({ cast: null, item: null });
+  const pausedRef = useRef(false);
+  const ended = useRef(false);
+  const [joyView, setJoyView] = useState<{ ox: number; oy: number; x: number; y: number } | null>(null);
+
+  pausedRef.current = paused || !!result;
+
+  const finish = useCallback(
+    (s: ArenaState, res: ArenaResult) => {
+      if (ended.current) return;
+      ended.current = true;
+      let loot: Loot = { gold: s.loot.gold, items: { ...s.loot.items } };
+      let daily: 'first' | 'repeat' | 'none' = 'none';
+      if (!practice) {
+        if (res === 'WON') {
+          if (claimDailyReward(character.id, quest.id, today())) {
+            daily = 'first';
+            loot = { gold: loot.gold + BOSS_GOLD[quest.difficulty], items: { ...loot.items, pocao_vida: (loot.items.pocao_vida ?? 0) + 1, ...(quest.difficulty === 'BOSS' ? { elixir: (loot.items.elixir ?? 0) + 1 } : {}) } };
+          } else {
+            daily = 'repeat';
+            loot = { ...loot, gold: loot.gold + REPEAT_GOLD };
+          }
+        }
+        // As poções pegas no chão já foram para a mão do herói; settleLoot soma o saque e desconta o que foi usado.
+        settleLoot(character.id, loot, s.used);
+      }
+      recordBattle({ characterId: character.id, questId: quest.id, result: res, turns: Math.round(s.t), practice });
+      if (res === 'FLED') onExit('FLED');
+      else window.setTimeout(() => setResult({ res, loot, daily }), 900);
+    },
+    [practice, claimDailyReward, character.id, quest.id, quest.difficulty, settleLoot, recordBattle, onExit],
+  );
+
+  // Laço do jogo
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const fxCanvas = fxRef.current;
+    if (!canvas || !fxCanvas) return;
+    ended.current = false;
+    setResult(null);
+    const s = createArena({ character, level, monster, items: practice ? { pocao_vida: 5, pocao_mana: 5, elixir: 1 } : wallet.items, seed: (Date.now() ^ (round * 7919)) >>> 0, practice });
+    stateRef.current = s;
+    setHud(hudOf(s));
+    const renderer = new ArenaRenderer(canvas, appearance);
+    const fx = new BattleVfx(fxCanvas, (p) => {
+      wrapRef.current?.animate?.([{ transform: 'translate(0,0)' }, { transform: `translate(${-p / 2}px,${p / 3}px)` }, { transform: `translate(${p / 2}px,${-p / 3}px)` }, { transform: 'translate(0,0)' }], { duration: 260 });
+    });
+    const onResize = () => {
+      renderer.resize();
+      fx.resize();
+    };
+    window.addEventListener('resize', onResize);
+
+    let raf = 0;
+    let last = performance.now();
+    let acc = 0;
+    let hudT = 0;
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      const frame = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      if (!pausedRef.current && s.phase === 'fight') {
+        acc += frame;
+        while (acc >= DT) {
+          acc -= DT;
+          const inp = buildInput(renderer);
+          const events = step(s, inp, DT);
+          pending.current = { cast: null, item: null };
+          if (events.length) handleEvents(events, s, renderer, fx);
+          if (s.phase !== 'fight') break;
+        }
+        hudT += frame;
+        if (hudT > 0.1) {
+          hudT = 0;
+          setHud(hudOf(s));
+        }
+      }
+      renderer.render(s, now);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', onResize);
+      fx.destroy();
+    };
+    // A arena é recriada só ao abrir ou em "lutar de novo".
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [round]);
+
+  function buildInput(renderer: ArenaRenderer): ArenaInput {
+    const k = keys.current;
+    let mx = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
+    let my = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0);
+    const j = joy.current;
+    if (j) {
+      const dx = j.x - j.ox;
+      const dy = j.y - j.oy;
+      const l = Math.hypot(dx, dy);
+      if (l > 8) {
+        mx = dx / Math.max(l, 40);
+        my = dy / Math.max(l, 40);
+      }
+    }
+    const m = mouse.current;
+    const aim = !TOUCH && m ? renderer.toWorld(m.x, m.y) : null;
+    return {
+      move: { x: mx, y: my },
+      aim,
+      attack: !!(m?.down || k.has(' ') || touchAttack.current),
+      cast: pending.current.cast,
+      item: pending.current.item,
+    };
+  }
+
+  function handleEvents(events: ArenaEvent[], s: ArenaState, r: ArenaRenderer, fx: BattleVfx) {
+    const sc = r.cam.scale;
+    const at = (x: number, y: number) => r.toScreen(x, y);
+    for (const e of events) {
+      switch (e.t) {
+        case 'hit':
+          if (e.target === 'enemy') fx.text(e.crit ? `${e.amount}!` : `${e.amount}`, at(e.x, e.y), e.crit ? '#ffd36b' : e.weak ? '#7ef0ff' : '#ffffff', e.crit ? 26 : 18, 700);
+          else {
+            if (e.amount > 0) fx.text(`-${e.amount}`, at(e.x, e.y), '#ff6b6b', 22, 800);
+            if (e.absorbed) fx.text(`${e.absorbed} bloqueado`, at(e.x, e.y - 0.5), '#9cc9ff', 14, 700);
+          }
+          break;
+        case 'attack':
+          if (e.melee) {
+            const p = at(e.x + e.dir.x * e.reach * 0.55, e.y + e.dir.y * e.reach * 0.55 - 0.5);
+            fx.slash(p, e.color, e.dir.x < 0, 0, Math.max(0.5, (e.reach * sc) / 90));
+          }
+          break;
+        case 'cast': {
+          const p = powerById(e.powerId);
+          if (p) setBanner({ text: p.name, color: p.color });
+          window.setTimeout(() => setBanner((b) => (b?.text === p?.name ? null : b)), 1200);
+          fx.ringPx(at(e.x, e.y - 0.6), e.color, sc * 1.1, 400);
+          break;
+        }
+        case 'nova':
+          fx.ringPx(at(e.x, e.y), e.color, e.r * sc, 500, 4);
+          fx.burst(at(e.x, e.y - 0.4), e.color, 26, 260);
+          break;
+        case 'cone': {
+          const p = at(e.x + e.dir.x * e.range * 0.5, e.y + e.dir.y * e.range * 0.5 - 0.4);
+          fx.slash(p, e.color, e.dir.x < 0, 0, Math.max(0.8, (e.range * sc) / 70));
+          fx.burst(p, e.color, 16, 200);
+          break;
+        }
+        case 'explode':
+          fx.ringPx(at(e.x, e.y), e.color, e.r * sc, 400, 3);
+          fx.burst(at(e.x, e.y), e.color, 22, 240);
+          break;
+        case 'strike':
+          if (e.color === '#ff3b3b') {
+            fx.flash('#ff2a2a', 350, 0.3);
+            fx.ringPx(at(e.x, e.y), '#ff3b3b', e.r * sc, 500, 5);
+            fx.shake(10);
+          } else {
+            fx.bolt(at(e.x, e.y), e.color);
+            fx.ringPx(at(e.x, e.y), e.color, e.r * sc, 350, 3);
+          }
+          break;
+        case 'dash':
+          fx.beam(at(e.x, e.y - 0.5), at(e.tx, e.ty - 0.5), e.color, 300, 10);
+          break;
+        case 'heal':
+          if (e.amount >= 3) fx.text(`+${e.amount}`, at(e.x, e.y), '#8affc1', 20, 800);
+          fx.rise(at(s.hero.x, s.hero.y - 0.4), '#8affc1', 8, 'plus', 20);
+          break;
+        case 'mana':
+          fx.text(`+${e.amount} mana`, at(e.x, e.y), '#7fb2ff', 16, 800);
+          break;
+        case 'shield':
+          fx.dome(at(e.x, e.y), '#7cc7ff', sc * 0.9, 800);
+          break;
+        case 'summon':
+          fx.runeCircle(at(e.x, e.y), '#ffd36b', sc * 0.8, 700);
+          fx.burst(at(e.x, e.y - 0.4), '#ffd36b', 18, 200);
+          break;
+        case 'death':
+          fx.burst(at(e.x, e.y - 0.4), e.boss ? '#ffe680' : '#b066ff', e.boss ? 60 : 14, e.boss ? 340 : 180);
+          if (e.boss) {
+            fx.flash('#ffffff', 400, 0.4);
+            fx.play('victory', at(e.x, e.y), at(e.x, e.y - 0.8), '#ffe680');
+            fx.shake(12);
+          }
+          break;
+        case 'spawn':
+          fx.ringPx(at(e.x, e.y), '#b066ff', sc * 0.6, 400, 2);
+          break;
+        case 'blink':
+          fx.burst(at(e.x, e.y - 0.6), '#ff5ad1', 16, 200);
+          fx.burst(at(e.tx, e.ty - 0.6), '#ff5ad1', 16, 200);
+          break;
+        case 'pickup':
+          fx.text(e.kind === 'gold' ? `+${e.amount} moedas` : `+1 ${ITEMS[e.kind].name}`, at(e.x, e.y), e.kind === 'gold' ? '#ffd36b' : ITEMS[e.kind].color, 15, 900);
+          break;
+        case 'item':
+          fx.rise(at(s.hero.x, s.hero.y - 0.4), ITEMS[e.id].color, 12, 'sq', 22);
+          break;
+        case 'warn':
+          setWarn(e.text);
+          window.setTimeout(() => setWarn((w) => (w === e.text ? null : w)), 2200);
+          break;
+        case 'end':
+          finish(s, e.result === 'won' ? 'WON' : 'LOST');
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  // Teclado e mouse
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      const k = e.key.toLowerCase();
+      if (k === 'escape') {
+        setPaused((p) => !p);
+        return;
+      }
+      if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+      keys.current.add(k);
+      const n = Number(k);
+      if (n >= 1 && n <= 4) pending.current.cast = powers[n - 1]?.id ?? null;
+      const item = ITEM_LIST.find((i) => i.key.toLowerCase() === k);
+      if (item) pending.current.item = item.id;
+    };
+    const up = (e: KeyboardEvent) => keys.current.delete(e.key.toLowerCase());
+    const blur = () => keys.current.clear();
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, [powers]);
+
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = canvasRef.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const onPointerDown = (e: RPointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') {
+      const p = local(e);
+      if (p.x < (canvasRef.current?.clientWidth ?? 0) * 0.55 && !joy.current) {
+        joy.current = { id: e.pointerId, ox: p.x, oy: p.y, x: p.x, y: p.y };
+        setJoyView({ ...joy.current });
+      }
+      return;
+    }
+    mouse.current = { ...local(e), down: e.button === 0 };
+  };
+  const onPointerMove = (e: RPointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'touch') {
+      if (joy.current?.id === e.pointerId) {
+        const p = local(e);
+        joy.current.x = p.x;
+        joy.current.y = p.y;
+        setJoyView({ ...joy.current });
+      }
+      return;
+    }
+    mouse.current = { ...local(e), down: mouse.current?.down ?? false };
+  };
+  const onPointerUp = (e: RPointerEvent<HTMLCanvasElement>) => {
+    if (joy.current?.id === e.pointerId) {
+      joy.current = null;
+      setJoyView(null);
+    }
+    if (mouse.current) mouse.current.down = false;
+  };
+
+  const castPower = (id: string) => (pending.current.cast = id);
+  const drinkBtn = (id: ItemId) => (pending.current.item = id);
+  const flee = () => {
+    const s = stateRef.current;
+    setPaused(false);
+    if (s) finish(s, 'FLED');
+  };
+
+  const s = stateRef.current;
+  const hpPct = hud ? hud.hp / hud.maxHp : 1;
+
+  return (
+    <div className="fixed inset-0 z-30 select-none overflow-hidden bg-[#120d09] font-fell text-parchment" role="dialog" aria-label={`Arena contra ${monster.archetype.name}`}>
+      <div ref={wrapRef} className="absolute inset-0">
+        <canvas
+          ref={canvasRef}
+          className="absolute inset-0 h-full w-full touch-none"
+          style={{ cursor: TOUCH ? 'default' : 'crosshair' }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+          onPointerLeave={(e) => e.pointerType !== 'touch' && mouse.current && (mouse.current.down = false)}
+          onContextMenu={(e) => e.preventDefault()}
+          data-testid="arena-canvas"
+        />
+        <canvas ref={fxRef} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden />
+      </div>
+
+      {/* Chefe */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
+        <div className="hud-frame w-full max-w-xl px-3 py-1.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="truncate font-tome text-sm font-bold">{monster.archetype.name}</p>
+            <span className="shrink-0 font-tome text-[10px] text-gilt">{DIFFICULTY_LABEL[quest.difficulty]}{practice ? ' · treino' : ''}</span>
+          </div>
+          <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Vida do monstro" aria-valuenow={hud?.bossHp ?? 0} aria-valuemax={hud?.bossMax ?? 1}>
+            <div className="h-full bg-gradient-to-r from-[#c0392b] to-[#ff7a59] transition-[width] duration-150" style={{ width: `${((hud?.bossHp ?? 0) / (hud?.bossMax ?? 1)) * 100}%` }} />
+          </div>
+          <p className="mt-0.5 truncate text-[11px] italic text-parchment/65" title={quest.title}>Chamado: {quest.title}</p>
+        </div>
+      </div>
+
+      {/* Herói */}
+      <div className="pointer-events-none absolute left-2 top-[78px] w-[min(46vw,260px)] sm:left-4 sm:top-4">
+        <div className="hud-frame px-2.5 py-2">
+          <div className="flex items-center gap-2">
+            <WeaponIcon weapon={cls.weapon.id} size={28} />
+            <div className="min-w-0">
+              <p className="truncate font-tome text-xs font-bold">{character.employeeDisplayName} · Nv {level}</p>
+              <p className="truncate text-[10px] italic text-parchment/65">{cls.name}</p>
+            </div>
+          </div>
+          <Bar label="Vida" value={hud?.hp ?? 0} max={hud?.maxHp ?? 1} extra={hud?.shield ?? 0} color={hpPct < 0.3 ? 'from-[#ff2a2a] to-[#ff6b6b]' : 'from-[#2f9d5a] to-[#8affc1]'} />
+          <Bar label="Mana" value={hud?.mana ?? 0} max={hud?.maxMana ?? 1} color="from-[#2a5bd7] to-[#7fb2ff]" />
+          <p className="mt-1 flex items-center gap-1 text-[11px] text-[#ffd36b]"><Coins className="h-3.5 w-3.5" aria-hidden /> {practice ? 'treino (sem saque)' : `+${hud?.gold ?? 0} nesta luta`}</p>
+        </div>
+      </div>
+
+      {/* Poções */}
+      <div className="absolute right-2 top-[78px] flex flex-col gap-1.5 sm:right-4 sm:top-4">
+        {ITEM_LIST.map((it) => (
+          <button
+            key={it.id}
+            onClick={() => drinkBtn(it.id)}
+            disabled={!hud || hud.items[it.id] <= 0}
+            className="hud-frame relative flex h-11 w-11 items-center justify-center !rounded-md disabled:opacity-40 sm:h-12 sm:w-12"
+            title={`${it.name}: ${it.effect} (tecla ${it.key})`}
+            aria-label={`${it.name}, ${hud?.items[it.id] ?? 0} na bolsa`}
+          >
+            <PotionGlyph color={it.color} />
+            <span className="absolute bottom-0 right-1 font-tome text-[11px] font-bold text-parchment">{hud?.items[it.id] ?? 0}</span>
+            {!TOUCH && <span className="absolute left-1 top-0 font-tome text-[9px] text-parchment/50">{it.key}</span>}
+          </button>
+        ))}
+        <button onClick={() => setPaused(true)} className="hud-frame mt-1 grid h-11 w-11 place-items-center !rounded-md sm:h-12 sm:w-12" aria-label="Pausar">
+          <Pause className="h-5 w-5 text-gilt" />
+        </button>
+      </div>
+
+      {banner && (
+        <div className="pointer-events-none absolute inset-x-0 top-[34%] flex justify-center">
+          <div className="hud-frame px-3 py-1 font-tome text-sm font-bold" style={{ color: banner.color, boxShadow: `0 0 22px ${banner.color}77` }}>{banner.text}</div>
+        </div>
+      )}
+      {warn && (
+        <div className="pointer-events-none absolute inset-x-0 top-[24%] flex justify-center px-4">
+          <div className="rounded-md bg-black/70 px-3 py-1.5 text-center text-sm text-[#ffb3b3] ring-1 ring-[#ff6b6b]/60">{warn}</div>
+        </div>
+      )}
+
+      {/* Barra de poderes + ataque */}
+      <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-2 sm:justify-center sm:p-4" style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}>
+        {!TOUCH && <p className="pointer-events-none absolute bottom-[86px] left-4 hidden text-xs italic text-parchment/60 [text-shadow:0_1px_2px_#000] lg:block">WASD anda · mouse mira · clique ou Espaço ataca · 1–4 poderes · Q/E/R poções · Esc pausa</p>}
+        <div className={`flex gap-1.5 ${TOUCH ? 'ml-auto flex-wrap justify-end' : ''}`} style={TOUCH ? { maxWidth: 200 } : undefined}>
+          {powers.map((p, i) => (
+            <SkillButton key={p.id} power={p} index={i} level={level} practice={practice} hud={hud} state={s} onCast={() => castPower(p.id)} />
+          ))}
+        </div>
+        {TOUCH && (
+          <button
+            onPointerDown={() => (touchAttack.current = true)}
+            onPointerUp={() => (touchAttack.current = false)}
+            onPointerLeave={() => (touchAttack.current = false)}
+            onPointerCancel={() => (touchAttack.current = false)}
+            className="grid h-20 w-20 shrink-0 place-items-center rounded-full border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] shadow-[0_6px_18px_rgba(0,0,0,.6)] active:brightness-150"
+            aria-label="Atacar (segure)"
+          >
+            <WeaponIcon weapon={cls.weapon.id} size={44} />
+          </button>
+        )}
+      </div>
+
+      {/* Joystick (toque) */}
+      {joyView && (
+        <div className="pointer-events-none absolute" style={{ left: joyView.ox - 50, top: joyView.oy - 50 }}>
+          <div className="h-[100px] w-[100px] rounded-full border-2 border-gilt/50 bg-black/25" />
+          <div
+            className="absolute h-11 w-11 rounded-full border-2 border-gilt bg-gilt/30"
+            style={{ left: 28 + clampJoy(joyView.x - joyView.ox), top: 28 + clampJoy(joyView.y - joyView.oy) }}
+          />
+        </div>
+      )}
+      {TOUCH && !joyView && hud && hud.t < 6 && (
+        <p className="pointer-events-none absolute bottom-28 left-4 max-w-[45%] text-xs italic text-parchment/70 [text-shadow:0_1px_2px_#000]">Arraste na metade esquerda para andar. Segure o botão da arma para atacar.</p>
+      )}
+
+      {paused && !result && (
+        <Overlay>
+          <p className="font-tome text-2xl font-bold text-gilt">Pausa</p>
+          <p className="mt-2 text-sm italic text-parchment/75">Fugir não tira nada; o monstro continua rondando a Torre.</p>
+          <div className="mt-4 flex justify-center gap-2">
+            <button onClick={flee} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10">
+              <Footprints className="h-4 w-4" /> Fugir
+            </button>
+            <button onClick={() => setPaused(false)} autoFocus className="flex items-center gap-1 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
+              <Play className="h-4 w-4" /> Continuar
+            </button>
+          </div>
+        </Overlay>
+      )}
+
+      {result && (
+        <Overlay>
+          <p className={`font-tome text-3xl font-bold ${result.res === 'WON' ? 'text-gilt' : 'text-[#ff9f6b]'}`}>{result.res === 'WON' ? 'Vitória!' : 'Derrota'}</p>
+          <p className="mt-2 text-[17px]">{result.res === 'WON' ? `${monster.archetype.name} foi derrotado.` : `${monster.archetype.name} venceu desta vez. Nada de XP foi perdido.`}</p>
+          {practice ? (
+            <p className="mt-2 text-sm italic text-parchment/75">Treino: sem saque e sem gastar poções da bolsa.</p>
+          ) : (
+            <div className="mt-3 rounded border border-gilt/30 bg-black/25 px-3 py-2 text-sm">
+              <p className="font-tome text-xs uppercase tracking-widest text-gilt">Saque</p>
+              <p className="mt-1 flex items-center justify-center gap-1 text-[#ffd36b]"><Coins className="h-4 w-4" /> {result.loot.gold} moedas</p>
+              {Object.entries(result.loot.items).filter(([, n]) => n).map(([id, n]) => (
+                <p key={id} style={{ color: ITEMS[id as ItemId].color }}>+{n} {ITEMS[id as ItemId].name}</p>
+              ))}
+              {result.daily === 'repeat' && <p className="mt-1 text-xs italic text-parchment/60">A recompensa deste chamado já foi coletada hoje.</p>}
+            </div>
+          )}
+          <p className="mt-3 text-xs italic text-parchment/65">A arena é recreativa: o XP do chamado só entra quando o Mestre validar a missão real.</p>
+          <div className="mt-4 flex justify-center gap-2">
+            <button onClick={() => { setRound((r) => r + 1); setPaused(false); }} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10">
+              <Swords className="h-4 w-4" /> Lutar de novo
+            </button>
+            <button onClick={() => onExit(result.res)} autoFocus className="rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
+              Voltar à vila
+            </button>
+          </div>
+        </Overlay>
+      )}
+    </div>
+  );
+}
+
+const clampJoy = (v: number) => Math.max(-36, Math.min(36, v));
+
+function Bar({ label, value, max, color, extra = 0 }: { label: string; value: number; max: number; color: string; extra?: number }) {
+  return (
+    <div className="mt-1.5">
+      <div className="relative h-2.5 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemax={max}>
+        <div className={`h-full bg-gradient-to-r ${color} transition-[width] duration-100`} style={{ width: `${Math.max(0, Math.min(1, value / max)) * 100}%` }} />
+        {extra > 0 && <div className="absolute inset-y-0 right-0 bg-[#9cc9ff]/70" style={{ width: `${Math.min(1, extra / max) * 100}%` }} />}
+      </div>
+      <p className="text-[10px] text-parchment/70">{label} {value}/{max}{extra > 0 ? ` · escudo ${extra}` : ''}</p>
+    </div>
+  );
+}
+
+function SkillButton({ power, index, level, practice, hud, state, onCast }: { power: Power; index: number; level: number; practice: boolean; hud: Hud | null; state: ArenaState | null; onCast: () => void }) {
+  const open = practice || isUnlocked(power, level);
+  const cd = hud?.cds[power.id] ?? 0;
+  const noMana = (hud?.mana ?? 0) < power.mana;
+  const ready = open && !!state && canCast(state, power.id);
+  return (
+    <button
+      onPointerDown={(e) => {
+        e.preventDefault();
+        if (open) onCast();
+      }}
+      disabled={!open}
+      title={open ? `${power.name} — ${power.effect} (${power.mana} de mana, recarga ${power.cooldown}s)` : `${power.name}: libera no nível ${power.unlockLevel}`}
+      aria-label={open ? `${power.name}, ${power.mana} de mana${!TOUCH ? `, tecla ${index + 1}` : ''}` : `${power.name} bloqueado até o nível ${power.unlockLevel}`}
+      className={`hud-frame relative grid h-12 w-12 place-items-center overflow-hidden !rounded-md sm:h-14 sm:w-14 ${open ? '' : 'opacity-50'}`}
+      style={ready ? { boxShadow: `inset 0 0 14px ${power.color}66, 0 0 10px ${power.color}44` } : undefined}
+    >
+      {open ? <PowerIcon power={power} className={`h-6 w-6 ${noMana || cd > 0 ? 'opacity-40' : ''}`} /> : <Lock className="h-4 w-4 text-parchment/50" />}
+      {open && cd > 0 && (
+        <>
+          <span className="absolute inset-x-0 bottom-0 bg-black/60" style={{ height: `${(cd / power.cooldown) * 100}%` }} />
+          <span className="absolute font-tome text-sm font-bold text-parchment">{Math.ceil(cd)}</span>
+        </>
+      )}
+      {!TOUCH && <span className="absolute left-1 top-0.5 font-tome text-[9px] text-parchment/60">{index + 1}</span>}
+      {open ? <span className={`absolute bottom-0 right-1 font-tome text-[9px] ${noMana ? 'text-[#ff6b6b]' : 'text-[#7fb2ff]'}`}>{power.mana}</span> : <span className="absolute bottom-0.5 right-1 font-tome text-[9px] text-gilt/80">Nv{power.unlockLevel}</span>}
+      {power.ultimate && open && <span className="absolute right-1 top-0.5 text-[9px] text-[#ffd36b]">★</span>}
+    </button>
+  );
+}
+
+function PotionGlyph({ color }: { color: string }) {
+  return (
+    <svg viewBox="0 0 16 16" className="h-7 w-7 [image-rendering:pixelated]" aria-hidden shapeRendering="crispEdges">
+      <rect x="6" y="1" width="4" height="2" fill="#9a6a36" />
+      <rect x="6" y="3" width="4" height="2" fill="#cfe6ff" />
+      <rect x="3" y="5" width="10" height="9" fill="#160d1c" />
+      <rect x="4" y="6" width="8" height="7" fill={color} />
+      <rect x="5" y="7" width="2" height="2" fill="#ffffff" opacity=".7" />
+    </svg>
+  );
+}
+
+function Overlay({ children }: { children: ReactNode }) {
+  return (
+    <div className="absolute inset-0 z-40 grid place-items-center bg-black/60 p-4">
+      <div className="hud-frame w-full max-w-md px-6 py-5 text-center" role="alertdialog">{children}</div>
+    </div>
+  );
+}

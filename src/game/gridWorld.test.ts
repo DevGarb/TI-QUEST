@@ -55,7 +55,7 @@ describe('GridWorld', () => {
   it('quem passeia não sai do raio da casa de origem', () => {
     let seed = 1;
     const w = new GridWorld(map, () => ((seed = (seed * 16807) % 2147483647) / 2147483647));
-    const home = map.npcSpots.guardiao!;
+    const home = map.npcSpots[1]!;
     w.add({ id: 'npc:g', kind: 'npc', pos: { ...home }, speed: 3, wander: { home, radius: 1, every: 0.2, timer: 0 } });
     for (let i = 0; i < 600; i++) {
       w.update(1 / 30);

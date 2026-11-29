@@ -5,9 +5,11 @@ import { CLASS_LOOK, normalizeAppearance, type Appearance } from '../domain/appe
 import { SEED_CHARACTERS, SEED_QUESTS, buildSeedLedger } from '../domain/seed';
 import type { GrimoireEntry } from '../domain/grimoire';
 import { SEED_GRIMOIRE } from '../domain/grimoireSeed';
+import { LEGACY_CLASS } from '../domain/classes';
+import { addLoot, ITEMS, STARTER_WALLET, type ItemId, type Loot, type Wallet } from '../domain/items';
 
 export const STORAGE_KEY = 'ti-quest:state';
-export const STORAGE_VERSION = 5;
+export const STORAGE_VERSION = 6;
 
 export type Session = { role: UserRole; characterId: string | null };
 
@@ -42,6 +44,10 @@ type GameState = {
   grimoire: GrimoireEntry[];
   /** Histórico recreativo das batalhas (separado do ledger de XP). */
   battles: BattleRecord[];
+  /** Moedas e itens de cada herói (recreativo). */
+  wallets: Record<string, Wallet>;
+  /** Recompensa diária do monstro de cada chamado: chave `herói:chamado` → data (AAAA-MM-DD). */
+  rewardDays: Record<string, string>;
 
   loginAsPlayer: (characterId: string) => void;
   loginAsGameMaster: () => void;
@@ -54,6 +60,12 @@ type GameState = {
   assignClass: (id: string, classId: ClassId) => void;
 
   recordBattle: (record: Omit<BattleRecord, 'id' | 'at'>) => void;
+  /** Soma moedas e itens à bolsa e desconta os itens usados. */
+  settleLoot: (characterId: string, loot: Loot, used: Partial<Record<ItemId, number>>) => void;
+  /** Compra na Botica. Devolve false se faltar moeda. */
+  buyItem: (characterId: string, itemId: ItemId, qty?: number) => boolean;
+  /** Marca a recompensa diária do monstro de um chamado. Devolve false se já foi coletada hoje. */
+  claimDailyReward: (characterId: string, questId: string, day: string) => boolean;
 
   resetDemo: () => void;
 };
@@ -65,7 +77,14 @@ const initialData = () => ({
   ledger: buildSeedLedger(),
   grimoire: structuredClone(SEED_GRIMOIRE),
   battles: [] as BattleRecord[],
+  wallets: {} as Record<string, Wallet>,
+  rewardDays: {} as Record<string, string>,
 });
+
+/** Bolsa do herói (cria a bolsa inicial se ainda não existir). */
+export function walletOf(wallets: Record<string, Wallet>, characterId: string): Wallet {
+  return wallets[characterId] ?? structuredClone(STARTER_WALLET);
+}
 
 function slug(s: string) {
   return s
@@ -136,16 +155,52 @@ export const useGame = create<GameState>()(
           battles: [...s.battles, { ...record, id: `bat_${Date.now().toString(36)}_${s.battles.length}`, at: new Date().toISOString() }].slice(-200),
         })),
 
+      settleLoot: (characterId, loot, used) =>
+        set((s) => {
+          const w = walletOf(s.wallets, characterId);
+          const after = addLoot({ gold: w.gold, items: { ...w.items } }, loot);
+          const items = { ...w.items };
+          for (const k of Object.keys(ITEMS) as ItemId[]) items[k] = Math.max(0, (after.items[k] ?? 0) - (used[k] ?? 0));
+          return { wallets: { ...s.wallets, [characterId]: { gold: after.gold, items } } };
+        }),
+
+      buyItem: (characterId, itemId, qty = 1) => {
+        const w = walletOf(get().wallets, characterId);
+        const cost = ITEMS[itemId].price * qty;
+        if (qty <= 0 || w.gold < cost) return false;
+        set((s) => ({ wallets: { ...s.wallets, [characterId]: { gold: w.gold - cost, items: { ...w.items, [itemId]: w.items[itemId] + qty } } } }));
+        return true;
+      },
+
+      claimDailyReward: (characterId, questId, day) => {
+        const key = `${characterId}:${questId}`;
+        if (get().rewardDays[key] === day) return false;
+        set((s) => ({ rewardDays: { ...s.rewardDays, [key]: day } }));
+        return true;
+      },
+
       resetDemo: () => set(initialData()),
     }),
     {
       name: STORAGE_KEY,
       version: STORAGE_VERSION,
       storage: createJSONStorage(() => localStorage),
-      partialize: (s) => ({ session: s.session, characters: s.characters, quests: s.quests, ledger: s.ledger, grimoire: s.grimoire, battles: s.battles }),
-      // v4 → v5 só acrescenta o histórico de batalhas. Outra versão incompatível recomeça da seed.
+      partialize: (s) => ({
+        session: s.session, characters: s.characters, quests: s.quests, ledger: s.ledger, grimoire: s.grimoire,
+        battles: s.battles, wallets: s.wallets, rewardDays: s.rewardDays,
+      }),
+      // v4/v5 → v6: classes novas (mapeia as antigas), bolsas e recompensas diárias. Batalhas por turno são descartadas.
       migrate: (persisted, version) => {
-        if (version === 4) return { ...(persisted as object), battles: [] } as unknown as GameState;
+        if (version === 4 || version === 5) {
+          const p = persisted as Partial<GameState>;
+          return {
+            ...p,
+            characters: (p.characters ?? []).map((c) => ({ ...c, classId: LEGACY_CLASS[c.classId as string] ?? c.classId })),
+            battles: [],
+            wallets: {},
+            rewardDays: {},
+          } as unknown as GameState;
+        }
         return (version === STORAGE_VERSION ? persisted : initialData()) as GameState;
       },
     },

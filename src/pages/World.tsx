@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Award, BookOpen, Compass, Lock, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
+import { Award, BookOpen, Coins, Compass, Lock, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { CLASSES } from '../domain/classes';
@@ -18,13 +18,15 @@ import { CLASS_LOOK } from '../domain/appearance';
 import { isUnlocked, powersOf, type Power } from '../domain/powers';
 import PowerIcon from '../components/PowerIcon';
 import { archetypeFor } from '../domain/monsters';
-import type { BattleResult } from './Battle';
+import type { ArenaResult } from './Arena';
+import { ITEM_LIST } from '../domain/items';
+import { walletOf } from '../store/gameStore';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
 const GameCanvas = lazy(() => import('../game/GameCanvas'));
-const BattleScreen = lazy(() => import('./Battle'));
+const ArenaScreen = lazy(() => import('./Arena'));
 
-type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra';
+type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja';
 type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }> };
 type BattleSetup = { questId: string; practice: boolean };
 
@@ -39,6 +41,7 @@ const MENU: Array<{ id: PanelId; label: string; key: string; icon: typeof User }
   { id: 'missoes', label: 'Missões', key: 'M', icon: ScrollText },
   { id: 'grimorio', label: 'Grimório', key: 'G', icon: BookOpen },
   { id: 'skills', label: 'Skills', key: 'K', icon: Network },
+  { id: 'loja', label: 'Botica', key: 'B', icon: Coins },
 ];
 
 export default function World() {
@@ -242,12 +245,12 @@ function WorldScreen() {
         if (!q) return null;
         return (
           <Suspense fallback={<div className="fixed inset-0 z-30 grid place-items-center bg-black/80 font-tome text-xl text-gilt">Preparando a arena…</div>}>
-            <BattleScreen
+            <ArenaScreen
               quest={q}
               character={active}
               level={progress.level}
               practice={battle.practice}
-              onExit={(r: BattleResult) => {
+              onExit={(r: ArenaResult) => {
                 setBattle(null);
                 if (r === 'FLED') setHint(null);
               }}
@@ -269,6 +272,7 @@ const PANEL_TITLES: Record<PanelId, string> = {
   creditos: 'Créditos da Arte',
   arena: 'Arena dos Duelos',
   masmorra: 'Masmorra dos Incidentes',
+  loja: 'Botica da Vila',
 };
 
 function PanelWindow({ title, onClose, wide, children }: { title: string; onClose: () => void; wide?: boolean; children: ReactNode }) {
@@ -303,6 +307,8 @@ function PanelContent({ id, characterId, mobs, onFight }: { id: PanelId; charact
       return <div className="font-sans"><Grimoire /></div>;
     case 'torre':
       return <TowerPanel mobs={mobs} characterId={characterId} onFight={onFight} />;
+    case 'loja':
+      return <ShopPanel characterId={characterId} />;
     case 'academia':
       return <AcademyPanel characterId={characterId} />;
     case 'creditos':
@@ -435,6 +441,42 @@ function CreditsPanel() {
           ))}
         </ul>
       </section>
+    </div>
+  );
+}
+
+function ShopPanel({ characterId }: { characterId: string }) {
+  const stored = useGame((s) => s.wallets[characterId]);
+  const wallet = useMemo(() => stored ?? walletOf({}, characterId), [stored, characterId]);
+  const buyItem = useGame((s) => s.buyItem);
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <div className="space-y-4">
+      <p className="text-[17px] italic text-parchment/85">Poções para a arena. Moedas caem dos monstros dos chamados. Tudo aqui é do jogo: não vira XP nem avaliação.</p>
+      <p className="flex items-center gap-2 font-tome text-lg text-[#ffd36b]"><Coins className="h-5 w-5" /> {wallet.gold} moedas</p>
+      <ul className="divide-y divide-gilt/20">
+        {ITEM_LIST.map((it) => (
+          <li key={it.id} className="flex items-center justify-between gap-3 py-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-gilt/40 bg-black/30">
+                <span className="h-5 w-4 rounded-b-md border-2 border-[#160d1c]" style={{ background: it.color }} />
+              </span>
+              <div className="min-w-0">
+                <p className="font-tome text-sm font-bold text-parchment">{it.name} <span className="font-fell text-xs text-parchment/60">· na bolsa: {wallet.items[it.id]}</span></p>
+                <p className="text-sm italic text-parchment/70">{it.effect} Atalho na arena: {it.key}.</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setMsg(buyItem(characterId, it.id) ? `Comprou ${it.name}.` : 'Moedas insuficientes.')}
+              disabled={wallet.gold < it.price}
+              className="flex shrink-0 items-center gap-1 rounded border border-gilt/60 px-2.5 py-1 font-tome text-xs text-gilt hover:bg-white/10 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt"
+            >
+              <Coins className="h-3.5 w-3.5" /> {it.price}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {msg && <p className="text-sm text-[#8affc1]" aria-live="polite">{msg}</p>}
     </div>
   );
 }

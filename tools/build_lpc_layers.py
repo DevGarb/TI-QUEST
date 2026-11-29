@@ -5,10 +5,13 @@ Uso:
   python3 -I tools/build_lpc_layers.py <repo_lpc> <saida: src/assets/lpc>
   python3 -I tools/build_lpc_layers.py <repo_lpc> - --list   # arquivos a baixar (sparse checkout)
 
-Para cada camada gera UMA folha 576×576 no layout do jogo (quadros 64×64):
-  linhas 0-3 andar (cima, esquerda, baixo, direita) · 9 quadros
-  linhas 4-7 feitiço (mesma ordem) · 7 quadros
-  linha 8    dano · 6 quadros
+Para cada camada gera UMA folha 832×1344 no layout do jogo (quadros 64×64, 13 colunas × 21 linhas):
+  linhas 0-3   andar (cima, esquerda, baixo, direita) · 9 quadros
+  linhas 4-7   feitiço (mesma ordem) · 7 quadros
+  linha 8      dano · 6 quadros
+  linhas 9-12  golpe (slash) · 6 quadros
+  linhas 13-16 estocada (thrust) · 8 quadros
+  linhas 17-20 disparo (shoot) · 13 quadros
 Camadas recoloríveis ficam na cor base da paleta; o jogo recolore no navegador.
 Também gera manifest.json (camadas), palettes.json (cores) e credits.json (autores).
 """
@@ -21,7 +24,9 @@ from PIL import Image
 REPO, OUT = sys.argv[1], sys.argv[2]
 SHEETS = os.path.join(REPO, 'spritesheets')
 FRAME = 64
-ANIMS = [('walk', 4, 9), ('spellcast', 4, 7), ('hurt', 1, 6)]
+ANIMS = [('walk', 4, 9), ('spellcast', 4, 7), ('hurt', 1, 6), ('slash', 4, 6), ('thrust', 4, 8), ('shoot', 4, 13)]
+COLS = max(c for _, _, c in ANIMS)
+ROWS = sum(r for _, r, _ in ANIMS)
 
 # key: (definição, caminho, z, material | None, variantes | None)
 L = {}
@@ -67,7 +72,7 @@ def files_for(key):
             yield f"spritesheets/{l['path']}{anim}.png"
 
 def build_sheet(paths_by_anim):
-    sheet = Image.new('RGBA', (9 * FRAME, 9 * FRAME))
+    sheet = Image.new('RGBA', (COLS * FRAME, ROWS * FRAME))
     row0, missing = 0, []
     for anim, rows, cols in ANIMS:
         p = paths_by_anim[anim]

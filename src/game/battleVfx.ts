@@ -89,6 +89,18 @@ export class BattleVfx {
     }
   }
 
+  /** Anel com raio em pixels exatos (sem a escala da tela). */
+  ringPx(at: Pt, color: string, radius: number, dur = 450, width = 3) {
+    this.shape(dur, (g, t) => {
+      g.strokeStyle = color;
+      g.globalAlpha = 1 - t;
+      g.lineWidth = width * (1 - t * 0.5);
+      g.beginPath();
+      g.arc(at.x, at.y, radius * (0.3 + t * 0.7), 0, Math.PI * 2);
+      g.stroke();
+    });
+  }
+
   ring(at: Pt, color: string, radius = 70, dur = 500, width = 4, delay = 0) {
     const k = this.k;
     this.shape(dur, (g, t) => {

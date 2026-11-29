@@ -1,0 +1,561 @@
+/**
+ * Desenha a arena (Canvas 2D, visão de cima em pixel art). Só lê o estado do motor (domain/arena.ts).
+ */
+import { ARENA, type ArenaState, type EnemyState, type Projectile } from '../domain/arena';
+import { CLASSES } from '../domain/classes';
+import type { Appearance } from '../domain/appearance';
+import { ITEMS } from '../domain/items';
+import { LPC_ANIM, LPC_DIR_ROW, LPC_FRAME, composeSheet, type LpcAnim } from './lpcComposer';
+import { makeMonsterSheet, MONSTER_FRAME } from './monsterArt';
+import { makeMobSheet } from './pixelArt';
+import { shieldOf, weaponSprite, WEAPON_GRIP, WEAPON_SIZE } from './weaponArt';
+
+export type Camera = { scale: number; ox: number; oy: number };
+
+type HandPose = { x: number; y: number; behind: boolean };
+/** Posição da mão da arma no quadro LPC (64px) por direção. */
+const HAND: Record<keyof typeof LPC_DIR_ROW, HandPose> = {
+  down: { x: 21, y: 44, behind: false },
+  up: { x: 43, y: 42, behind: true },
+  left: { x: 25, y: 43, behind: false },
+  right: { x: 39, y: 43, behind: true },
+};
+const OFF_HAND: Record<keyof typeof LPC_DIR_ROW, HandPose> = {
+  down: { x: 42, y: 44, behind: false },
+  up: { x: 22, y: 42, behind: true },
+  left: { x: 36, y: 43, behind: true },
+  right: { x: 28, y: 43, behind: false },
+};
+const ANGLE: Record<keyof typeof LPC_DIR_ROW, number> = { up: -Math.PI / 2, down: Math.PI / 2, left: Math.PI, right: 0 };
+
+export class ArenaRenderer {
+  private g: CanvasRenderingContext2D | null;
+  private floor: HTMLCanvasElement | null = null;
+  private heroSheet: HTMLCanvasElement | null = null;
+  private mobSheets = new Map<string, HTMLCanvasElement>();
+  private w = 0;
+  private h = 0;
+  private dpr = 1;
+  cam: Camera = { scale: 40, ox: 0, oy: 0 };
+
+  constructor(private canvas: HTMLCanvasElement, private appearance: Appearance) {
+    this.g = canvas.getContext?.('2d') ?? null;
+    composeSheet(appearance).then((s) => (this.heroSheet = s)).catch(() => undefined);
+    this.resize();
+  }
+
+  resize() {
+    const r = this.canvas.getBoundingClientRect();
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.w = r.width;
+    this.h = r.height;
+    this.canvas.width = Math.max(1, Math.round(r.width * this.dpr));
+    this.canvas.height = Math.max(1, Math.round(r.height * this.dpr));
+    this.floor = null;
+  }
+
+  /** Celular em pé: câmera segue o herói com zoom; senão a arena inteira cabe na tela. */
+  private updateCamera(s: ArenaState) {
+    const portrait = this.h > this.w * 1.1;
+    const viewW = portrait ? 9.5 : ARENA.w + 0.6;
+    const viewH = portrait ? (this.h / this.w) * viewW : ARENA.h + 1.4;
+    const scale = Math.min(this.w / viewW, this.h / viewH);
+    let cx = ARENA.w / 2;
+    let cy = ARENA.h / 2;
+    if (portrait) {
+      const halfW = this.w / scale / 2;
+      const halfH = this.h / scale / 2;
+      cx = Math.max(halfW - 0.3, Math.min(ARENA.w - halfW + 0.3, s.hero.x));
+      cy = Math.max(halfH - 0.6, Math.min(ARENA.h - halfH + 0.6, s.hero.y));
+      if (halfH * 2 > ARENA.h + 1.2) cy = ARENA.h / 2;
+    }
+    if (Math.abs(scale - this.cam.scale) > 0.01) this.floor = null;
+    this.cam = { scale, ox: this.w / 2 - cx * scale, oy: this.h / 2 - cy * scale + (portrait ? 0 : scale * 0.3) };
+  }
+
+  toScreen(x: number, y: number) {
+    return { x: this.cam.ox + x * this.cam.scale, y: this.cam.oy + y * this.cam.scale };
+  }
+
+  toWorld(px: number, py: number) {
+    return { x: (px - this.cam.ox) / this.cam.scale, y: (py - this.cam.oy) / this.cam.scale };
+  }
+
+  private buildFloor() {
+    const s = this.cam.scale;
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(ARENA.w * s);
+    c.height = Math.ceil(ARENA.h * s);
+    const g = c.getContext('2d')!;
+    // Lajotas de pedra 1×1 casa com variação de tom e musgo (semente fixa).
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let y = 0; y < ARENA.h; y++)
+      for (let x = 0; x < ARENA.w; x++) {
+        const v = Math.floor(rnd() * 3);
+        g.fillStyle = ['#4a4f45', '#454a40', '#50554a'][v]!;
+        g.fillRect(x * s, y * s, s, s);
+        g.fillStyle = 'rgba(0,0,0,.28)';
+        g.fillRect(x * s, y * s + s - Math.max(1, s * 0.06), s, Math.max(1, s * 0.06));
+        g.fillRect(x * s + s - Math.max(1, s * 0.06), y * s, Math.max(1, s * 0.06), s);
+        g.fillStyle = 'rgba(255,255,255,.05)';
+        g.fillRect(x * s, y * s, s, Math.max(1, s * 0.05));
+        if (rnd() < 0.18) {
+          g.fillStyle = 'rgba(86,140,60,.45)';
+          g.fillRect(x * s + rnd() * s * 0.6, y * s + rnd() * s * 0.6, s * 0.25, s * 0.15);
+        }
+        if (rnd() < 0.06) {
+          g.fillStyle = 'rgba(201,162,74,.35)';
+          g.fillRect(x * s + s * 0.4, y * s + s * 0.4, s * 0.2, s * 0.2);
+        }
+      }
+    // Círculo rúnico no centro
+    g.strokeStyle = 'rgba(201,162,74,.25)';
+    g.lineWidth = Math.max(1, s * 0.06);
+    g.beginPath();
+    g.arc((ARENA.w / 2) * s, (ARENA.h / 2) * s, s * 3, 0, Math.PI * 2);
+    g.stroke();
+    g.beginPath();
+    g.arc((ARENA.w / 2) * s, (ARENA.h / 2) * s, s * 2.4, 0, Math.PI * 2);
+    g.stroke();
+    this.floor = c;
+  }
+
+  render(s: ArenaState, now: number) {
+    const g = this.g;
+    if (!g) return;
+    this.updateCamera(s);
+    if (!this.floor) this.buildFloor();
+    const sc = this.cam.scale;
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = '#1a140f';
+    g.fillRect(0, 0, this.w, this.h);
+
+    // Muralha em volta
+    const o = this.toScreen(0, 0);
+    g.fillStyle = '#2d2620';
+    g.fillRect(o.x - sc * 0.5, o.y - sc * 1.1, ARENA.w * sc + sc, ARENA.h * sc + sc * 1.6);
+    g.fillStyle = '#3d342b';
+    for (let x = -0.5; x < ARENA.w + 0.5; x += 1) g.fillRect(o.x + x * sc, o.y - sc * 1.1, sc * 0.9, sc * 0.55);
+    g.fillStyle = '#4a3f33';
+    g.fillRect(o.x - sc * 0.5, o.y - sc * 0.55, ARENA.w * sc + sc, sc * 0.55);
+    // Tochas
+    for (const tx of [1.5, ARENA.w / 2, ARENA.w - 1.5]) {
+      const p = this.toScreen(tx, -0.6);
+      const f = 0.75 + Math.sin(now / 90 + tx) * 0.15;
+      const grd = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, sc * 2.2);
+      grd.addColorStop(0, `rgba(255,170,70,${0.35 * f})`);
+      grd.addColorStop(1, 'rgba(255,170,70,0)');
+      g.fillStyle = grd;
+      g.fillRect(p.x - sc * 2.2, p.y - sc * 2.2, sc * 4.4, sc * 4.4);
+      g.fillStyle = '#ffb347';
+      g.fillRect(p.x - sc * 0.08, p.y - sc * 0.22 * f, sc * 0.16, sc * 0.22 * f);
+    }
+    if (this.floor) g.drawImage(this.floor, o.x, o.y);
+
+    // Zonas e avisos no chão
+    for (const z of s.zones) this.zone(z.x, z.y, z.r, z.color, now, (s.t - z.start) / (z.until - z.start));
+    for (const st of s.strikes) {
+      const p = this.toScreen(st.x, st.y);
+      const k = Math.max(0, Math.min(1, 1 - (st.at - s.t) / 0.35));
+      g.strokeStyle = st.color;
+      g.globalAlpha = 0.5 + k * 0.5;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(p.x, p.y, st.r * sc * (1.4 - k * 0.4), 0, Math.PI * 2);
+      g.stroke();
+      g.globalAlpha = 1;
+    }
+    for (const e of s.enemies) if (e.attack) this.telegraph(e);
+
+    // Coletáveis
+    for (const p of s.pickups) {
+      const q = this.toScreen(p.x, p.y);
+      const bob = Math.sin(now / 200 + p.id) * sc * 0.06;
+      const blink = s.t - p.born > 12 && Math.floor(now / 120) % 2 === 0;
+      if (blink) continue;
+      if (p.kind === 'gold') {
+        g.fillStyle = '#7a5a10';
+        g.fillRect(q.x - sc * 0.15, q.y - sc * 0.12 + bob, sc * 0.3, sc * 0.3);
+        g.fillStyle = '#ffd36b';
+        g.fillRect(q.x - sc * 0.12, q.y - sc * 0.1 + bob, sc * 0.24, sc * 0.24);
+        g.fillStyle = '#fff1b0';
+        g.fillRect(q.x - sc * 0.06, q.y - sc * 0.06 + bob, sc * 0.07, sc * 0.07);
+      } else {
+        const c = ITEMS[p.kind].color;
+        g.fillStyle = '#160d1c';
+        g.fillRect(q.x - sc * 0.16, q.y - sc * 0.22 + bob, sc * 0.32, sc * 0.4);
+        g.fillStyle = c;
+        g.fillRect(q.x - sc * 0.13, q.y - sc * 0.08 + bob, sc * 0.26, sc * 0.24);
+        g.fillStyle = '#cfe6ff';
+        g.fillRect(q.x - sc * 0.06, q.y - sc * 0.2 + bob, sc * 0.12, sc * 0.12);
+      }
+    }
+
+    // Personagens em ordem de profundidade
+    type Drawable = { y: number; draw: () => void };
+    const list: Drawable[] = [];
+    for (const e of s.enemies) list.push({ y: e.y, draw: () => this.enemy(e, s.t, now) });
+    for (const m of s.summons) list.push({ y: m.y, draw: () => this.summon(m.kind, m.x, m.y, m.color, now, m.until - s.t) });
+    list.push({ y: s.hero.y, draw: () => this.hero(s, now) });
+    list.sort((a, b) => a.y - b.y);
+    for (const d of list) d.draw();
+
+    for (const p of s.projectiles) this.projectile(p, now);
+    this.offscreenArrow(s, now);
+  }
+
+  /** Seta na borda quando o monstro principal está fora da tela (celular). */
+  private offscreenArrow(s: ArenaState, now: number) {
+    const boss = s.enemies.find((e) => e.kind === 'boss');
+    if (!boss) return;
+    const p = this.toScreen(boss.x, boss.y - 0.8);
+    const m = 28;
+    if (p.x > m && p.x < this.w - m && p.y > m && p.y < this.h - m) return;
+    const g = this.g!;
+    const cx = Math.max(m, Math.min(this.w - m, p.x));
+    const cy = Math.max(m + 90, Math.min(this.h - m - 120, p.y));
+    const a = Math.atan2(p.y - cy, p.x - cx);
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(a);
+    g.globalAlpha = 0.7 + Math.sin(now / 150) * 0.3;
+    g.fillStyle = '#ff4d4d';
+    g.beginPath();
+    g.moveTo(14, 0);
+    g.lineTo(-8, -10);
+    g.lineTo(-8, 10);
+    g.closePath();
+    g.fill();
+    g.restore();
+  }
+
+  private zone(x: number, y: number, r: number, color: string, now: number, t: number) {
+    const g = this.g!;
+    const p = this.toScreen(x, y);
+    const rad = r * this.cam.scale;
+    const fade = t > 0.85 ? (1 - t) / 0.15 : Math.min(1, t * 6);
+    g.globalAlpha = 0.18 * fade;
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(p.x, p.y, rad, 0, Math.PI * 2);
+    g.fill();
+    g.globalAlpha = 0.7 * fade;
+    g.strokeStyle = color;
+    g.lineWidth = 2;
+    g.setLineDash([6, 6]);
+    g.lineDashOffset = -now / 40;
+    g.beginPath();
+    g.arc(p.x, p.y, rad, 0, Math.PI * 2);
+    g.stroke();
+    g.setLineDash([]);
+    g.globalAlpha = 1;
+  }
+
+  private telegraph(e: EnemyState) {
+    const g = this.g!;
+    const a = e.attack!;
+    const p = this.toScreen(a.x, a.y);
+    const k = 1 - Math.max(0, e.stateT) / a.total;
+    const rad = a.r * this.cam.scale;
+    const crit = a.kind === 'critical';
+    g.fillStyle = crit ? 'rgba(255,40,40,.16)' : 'rgba(255,90,60,.12)';
+    g.beginPath();
+    g.arc(p.x, p.y, rad, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = crit ? 'rgba(255,40,40,.45)' : 'rgba(255,120,60,.4)';
+    g.beginPath();
+    g.arc(p.x, p.y, rad * k, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = crit ? '#ff3b3b' : '#ff9f6b';
+    g.lineWidth = crit ? 3 : 2;
+    g.beginPath();
+    g.arc(p.x, p.y, rad, 0, Math.PI * 2);
+    g.stroke();
+  }
+
+  private shadow(x: number, y: number, w: number) {
+    const g = this.g!;
+    const p = this.toScreen(x, y);
+    g.fillStyle = 'rgba(0,0,0,.35)';
+    g.beginPath();
+    g.ellipse(p.x, p.y, w * this.cam.scale * 0.5, w * this.cam.scale * 0.18, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  private hero(s: ArenaState, now: number) {
+    const g = this.g!;
+    const h = s.hero;
+    const sc = this.cam.scale;
+    this.shadow(h.x, h.y, 0.8);
+    const size = sc * 2;
+    const p = this.toScreen(h.x, h.y);
+    const left = p.x - size / 2;
+    const top = p.y - size * 0.86;
+    const dir = h.dir;
+    const animT = (s.t - h.anim.start) / Math.max(0.01, h.anim.dur);
+    const acting = (h.anim.name === 'attack' || h.anim.name === 'cast') && animT < 1;
+    let anim: LpcAnim = 'walk';
+    if (acting) {
+      anim = h.anim.name === 'cast' ? 'spellcast' : h.weapon.anim;
+      if (this.appearance.outfit === 'robe' && (anim === 'thrust' || anim === 'shoot')) anim = 'spellcast';
+    }
+    const info = LPC_ANIM[anim];
+    const col = acting ? Math.min(info.frames - 1, Math.floor(animT * info.frames)) : h.moving ? 1 + (Math.floor(now / 85) % 8) : 0;
+    const row = info.row + LPC_DIR_ROW[dir];
+    const hurt = h.anim.name === 'hurt' && animT < 1;
+
+    const weaponFirst = HAND[dir].behind;
+    if (weaponFirst) this.weapon(s, left, top, size, acting ? animT : -1, now);
+    const shield = shieldOf(h.weapon.id);
+    if (shield && OFF_HAND[dir].behind) this.shieldAt(shield, left, top, size, dir);
+    if (this.heroSheet) {
+      if (hurt && Math.floor(now / 50) % 2 === 0) g.globalAlpha = 0.55;
+      g.drawImage(this.heroSheet, col * LPC_FRAME, row * LPC_FRAME, LPC_FRAME, LPC_FRAME, left, top, size, size);
+      g.globalAlpha = 1;
+    } else {
+      g.fillStyle = CLASSES[h.classId].hex;
+      g.fillRect(p.x - sc * 0.3, p.y - sc * 1.2, sc * 0.6, sc * 1.2);
+    }
+    if (shield && !OFF_HAND[dir].behind) this.shieldAt(shield, left, top, size, dir);
+    if (!weaponFirst) this.weapon(s, left, top, size, acting ? animT : -1, now);
+
+    // Escudo mágico, lentidão e atordoamento
+    if (h.shield > 0 && h.shieldUntil > s.t) {
+      g.strokeStyle = h.reflect > 0 ? 'rgba(124,199,255,.8)' : 'rgba(207,216,227,.7)';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(p.x, p.y - sc * 0.7, sc * 0.75 + Math.sin(now / 150) * 1.5, 0, Math.PI * 2);
+      g.stroke();
+    }
+    if (h.stunUntil > s.t) this.stars(p.x, p.y - sc * 1.7, now);
+  }
+
+  private weapon(s: ArenaState, left: number, top: number, size: number, t: number, now: number) {
+    const g = this.g!;
+    const h = s.hero;
+    const spr = weaponSprite(h.weapon.id);
+    if (!spr) return;
+    const k = size / LPC_FRAME;
+    const hand = HAND[h.dir];
+    const hx = left + hand.x * k;
+    const hy = top + hand.y * k;
+    const aim = Math.atan2(h.aim.y, h.aim.x);
+    const facing = ANGLE[h.dir];
+    let angle: number;
+    let push = 0;
+    const kind = h.anim.name === 'cast' ? 'spellcast' : h.weapon.anim;
+    if (t >= 0 && kind === 'slash') {
+      // Golpe: varre de −80° a +70° em volta da mira
+      const e = t < 0.35 ? -0.3 * (t / 0.35) : (t - 0.35) / 0.65;
+      angle = aim - 1.4 + e * 2.6;
+    } else if (t >= 0 && kind === 'thrust') {
+      angle = aim;
+      push = Math.sin(Math.min(1, t) * Math.PI) * 0.45;
+    } else if (t >= 0) {
+      angle = h.weapon.id === 'arco_longo' || h.weapon.id === 'besta' ? aim : -Math.PI / 2 + (Math.cos(facing) * 0.5);
+    } else {
+      // Parado ou andando: arma inclinada para o lado do rosto
+      angle = h.weapon.range === 'ranged' && (h.weapon.id === 'arco_longo' || h.weapon.id === 'besta') ? facing : -Math.PI / 2 + Math.cos(facing) * 0.35;
+      if (h.weapon.id === 'orbe') {
+        // O orbe flutua ao lado da mão
+        const bob = Math.sin(now / 250) * size * 0.03;
+        g.drawImage(spr, hx - size * 0.22, hy - size * 0.38 + bob, size * 0.42, size * 0.42);
+        return;
+      }
+    }
+    // Arcos e bestas apontam para frente (o desenho é vertical): gira +90°
+    const rot = angle + Math.PI / 2;
+    const ws = size * 0.55 * (h.weapon.id === 'lanca' ? 1.25 : h.weapon.id === 'arco_longo' ? 0.95 : 1);
+    g.save();
+    g.translate(hx + Math.cos(angle) * push * size * 0.5, hy + Math.sin(angle) * push * size * 0.5);
+    g.rotate(rot);
+    g.drawImage(spr, -WEAPON_GRIP.x * (ws / WEAPON_SIZE), -WEAPON_GRIP.y * (ws / WEAPON_SIZE), ws, ws);
+    g.restore();
+  }
+
+  private shieldAt(id: Parameters<typeof weaponSprite>[0], left: number, top: number, size: number, dir: keyof typeof LPC_DIR_ROW) {
+    const spr = weaponSprite(id);
+    if (!spr) return;
+    const k = size / LPC_FRAME;
+    const hand = OFF_HAND[dir];
+    const ws = size * (dir === 'left' || dir === 'right' ? 0.3 : 0.38);
+    this.g!.drawImage(spr, left + hand.x * k - ws / 2, top + hand.y * k - ws * 0.6, ws, ws);
+  }
+
+  private enemy(e: EnemyState, t: number, now: number) {
+    const g = this.g!;
+    const sc = this.cam.scale;
+    const boss = e.kind === 'boss';
+    const size = (boss ? 2.4 : 0.95) * sc;
+    this.shadow(e.x, e.y, boss ? 1.6 : 0.7);
+    const p = this.toScreen(e.x, e.y);
+    const frame = Math.floor(now / 380 + e.x) % 2;
+    const sheet = boss ? makeMonsterSheet(e.archetype.id) : this.mobSheet(e.archetype.color);
+    const fsz = boss ? MONSTER_FRAME : 16;
+    const bob = Math.sin(now / 260 + e.y * 3) * sc * 0.05;
+    const flash = e.hitFlash > 0;
+    if (sheet) {
+      if (flash) g.filter = 'brightness(2.8) saturate(0)';
+      else if (e.slowUntil > t) g.filter = e.slowMult === 0 ? 'sepia(1) hue-rotate(70deg) saturate(3)' : 'sepia(.6) hue-rotate(160deg) saturate(2)';
+      g.drawImage(sheet, frame * fsz, 0, fsz, fsz, p.x - size / 2, p.y - size * 0.92 + bob, size, size);
+      g.filter = 'none';
+    } else {
+      g.fillStyle = e.archetype.color;
+      g.fillRect(p.x - size / 3, p.y - size * 0.8, size * 0.66, size * 0.7);
+    }
+    if (e.markUntil > t) {
+      g.strokeStyle = '#c6ff5e';
+      g.lineWidth = 2;
+      const my = p.y - size * 0.45;
+      const mr = size * 0.42;
+      g.beginPath();
+      g.arc(p.x, my, mr, 0, Math.PI * 2);
+      g.moveTo(p.x - mr - 4, my);
+      g.lineTo(p.x - mr + 4, my);
+      g.moveTo(p.x + mr - 4, my);
+      g.lineTo(p.x + mr + 4, my);
+      g.stroke();
+    }
+    if (e.dots.length) {
+      g.fillStyle = '#b066ff';
+      for (let i = 0; i < 3; i++) g.fillRect(p.x + Math.sin(now / 130 + i * 2) * size * 0.3, p.y - size * (0.3 + ((now / 600 + i / 3) % 1) * 0.6), 3, 3);
+    }
+    if (e.stunUntil > t) this.stars(p.x, p.y - size * 0.95, now);
+    if (!boss && e.hp < e.maxHp) {
+      g.fillStyle = 'rgba(0,0,0,.6)';
+      g.fillRect(p.x - sc * 0.35, p.y - size - 4, sc * 0.7, 4);
+      g.fillStyle = '#ff6b6b';
+      g.fillRect(p.x - sc * 0.35, p.y - size - 4, sc * 0.7 * (e.hp / e.maxHp), 4);
+    }
+  }
+
+  private mobSheet(color: string): HTMLCanvasElement | null {
+    let s = this.mobSheets.get(color);
+    if (!s) {
+      try {
+        s = makeMobSheet(color);
+      } catch {
+        return null;
+      }
+      this.mobSheets.set(color, s);
+    }
+    return s;
+  }
+
+  private summon(kind: string, x: number, y: number, color: string, now: number, left: number) {
+    const g = this.g!;
+    const sc = this.cam.scale;
+    const p = this.toScreen(x, y);
+    if (left < 1.5 && Math.floor(now / 100) % 2 === 0) return;
+    this.shadow(x, y, kind === 'golem' ? 1.2 : 0.6);
+    if (kind === 'golem') {
+      const sheet = makeMonsterSheet('api503');
+      if (sheet) {
+        g.filter = 'hue-rotate(160deg) saturate(1.3) brightness(1.1)';
+        const size = sc * 1.7;
+        g.drawImage(sheet, (Math.floor(now / 380) % 2) * MONSTER_FRAME, 0, MONSTER_FRAME, MONSTER_FRAME, p.x - size / 2, p.y - size * 0.92, size, size);
+        g.filter = 'none';
+      }
+      return;
+    }
+    if (kind === 'automato') {
+      // Torre de engrenagens
+      const s = sc * 0.5;
+      g.fillStyle = '#3b2f48';
+      g.fillRect(p.x - s * 0.6, p.y - s * 0.5, s * 1.2, s * 0.5);
+      g.fillStyle = '#6d4fa0';
+      g.fillRect(p.x - s * 0.4, p.y - s * 1.3, s * 0.8, s * 0.85);
+      g.save();
+      g.translate(p.x, p.y - s * 1.55);
+      g.rotate(now / 300);
+      g.fillStyle = color;
+      for (let i = 0; i < 6; i++) {
+        g.rotate(Math.PI / 3);
+        g.fillRect(-s * 0.08, -s * 0.45, s * 0.16, s * 0.2);
+      }
+      g.beginPath();
+      g.arc(0, 0, s * 0.3, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+      return;
+    }
+    // Espírito (lobo de luz)
+    const s = sc * 0.55;
+    const bob = Math.sin(now / 120 + x) * s * 0.08;
+    g.globalCompositeOperation = 'lighter';
+    g.fillStyle = color;
+    g.globalAlpha = 0.85;
+    g.fillRect(p.x - s * 0.6, p.y - s * 0.75 + bob, s * 1.1, s * 0.5);
+    g.fillRect(p.x + s * 0.3, p.y - s * 1.05 + bob, s * 0.45, s * 0.45);
+    g.fillRect(p.x + s * 0.35, p.y - s * 1.25 + bob, s * 0.12, s * 0.2);
+    g.fillRect(p.x + s * 0.58, p.y - s * 1.25 + bob, s * 0.12, s * 0.2);
+    g.fillRect(p.x - s * 0.55, p.y - s * 0.3 + bob, s * 0.15, s * 0.3);
+    g.fillRect(p.x + s * 0.25, p.y - s * 0.3 + bob, s * 0.15, s * 0.3);
+    g.fillRect(p.x - s * 0.85, p.y - s * 0.85 + bob, s * 0.3, s * 0.12);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = '#ffffff';
+    g.fillRect(p.x + s * 0.55, p.y - s * 0.92 + bob, s * 0.1, s * 0.1);
+  }
+
+  private projectile(pr: Projectile, now: number) {
+    const g = this.g!;
+    const sc = this.cam.scale;
+    const p = this.toScreen(pr.x, pr.y);
+    const ang = Math.atan2(pr.vy, pr.vx);
+    const r = pr.r * sc;
+    g.save();
+    g.translate(p.x, p.y);
+    if (pr.kind === 'flecha' || pr.kind === 'virote' || pr.kind === 'flecha_perfurante' || pr.kind === 'rastreio' || pr.kind === 'rajada') {
+      g.rotate(ang);
+      g.fillStyle = '#e6e6e6';
+      g.fillRect(-r * 2, -1, r * 3.2, 2);
+      g.fillStyle = pr.color;
+      g.fillRect(r * 1.0, -2.5, r * 0.9, 5);
+      g.fillRect(-r * 2.2, -3, r * 0.6, 6);
+    } else if (pr.kind === 'frasco' || pr.kind === 'frasco_volatil') {
+      g.rotate(now / 80);
+      g.fillStyle = '#160d1c';
+      g.fillRect(-r * 0.75, -r * 0.9, r * 1.5, r * 1.8);
+      g.fillStyle = pr.color;
+      g.fillRect(-r * 0.6, -r * 0.2, r * 1.2, r * 0.95);
+      g.fillStyle = '#cfe6ff';
+      g.fillRect(-r * 0.3, -r * 0.8, r * 0.6, r * 0.6);
+    } else if (pr.kind === 'folha' || pr.kind === 'raiz') {
+      g.rotate(now / 60);
+      g.fillStyle = pr.color;
+      g.fillRect(-r, -r * 0.4, r * 2, r * 0.8);
+      g.fillStyle = '#d6ffe6';
+      g.fillRect(-r * 0.2, -r * 0.4, r * 0.4, r * 0.8);
+    } else if (pr.owner === 'enemy' && pr.kind === 'impressora') {
+      g.rotate(now / 90);
+      g.fillStyle = '#f4f1e8';
+      g.fillRect(-r, -r * 1.2, r * 2, r * 2.4);
+      g.fillStyle = '#c9c3b2';
+      g.fillRect(-r * 0.6, -r * 0.6, r * 1.2, 2);
+    } else {
+      g.globalCompositeOperation = 'lighter';
+      const grd = g.createRadialGradient(0, 0, 0, 0, 0, r * 2.2);
+      grd.addColorStop(0, '#ffffff');
+      grd.addColorStop(0.3, pr.color);
+      grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grd;
+      g.fillRect(-r * 2.2, -r * 2.2, r * 4.4, r * 4.4);
+    }
+    g.restore();
+  }
+
+  private stars(x: number, y: number, now: number) {
+    const g = this.g!;
+    g.fillStyle = '#ffe680';
+    for (let i = 0; i < 3; i++) {
+      const a = now / 200 + (i * Math.PI * 2) / 3;
+      const sx = x + Math.cos(a) * 12;
+      const sy = y + Math.sin(a) * 4;
+      g.fillRect(sx - 1, sy - 3, 2, 6);
+      g.fillRect(sx - 3, sy - 1, 6, 2);
+    }
+  }
+}

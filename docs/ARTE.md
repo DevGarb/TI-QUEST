@@ -24,13 +24,23 @@ O jogo **monta o herói no navegador** (`src/game/lpcComposer.ts`) a partir da a
 Para acrescentar uma peça nova: inclua no `tools/build_lpc_layers.py`, rode o script e exponha a opção em
 `src/domain/appearance.ts`.
 
-Formato de cada folha (quadros 64×64):
+Formato de cada folha (quadros 64×64, 13 colunas × 21 linhas):
 
 | Linhas | Animação | Quadros |
 |---|---|---|
 | 0–3 | andar (cima, esquerda, baixo, direita) | 9 (o 0 é parado) |
 | 4–7 | lançar feitiço (mesma ordem) | 7 |
 | 8 | levar dano | 6 |
+| 9–12 | golpe (espada, martelo, maça) | 6 |
+| 13–16 | estocada (lança, besta) | 8 |
+| 17–20 | disparo (arco) | 13 |
+
+O manto de mago não tem estocada nem disparo no LPC; nesses casos o herói usa a animação de feitiço.
+
+## Armas
+Pixel art original em `src/game/weaponArt.ts` (32×32, empunhadura embaixo, ponta para cima). A arena prende
+a arma à mão do herói e gira para animar o ataque. Para trocar o desenho de uma arma, edite a função dela
+ou substitua por um PNG 32×32 feito no Pixelorama/LibreSprite.
 
 Retoques feitos no Pixelorama/LibreSprite devem manter essa grade.
 

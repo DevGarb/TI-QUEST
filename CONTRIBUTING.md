@@ -44,14 +44,14 @@ Dicas:
 ```
 src/
   domain/      Regras puras, sem React (testáveis):
-               classes, progressão de XP, ledger, PDI, poderes, batalha, monstros, aparência, Grimório, seed
+               classes, progressão de XP, ledger, PDI, poderes, arena, monstros, itens, aparência, Grimório, seed
   store/       Estado global (Zustand) com persistência no localStorage
   game/        O mundo do jogo:
                villageMap (mapa e portas) · gridWorld (andar, colisão, caminho)
                village3d (renderização 3D HD-2D com three.js) · lpcComposer (monta os heróis)
                hdArt / pixelArt (texturas geradas por código) · bus (eventos jogo ⇄ interface)
-               monsterArt (monstros em pixel art) · battleVfx (efeitos da batalha)
-  pages/       Telas: World (o jogo), Battle (batalha), CharacterCreator, Characters, CharacterProfile, Grimoire, Dashboard (GM)
+               arenaRenderer (desenho da arena) · weaponArt (armas) · monsterArt (monstros) · battleVfx (efeitos)
+  pages/       Telas: World (o jogo), Arena (combate), CharacterCreator, Characters, CharacterProfile, Grimoire, Dashboard (GM)
   components/  Peças de interface reutilizáveis
   assets/      Camadas de arte LPC (lpc/) e modelos 3D opcionais (models/)
 tools/         Scripts de preparação de arte (Python)
@@ -64,7 +64,7 @@ O jogo (`game/`) só desenha e lê a entrada; a interface (`pages/`) só exibe e
 ## 4. Regras do produto que não podem quebrar
 
 1. **XP só entra pelo ledger** (`domain/ledger.ts`), com validador identificado e sem duplicar a mesma origem.
-2. **PvP e poderes são recreativos**: não geram XP profissional nem afetam avaliação.
+2. **PvP, arena, poderes, moedas e itens são recreativos**: não geram XP profissional nem afetam avaliação.
 3. **Classe é atribuída pelo Game Master**; o jogador muda só a aparência.
 4. **Dados individuais** (histórico de XP, PDI) são visíveis só para a própria pessoa e para o GM.
 5. **Nada de dados reais** no repositório: sem credenciais, tokens, dados de clientes ou conteúdo de chamados reais.
@@ -113,6 +113,7 @@ Boas primeiras tarefas (combine no PR ou com o gestor antes de começar):
 - **Aulas da Academia**: abrir uma lição de `domain/pdi.ts`, concluir e enviar para validação do GM.
 - **Ficha do Herói**: radar de atributos, origem do XP e mapa de atividade (inspirado no HackerDNA).
 - **Missões e checklist (Fase 2)**: quadro de missões com filtros, evidência e validação do GM (em andamento com o Danilo).
+  Ao validar uma missão, dá para também creditar moedas na bolsa com `settleLoot` (`store/gameStore.ts`).
 - **Retoques nos monstros** (`src/game/monsterArt.ts`) ou novos tipos de monstro em `src/domain/monsters.ts`.
 - **Modelos 3D dos prédios** no Blockbench (`src/assets/models/LEIAME.md`).
 

@@ -11,7 +11,7 @@ import { GridWorld, type Target } from './gridWorld';
 import { TILE, type FacingDir, type Pos, type Structure } from './villageMap';
 import type { WorldData } from './types';
 import type { Appearance } from '../domain/appearance';
-import { LPC_SIZE, composeSheet } from './lpcComposer';
+import { LPC_COLS, LPC_H, LPC_ROWS, LPC_W, composeSheet } from './lpcComposer';
 import { makeMonsterSheet } from './monsterArt';
 import { hdBanner, hdFacade, hdGround, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, type WallStyle } from './hdArt';
 import {
@@ -566,12 +566,13 @@ export class Village3D {
     const look = (appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => {
       const kind = id === PLAYER ? 'player' : 'npc';
       if (!appearance) {
-        addView(id, kind, sheet(classId, () => makeCharacterSheet(CLASS_PALETTES[classId] ?? CLASS_PALETTES.guardiao!)), 3, 4, 1.25, label);
+        addView(id, kind, sheet(classId, () => makeCharacterSheet(CLASS_PALETTES[classId] ?? CLASS_PALETTES.default!)), 3, 4, 1.25, label);
         return;
       }
       const target = document.createElement('canvas');
-      target.width = target.height = LPC_SIZE;
-      addView(id, kind, target, 9, 9, 2.1, label, true);
+      target.width = LPC_W;
+      target.height = LPC_H;
+      addView(id, kind, target, LPC_COLS, LPC_ROWS, 2.1, label, true);
       composeSheet(appearance)
         .then((ready) => {
           target.getContext('2d')!.drawImage(ready, 0, 0);
@@ -581,8 +582,8 @@ export class Village3D {
     };
     look(player.appearance, player.classId, undefined, PLAYER);
 
-    for (const npc of npcs) {
-      const spot = map.npcSpots[npc.classId];
+    for (const [i, npc] of npcs.entries()) {
+      const spot = map.npcSpots[i];
       if (!spot) continue;
       const id = `npc:${npc.id}`;
       this.world.add({ id, kind: 'npc', pos: { ...spot }, speed: 2, wander: { home: spot, radius: 1, every: 2.6, timer: Math.random() * 2 } });
@@ -646,7 +647,7 @@ export class Village3D {
           row += 4;
           col = Math.min(6, Math.floor((1 - (this.castUntil - time) / CAST_TIME) * 7));
         } else if (moving) col = 1 + (Math.floor((this.walkPhase.get(id) ?? 0) * 8) % 8);
-        v.texture.offset.set(col / 9, 1 - (row + 1) / 9);
+        v.texture.offset.set(col / LPC_COLS, 1 - (row + 1) / LPC_ROWS);
       } else {
         const col = moving ? WALK_CYCLE[Math.floor(a.progress * 4) % 4]! : 1;
         v.texture.offset.set(col / 3, 1 - (ROW[a.facing] + 1) / 4);

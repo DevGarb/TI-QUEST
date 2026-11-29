@@ -1,86 +1,76 @@
 /**
- * Monstros da Torre do Arauto. Cada chamado aberto vira um monstro; o tipo do monstro sai do
- * assunto do chamado e a força sai da dificuldade da missão.
- * Os nomes e textos são fictícios e não carregam dados reais do chamado.
+ * Monstros da Torre do Arauto. Cada chamado aberto vira um monstro; o tipo sai do assunto do chamado
+ * e a força sai da dificuldade da missão. Nomes e textos são fictícios (sem dados reais do chamado).
  */
-import type { PowerElement } from './powers';
-import type { Quest } from './types';
+import type { Element, Quest } from './types';
 
 export type MonsterArchetypeId = 'impressora' | 'autenticacao' | 'bug' | 'latencia' | 'inventario' | 'api503' | 'esquecido';
-
-/** O que o monstro vai fazer no turno dele (mostrado antes, para o jogador planejar). */
-export type IntentKind = 'attack' | 'debuff' | 'guard' | 'critical';
-export type DebuffId = 'falha' | 'lentidao';
 
 export type MonsterArchetype = {
   id: MonsterArchetypeId;
   name: string;
   epithet: string;
-  weakness: PowerElement;
-  /** Ciclo de intenções, repetido do início ao fim. */
-  pattern: IntentKind[];
-  debuff: DebuffId;
+  weakness: Element;
+  /** Ataca de longe (projéteis) ou de perto (golpe com aviso no chão). */
+  ranged: boolean;
+  /** Velocidade em casas por segundo. */
+  speed: number;
+  /** Habilidade especial: some e reaparece, chama lacaios ou golpe em área extra. */
+  special: 'blink' | 'summon' | 'slam' | 'slow' | null;
   attackName: string;
-  debuffName: string;
-  guardName: string;
   criticalName: string;
+  /** Cor dos projéteis e avisos. */
+  color: string;
   /** Palavras do título do chamado que identificam o tipo (sem acento, minúsculas). */
   keywords: string[];
 };
 
 export const ARCHETYPES: Record<MonsterArchetypeId, MonsterArchetype> = {
   impressora: {
-    id: 'impressora', name: 'Impressora Fantasma', epithet: 'assombra o andar com folhas em branco',
-    weakness: 'luz', pattern: ['attack', 'debuff', 'attack', 'critical'], debuff: 'lentidao',
-    attackName: 'Rajada de Papel', debuffName: 'Papel Atolado', guardName: 'Bandeja Blindada', criticalName: 'Atolamento Total',
+    id: 'impressora', name: 'Impressora Fantasma', epithet: 'assombra o andar com folhas em branco', weakness: 'engenho',
+    ranged: true, speed: 1.6, special: null, attackName: 'Rajada de Papel', criticalName: 'Atolamento Total', color: '#f4f1e8',
     keywords: ['impressora', 'periferico', 'scanner', 'toner'],
   },
   autenticacao: {
-    id: 'autenticacao', name: 'Serpente do Loop', epithet: 'morde a própria cauda a cada login',
-    weakness: 'arcano', pattern: ['attack', 'guard', 'attack', 'critical'], debuff: 'falha',
-    attackName: 'Bote do Token', debuffName: 'Sessão Expirada', guardName: 'Escamas Cifradas', criticalName: 'Bloqueio de Conta',
+    id: 'autenticacao', name: 'Serpente do Loop', epithet: 'morde a própria cauda a cada login', weakness: 'luz',
+    ranged: false, speed: 2.4, special: 'blink', attackName: 'Bote do Token', criticalName: 'Bloqueio de Conta', color: '#57c9a2',
     keywords: ['autentica', 'gpo', 'login', 'senha', 'acesso', 'identidade', ' ad '],
   },
   bug: {
-    id: 'bug', name: 'Bug Intermitente', epithet: 'some quando alguém olha',
-    weakness: 'engenho', pattern: ['attack', 'debuff', 'guard', 'critical'], debuff: 'falha',
-    attackName: 'Mordida Nula', debuffName: 'Estado Corrompido', guardName: 'Não Reproduz', criticalName: 'Exceção Não Tratada',
+    id: 'bug', name: 'Bug Intermitente', epithet: 'some quando alguém olha', weakness: 'sabedoria',
+    ranged: false, speed: 2.8, special: 'blink', attackName: 'Mordida Nula', criticalName: 'Exceção Não Tratada', color: '#ff5ad1',
     keywords: ['bug', 'erro', 'excecao', 'painel', 'sistema', 'tela'],
   },
   latencia: {
-    id: 'latencia', name: 'Espectro da Latência', epithet: 'arrasta cada pacote pela névoa',
-    weakness: 'luz', pattern: ['debuff', 'attack', 'attack', 'critical'], debuff: 'lentidao',
-    attackName: 'Toque Gelado', debuffName: 'Névoa de Pacotes', guardName: 'Manto de Ruído', criticalName: 'Timeout',
+    id: 'latencia', name: 'Espectro da Latência', epithet: 'arrasta cada pacote pela névoa', weakness: 'natureza',
+    ranged: true, speed: 1.4, special: 'slow', attackName: 'Orbe de Névoa', criticalName: 'Timeout', color: '#7ef0ff',
     keywords: ['rede', 'latencia', 'lentidao', 'wifi', 'internet', 'vpn', 'switch'],
   },
   inventario: {
-    id: 'inventario', name: 'Mímico do Almoxarifado', epithet: 'conta o que não existe',
-    weakness: 'sabedoria', pattern: ['attack', 'guard', 'debuff', 'critical'], debuff: 'falha',
-    attackName: 'Mordida de Tampa', debuffName: 'Planilha Divergente', guardName: 'Cadeado do Estoque', criticalName: 'Inventário Fantasma',
+    id: 'inventario', name: 'Mímico do Almoxarifado', epithet: 'conta o que não existe', weakness: 'sabedoria',
+    ranged: false, speed: 1.8, special: 'summon', attackName: 'Mordida de Tampa', criticalName: 'Inventário Fantasma', color: '#e8c14a',
     keywords: ['inventario', 'almoxarifado', 'estoque', 'patrimonio', 'notebook'],
   },
   api503: {
-    id: 'api503', name: 'Colosso 503', epithet: 'guarda o portal das integrações',
-    weakness: 'engenho', pattern: ['attack', 'debuff', 'guard', 'attack', 'critical'], debuff: 'falha',
-    attackName: 'Punho de Timeout', debuffName: 'Fila Travada', guardName: 'Muralha de Retry', criticalName: 'Indisponibilidade Total',
+    id: 'api503', name: 'Colosso 503', epithet: 'guarda o portal das integrações', weakness: 'arcano',
+    ranged: false, speed: 1.3, special: 'slam', attackName: 'Punho de Timeout', criticalName: 'Indisponibilidade Total', color: '#ff8a3d',
     keywords: ['api', '503', 'integra', 'webhook', 'rastreamento'],
   },
   esquecido: {
-    id: 'esquecido', name: 'Ticket Esquecido', epithet: 'cresce a cada dia sem resposta',
-    weakness: 'sabedoria', pattern: ['attack', 'debuff', 'attack', 'critical'], debuff: 'lentidao',
-    attackName: 'Lembrete Cortante', debuffName: 'Fila Parada', guardName: 'Pilha de Pendências', criticalName: 'SLA Estourado',
+    id: 'esquecido', name: 'Ticket Esquecido', epithet: 'cresce a cada dia sem resposta', weakness: 'luz',
+    ranged: true, speed: 1.5, special: 'summon', attackName: 'Lembrete Cortante', criticalName: 'SLA Estourado', color: '#d12b4a',
     keywords: [],
   },
 };
 
-export type MonsterStats = { maxHp: number; attack: number; defense: number };
+export type MonsterStats = { maxHp: number; damage: number };
 
-/** Força por dificuldade da missão [PROPOSTO — balanceamento do piloto]. */
+/** Força do monstro principal por dificuldade da missão [PROPOSTO — balancear no piloto]. */
 export const MONSTER_STATS: Record<Quest['difficulty'], MonsterStats> = {
-  EASY: { maxHp: 45, attack: 6, defense: 9 },
-  MEDIUM: { maxHp: 70, attack: 8, defense: 11 },
-  HARD: { maxHp: 90, attack: 9, defense: 12 },
-  BOSS: { maxHp: 140, attack: 11, defense: 13 },
+  EASY: { maxHp: 800, damage: 9 },
+  MEDIUM: { maxHp: 1300, damage: 12 },
+  HARD: { maxHp: 2000, damage: 15 },
+  BOSS: { maxHp: 3600, damage: 19 },
 };
 
 const plain = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();

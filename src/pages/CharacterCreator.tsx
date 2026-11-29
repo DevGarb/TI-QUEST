@@ -2,7 +2,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Dices, Lock, RotateCcw, RotateCw, Sparkles, Wand2 } from 'lucide-react';
 import { useGame } from '../store/gameStore';
-import { CLASSES, CLASS_LIST } from '../domain/classes';
+import { CLASSES, CLASS_LIST, ELEMENT_LABEL } from '../domain/classes';
+import WeaponIcon from '../components/WeaponIcon';
 import {
   BODY_OPTIONS, CLASS_LOOK, CLOTH_COLORS, EYE_OPTIONS, FOOTWEAR_OPTIONS, HAIR_COLORS, HAIR_OPTIONS, HAT_COLORS, OUTFIT_OPTIONS,
   ROBE_COLORS, SKIN_OPTIONS, normalizeAppearance, randomAppearance, type Appearance,
@@ -43,8 +44,8 @@ function Creator({ editingId }: { editingId?: string }) {
   const [name, setName] = useState(existing?.employeeDisplayName ?? '');
   const [jobTitle, setJobTitle] = useState(existing?.jobTitle ?? '');
   const [title, setTitle] = useState(existing?.title ?? '');
-  const [classId, setClassId] = useState<ClassId>(existing?.classId ?? 'tecnomante');
-  const [look, setLook] = useState<Appearance>(existing?.appearance ?? CLASS_LOOK[existing?.classId ?? 'tecnomante']);
+  const [classId, setClassId] = useState<ClassId>(existing?.classId ?? 'arquimago');
+  const [look, setLook] = useState<Appearance>(existing?.appearance ?? CLASS_LOOK[existing?.classId ?? 'arquimago']);
   const [dirIdx, setDirIdx] = useState(0);
   const [castKey, setCastKey] = useState(0);
   const [touched, setTouched] = useState(Boolean(existing));
@@ -176,9 +177,19 @@ function Creator({ editingId }: { editingId?: string }) {
                   onClick={() => chooseClass(c.id)}
                   className={`rounded-md border px-2 py-2 text-left text-sm transition disabled:opacity-35 ${classId === c.id ? 'border-gilt bg-gilt/15 text-parchment' : 'border-gilt/25 text-parchment/80 hover:border-gilt/60'}`}
                 >
-                  <span className="block font-tome text-xs font-bold">{c.name}</span>
+                  <span className="flex items-center gap-1.5">
+                    <WeaponIcon weapon={c.weapon.id} size={24} className="shrink-0" />
+                    <span className="block font-tome text-xs font-bold leading-tight">{c.name}</span>
+                  </span>
                 </button>
               ))}
+            </div>
+            <div className="mt-3 flex items-center gap-3 rounded-md border border-gilt/30 bg-black/25 p-2">
+              <WeaponIcon weapon={cls.weapon.id} size={48} className="shrink-0" />
+              <div className="text-sm">
+                <p className="font-tome font-bold text-parchment">{cls.weapon.name}</p>
+                <p className="text-parchment/70">Ataque básico {cls.weapon.range === 'melee' ? 'corpo a corpo' : 'à distância'} · elemento {ELEMENT_LABEL[cls.element]}</p>
+              </div>
             </div>
             <p className="mt-3 text-sm italic text-parchment/75">{cls.tagline} {cls.specialization}.</p>
             <p className="mt-1 text-xs text-parchment/55">
@@ -202,7 +213,7 @@ function Creator({ editingId }: { editingId?: string }) {
                       </p>
                       <p className="text-sm leading-snug text-parchment/80">{p.effect}</p>
                       <p className="mt-1 text-xs italic text-parchment/55">
-                        {open ? 'Liberado' : `Nível ${p.unlockLevel}`} · {p.energy} de energia · Na TI: {p.realSkill}
+                        {open ? 'Liberado' : `Nível ${p.unlockLevel}`} · {p.mana} de mana · recarga {p.cooldown}s · Na TI: {p.realSkill}
                       </p>
                     </div>
                   </li>

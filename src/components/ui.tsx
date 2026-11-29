@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Bot, Code2, Cpu, Crown, Database, Network, Server, Shield, Terminal, Wrench } from 'lucide-react';
+import { Bot, Bug, Cloud, Cpu, Database, Eye, FlaskConical, Hammer, HeartHandshake, Network, Server, Shield, Terminal, Wand2, Wrench } from 'lucide-react';
 import { AVATAR_BY_ID, type AvatarDef } from '../domain/avatars';
 import { CLASSES, ATTRIBUTE_LABELS, ATTRIBUTE_ORDER } from '../domain/classes';
 import type { Attributes, ClassDefinition, ClassId, QuestStatus } from '../domain/types';
@@ -40,17 +40,19 @@ export function Avatar({ avatarId, size = 64, ring }: { avatarId: string; size?:
 }
 
 const RING: Record<ClassDefinition['color'], string> = {
-  cyan: 'ring-neon-cyan/70', purple: 'ring-neon-purple/70', amber: 'ring-neon-amber/70', green: 'ring-neon-green/70',
+  cyan: 'ring-neon-cyan/70', purple: 'ring-neon-purple/70', amber: 'ring-neon-amber/70', green: 'ring-neon-green/70', red: 'ring-neon-red/70',
 };
 const TEXT: Record<ClassDefinition['color'], string> = {
-  cyan: 'text-neon-cyan', purple: 'text-neon-purple', amber: 'text-neon-amber', green: 'text-neon-green',
+  cyan: 'text-neon-cyan', purple: 'text-neon-purple', amber: 'text-neon-amber', green: 'text-neon-green', red: 'text-neon-red',
 };
 const BORDER: Record<ClassDefinition['color'], string> = {
-  cyan: 'border-neon-cyan/40', purple: 'border-neon-purple/40', amber: 'border-neon-amber/40', green: 'border-neon-green/40',
+  cyan: 'border-neon-cyan/40', purple: 'border-neon-purple/40', amber: 'border-neon-amber/40', green: 'border-neon-green/40', red: 'border-neon-red/40',
 };
 export const classColor = { ring: RING, text: TEXT, border: BORDER };
 
-const CLASS_ICONS: Record<ClassDefinition['icon'], typeof Bot> = { cpu: Cpu, shield: Shield, code: Code2, crown: Crown };
+const CLASS_ICONS: Record<ClassDefinition['icon'], typeof Bot> = {
+  staff: Wand2, shield: Shield, bug: Bug, hammer: Hammer, network: Network, heart: HeartHandshake, flask: FlaskConical, cloud: Cloud, eye: Eye, cpu: Cpu,
+};
 
 export function ClassBadge({ classId, compact }: { classId: ClassId; compact?: boolean }) {
   const c = CLASSES[classId];

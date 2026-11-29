@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CLASS_LOOK, normalizeAppearance, randomAppearance, recolorPixels, resolveLayers, type Appearance } from './appearance';
 import { isUnlocked, powersOf } from './powers';
+import { CLASS_LIST } from './classes';
 import manifest from '../assets/lpc/manifest.json';
 import palettes from '../assets/lpc/palettes.json';
 
@@ -24,13 +25,13 @@ describe('aparência', () => {
   });
 
   it('manto só existe no corpo feminino', () => {
-    const a: Appearance = { ...CLASS_LOOK.tecnomante, body: 'male' };
+    const a: Appearance = { ...CLASS_LOOK.arquimago, body: 'male' };
     expect(normalizeAppearance(a).outfit).toBe('tunic');
     expect(resolveLayers(a).some((l) => l.file.startsWith('robe'))).toBe(false);
   });
 
   it('couro usa a túnica por baixo e capa tem frente e costas', () => {
-    const files = resolveLayers(CLASS_LOOK.guardiao).map((l) => l.file);
+    const files = resolveLayers(CLASS_LOOK.guardiao_firewall).map((l) => l.file);
     expect(files).toEqual(expect.arrayContaining(['tunic_male', 'leather_male', 'cape_bg', 'cape_fg']));
     expect(files.indexOf('cape_bg')).toBe(0);
   });
@@ -50,7 +51,7 @@ describe('aparência', () => {
 
 describe('poderes', () => {
   it('cada classe tem 4 poderes, um inicial e um supremo no nível 8', () => {
-    for (const cls of ['tecnomante', 'guardiao', 'engenheiro', 'lider_tecnico'] as const) {
+    for (const cls of CLASS_LIST.map((c) => c.id)) {
       const p = powersOf(cls);
       expect(p).toHaveLength(4);
       expect(p[0]!.unlockLevel).toBe(1);

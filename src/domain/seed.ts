@@ -12,10 +12,10 @@ export const GM_USER = { id: 'gm_demo', displayName: 'Game Master', jobTitle: 'G
 const T0 = '2026-11-02T09:00:00-03:00';
 
 export const SEED_CHARACTERS: Character[] = [
-  { id: 'char_isabelle', appearance: CLASS_LOOK.tecnomante, employeeDisplayName: 'Isabelle', jobTitle: 'Assistente de TI', classId: 'tecnomante', avatarId: 'av_bot', title: 'Aprendiz do Fluxo', isActive: true, skillPoints: 2, unlockedSkills: {}, createdAt: T0 },
-  { id: 'char_felipe', appearance: CLASS_LOOK.guardiao, employeeDisplayName: 'Felipe', jobTitle: 'Técnico de TI', classId: 'guardiao', avatarId: 'av_wrench', title: 'Sentinela da Rede', isActive: true, skillPoints: 2, unlockedSkills: {}, createdAt: T0 },
-  { id: 'char_victor', appearance: CLASS_LOOK.engenheiro, employeeDisplayName: 'Victor', jobTitle: 'Analista de TI Júnior', classId: 'engenheiro', avatarId: 'av_terminal', title: 'Forjador de APIs', isActive: true, skillPoints: 2, unlockedSkills: {}, createdAt: T0 },
-  { id: 'char_danilo', appearance: CLASS_LOOK.lider_tecnico, employeeDisplayName: 'Danilo', jobTitle: 'Analista de TI Pleno', classId: 'lider_tecnico', avatarId: 'av_cpu', title: 'Arquiteto da Party', isActive: true, skillPoints: 3, unlockedSkills: {}, createdAt: T0 },
+  { id: 'char_isabelle', appearance: CLASS_LOOK.arquimago, employeeDisplayName: 'Isabelle', jobTitle: 'Assistente de TI', classId: 'arquimago', avatarId: 'av_bot', title: 'Aprendiz do Fluxo', isActive: true, skillPoints: 2, unlockedSkills: {}, createdAt: T0 },
+  { id: 'char_felipe', appearance: CLASS_LOOK.cavaleiro_hardware, employeeDisplayName: 'Felipe', jobTitle: 'Técnico de TI', classId: 'cavaleiro_hardware', avatarId: 'av_wrench', title: 'Sentinela da Rede', isActive: true, skillPoints: 2, unlockedSkills: {}, createdAt: T0 },
+  { id: 'char_victor', appearance: CLASS_LOOK.ferreiro_codigo, employeeDisplayName: 'Victor', jobTitle: 'Analista de TI Júnior', classId: 'ferreiro_codigo', avatarId: 'av_terminal', title: 'Forjador de APIs', isActive: true, skillPoints: 2, unlockedSkills: {}, createdAt: T0 },
+  { id: 'char_danilo', appearance: CLASS_LOOK.cacador_bugs, employeeDisplayName: 'Danilo', jobTitle: 'Analista de TI Pleno', classId: 'cacador_bugs', avatarId: 'av_cpu', title: 'Olho do Revisor', isActive: true, skillPoints: 3, unlockedSkills: {}, createdAt: T0 },
 ];
 
 export const SEED_QUESTS: Quest[] = [

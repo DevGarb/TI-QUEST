@@ -150,10 +150,7 @@ export function makeTileset(): HTMLCanvasElement {
 export type Palette = { body: string; trim: string; hair: string; skin: string };
 
 export const CLASS_PALETTES: Record<string, Palette> = {
-  tecnomante: { body: '#6d3fb3', trim: '#c9a24a', hair: '#3b2416', skin: '#e9c19c' },
-  guardiao: { body: '#2f6fb0', trim: '#d8dee6', hair: '#2a1c12', skin: '#d9a982' },
-  engenheiro: { body: '#2f8a5a', trim: '#e2b84a', hair: '#1c1c1c', skin: '#e3b791' },
-  lider_tecnico: { body: '#a8662a', trim: '#f2d27a', hair: '#4a3420', skin: '#c99671' },
+  default: { body: '#2f6fb0', trim: '#d8dee6', hair: '#2a1c12', skin: '#d9a982' },
 };
 
 /**
