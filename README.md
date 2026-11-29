@@ -43,6 +43,7 @@ React 18 · TypeScript (strict) · Vite 6 · Tailwind 3 · Zustand 5 · three.js
 |---|---|
 | [`docs/GDD_PRD.md`](docs/GDD_PRD.md) | Visão do produto, regras e roadmap original |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Decisões técnicas e pendências |
+| [`docs/PROGRESSAO_E_QUESTS.md`](docs/PROGRESSAO_E_QUESTS.md) | Desenho: atributos, pontos do mês, níveis de habilidade, caça, provas e insígnias (proposto) |
 | [`docs/ARENA.md`](docs/ARENA.md) | Arena: controles, classes, armas, poderes, monstros, itens e balanceamento |
 | [`docs/GAMIFICACAO_GRTI.md`](docs/GAMIFICACAO_GRTI.md) | Como a pontuação do GRTI vira XP, atributos e bônus |
 | [`docs/INTEGRACAO_GRTI.md`](docs/INTEGRACAO_GRTI.md) | Proposta de integração com o GRTI |
