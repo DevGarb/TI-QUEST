@@ -44,17 +44,20 @@ Dicas:
 ```
 src/
   domain/      Regras puras, sem React (testáveis):
-               classes, progressão de XP, ledger, PDI, poderes, arena, monstros, itens, aparência, Grimório, seed
+               classes, progressão de XP, ledger, PDI, poderes, arena (Torre e caça), monstros, itens, armas,
+               atributos, habilidades, provas, eventos do GRTI, aparência, Grimório, seed
   store/       Estado global (Zustand) com persistência no localStorage
   game/        O mundo do jogo:
                villageMap (mapa e portas) · gridWorld (andar, colisão, caminho)
                village3d (renderização 3D HD-2D com three.js) · lpcComposer (monta os heróis)
                hdArt / pixelArt (texturas geradas por código) · bus (eventos jogo ⇄ interface)
                arenaRenderer (desenho da arena) · weaponArt (armas) · monsterArt (monstros) · battleVfx (efeitos)
-  pages/       Telas: World (o jogo), Arena (combate), CharacterCreator, Characters, CharacterProfile, Grimoire, Dashboard (GM)
+  pages/       Telas: World (o jogo), Arena (combate), ProgressPanels (atributos, skills, provas), ExamScreen,
+               Guild/GuildExams (Console da Guilda do GM), CharacterCreator, Characters, CharacterProfile, Grimoire, Dashboard
   components/  Peças de interface reutilizáveis
   assets/      Camadas de arte LPC (lpc/) e modelos 3D opcionais (models/)
 tools/         Scripts de preparação de arte (Python)
+server/        Servidor (Supabase), outbox do GRTI e fluxo do n8n — preparados, não aplicados
 docs/          Documentação do produto
 ```
 

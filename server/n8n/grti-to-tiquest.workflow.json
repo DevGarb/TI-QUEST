@@ -1,0 +1,47 @@
+{
+  "name": "GRTI → TI QUEST (outbox pull)",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "minutes", "minutesInterval": 5 }] } },
+      "id": "a1",
+      "name": "A cada 5 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lê eventos novos da outbox do GRTI e repassa ao TI QUEST, assinados com HMAC.\n// Variáveis de ambiente do n8n (no servidor, nunca no repositório):\n//   GRTI_SUPABASE_URL, GRTI_SERVICE_ROLE_KEY, GRTI_ORG_ID, TIQUEST_EVENTS_URL, GRTI_EVENTS_SECRET\n// Requer NODE_FUNCTION_ALLOW_BUILTIN=crypto no n8n.\nconst crypto = require('crypto');\nconst state = $getWorkflowStaticData('global');\nconst after = state.cursor ?? 0;\nconst events = await this.helpers.httpRequest({\n  method: 'POST',\n  url: `${$env.GRTI_SUPABASE_URL}/rest/v1/rpc/pull_events`,\n  headers: { apikey: $env.GRTI_SERVICE_ROLE_KEY, Authorization: `Bearer ${$env.GRTI_SERVICE_ROLE_KEY}`, 'Content-Profile': 'quest', 'Content-Type': 'application/json' },\n  body: { _org: $env.GRTI_ORG_ID, _after_id: after, _limit: 200 },\n  json: true,\n});\nlet sent = 0;\nfor (const e of events) {\n  const body = JSON.stringify({ event_id: e.event_id, event_type: e.event_type, user_id: e.user_id, occurred_at: e.occurred_at, payload: e.payload });\n  const sig = crypto.createHmac('sha256', $env.GRTI_EVENTS_SECRET).update(body).digest('hex');\n  try {\n    await this.helpers.httpRequest({ method: 'POST', url: $env.TIQUEST_EVENTS_URL, headers: { 'Content-Type': 'application/json', 'X-Signature': `sha256=${sig}` }, body, json: false });\n  } catch (err) {\n    // Para no primeiro erro: a ordem é preservada e o próximo ciclo tenta de novo.\n    state.lastError = { at: new Date().toISOString(), event_id: e.event_id };\n    break;\n  }\n  state.cursor = e.id;\n  state.lastOk = new Date().toISOString();\n  sent++;\n}\nreturn [{ json: { sent, cursor: state.cursor ?? after, pending: events.length - sent } }];"
+      },
+      "id": "a2",
+      "name": "Puxar outbox e enviar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [260, 0]
+    },
+    {
+      "parameters": {
+        "conditions": { "number": [{ "value1": "={{ $json.pending }}", "operation": "larger", "value2": 0 }] }
+      },
+      "id": "a3",
+      "name": "Ficou evento para trás?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [520, 0]
+    },
+    {
+      "parameters": { "content": "Ligue aqui o alerta da equipe (WhatsApp/UAZAPI, e-mail ou chat) quando eventos ficarem pendentes por mais de 1 hora." },
+      "id": "a4",
+      "name": "Alerta (configurar)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [780, -80]
+    }
+  ],
+  "connections": {
+    "A cada 5 minutos": { "main": [[{ "node": "Puxar outbox e enviar", "type": "main", "index": 0 }]] },
+    "Puxar outbox e enviar": { "main": [[{ "node": "Ficou evento para trás?", "type": "main", "index": 0 }]] },
+    "Ficou evento para trás?": { "main": [[{ "node": "Alerta (configurar)", "type": "main", "index": 0 }], []] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

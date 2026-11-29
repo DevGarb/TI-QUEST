@@ -1,8 +1,12 @@
 # Progressão, caça e provas de conhecimento — desenho
 
-> Status: **PROPOSTO (para aprovação)**. Consolida a entrevista com o gestor sobre atributos e o pedido seguinte
-> (níveis de habilidade, mapa de caça, chamados do GRTI como monstros e provas com insígnias).
-> Itens marcados **[A DECIDIR]** ainda precisam de resposta. Nada aqui foi implementado.
+> Status: **Etapas A e B implementadas** (protótipo no navegador); **Etapas C e D preparadas** em `server/`
+> (não aplicadas). Diferenças em relação ao desenho original estão em "Ajustes na implementação", no fim.
+
+**Onde está no código:** `src/domain/attributes.ts`, `skills.ts`, `arena.ts` (caça), `quiz.ts`, `examsSeed.ts`,
+`grtiEvents.ts`; telas em `src/pages/ProgressPanels.tsx`, `ExamScreen.tsx`, `Guild.tsx`, `GuildExams.tsx`.
+Na vila: menu **Atributos (T)**, **Skills (K)**, **Ferreiro (F)**, porta da **Masmorra** (caça) e **Academia**
+(provas). Para o Mestre: **Console da Guilda** no site.
 
 ## 0. Princípios (não mudam)
 1. **XP do PDI** só entra pelo ledger, validado pelo Mestre. Caça, provas e arena **não dão XP do PDI**.
@@ -183,8 +187,10 @@ caracteres) · saiu da aba 4× (total 2 min 10 s) · prova feita em 9 min". O Me
 - Opcional por prova: **bloquear o colar** nos campos de resposta (o registro continua).
 - Os registros ficam guardados por tempo limitado (ex.: até a validação + 90 dias) e só para a pessoa e o Mestre.
 
-### 5.5 De onde vêm as perguntas **[A DECIDIR]**
-Opções: o Mestre escreve; a IA gera rascunhos a partir dos P.O.P.s e do Grimório e o Mestre revisa; ou as duas.
+### 5.5 De onde vêm as perguntas
+As duas fontes: o jogo traz um **banco inicial** (21 provas, níveis 1 a 3 das 7 trilhas) e o Mestre **cria provas**
+no Console da Guilda (inclusive Mestre e Grão-Mestre, práticas). Geração por IA a partir dos P.O.P.s fica para
+quando houver servidor (sem chave de API no navegador).
 
 ---
 
@@ -215,3 +221,17 @@ qualquer pessoa pode alterar os próprios dados. Estes itens só funcionam de ve
 4. **Etapa D — GRTI:** outbox + n8n trazendo os chamados como monstros.
 5. **Pacote 3 da arena** (fases do chefe, resistência, conjuração, estados negativos) entra depois da Etapa A,
    já com os atributos no lugar.
+
+
+---
+
+## Ajustes na implementação (o que mudou em relação ao desenho)
+
+| Item | Desenho | Implementado | Por quê |
+|---|---|---|---|
+| Barra de pontos da caça | 25% por abate + 10% de sorte | **15% por abate + 5% de sorte** | Na arena em tempo real o ritmo de abates é bem maior (~12/min); com 25% saíam ~15 pontos/min. Calibrado com o caçador automático para **2–4 pontos/min** (o limite de 30/dia sai em 10–15 min) |
+| Monstros da caça | Todos perseguem | **Só perseguem quando o herói chega perto ou ataca**, e desistem se ele for longe | Senão o mapa inteiro corria atrás do herói |
+| Força dos monstros da caça | — | Vida 120 + 12/nível, dano 6 + 0,8/nível; elites 4× vida e 1,6× dano | Calibrado nos testes |
+| Insígnia | Por quantidade de provas (1/3/6/10) | **Maior nível aprovado na trilha**; banco inicial com níveis 1–3; níveis 4–5 criados pelo Mestre | Com poucas provas por trilha, a contagem nunca chegaria aos níveis altos |
+| Check-in mensal | [assumido] | Pop-up ao entrar no jogo, pacote de 3 poções de vida, 3 de mana e 1 elixir; pontos privados | Respostas não vieram; usadas as opções recomendadas |
+| Golpe crítico de área segura | Chefes | Só no **chefe da Torre**; elites da caça usam o círculo grande | Mapa de caça é grande demais para a área segura |

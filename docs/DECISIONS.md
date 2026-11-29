@@ -68,4 +68,10 @@ Nova pendência: **D21** — XP de chamado `Fechado` no GRTI entra automático (
 | T38 | Raridade Comum/Rara/Épica vinda de missões validadas (regra padrão ou `weaponReward` na missão) | Progressão do equipamento ligada ao trabalho real, não a moedas |
 | T39 | Orbe virou Livro de Magia | Pedido do gestor |
 
+| T40 | Atributos de combate separados dos atributos da TI (PDI); pontos do mês guardam só o número | Evita confundir jogo com avaliação; nenhum dado de saúde no jogo |
+| T41 | Pontos de habilidade só pela caça, com limite diário (30) aplicado no servidor quando houver | O jogo não pode competir com o expediente |
+| T42 | Telemetria das provas: aviso + aceite, só durante a prova, indício para conversa (não punição automática), retenção de 90 dias | LGPD e boa-fé |
+| T43 | Gabarito das provas fora do cliente no servidor; nota calculada no banco | Evita consulta ao gabarito pelo navegador |
+| T44 | Outbox do GRTI ganha `ticket.assigned`; título do chamado desligado por padrão | Monstro nasce ao atribuir; título pode ter nome de pessoa |
+
 Pendência: **D22** — números do combate e preços da Botica são proposta; balancear no piloto.

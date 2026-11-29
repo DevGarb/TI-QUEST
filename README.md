@@ -30,6 +30,12 @@ npm run dev        # http://localhost:3000
   ataca à vontade gastando mana, usa poderes com recarga e bebe poções; o monstro avisa os golpes no chão.
   Funciona no computador e no celular (joystick). É recreativa: não dá XP (regras em [`docs/ARENA.md`](docs/ARENA.md)).
 - **Moedas, poções e Botica**: moedas caem dos monstros; poções compradas na Botica da vila.
+- **Atributos de combate** (Força, Agilidade, Vitalidade, Inteligência, Destreza) com pontos do **check-in mensal**
+  (21 por mês fechado pelo Mestre; só falta injustificada reduz) e de marcos do PDI.
+- **Habilidades de nível 1 a 10** com pontos ganhos nos **Campos de Caça** (comuns, elites e seus chamados; limite de 30 por dia).
+- **Provas de conhecimento** em 7 trilhas, com **insígnias** de Aprendiz a Grão-Mestre, registro de atenção
+  (colar, copiar, sair da aba) e validação no **Console da Guilda** do Mestre.
+- **Servidor e integração com o GRTI preparados** em `server/` (não aplicados).
 - **Progressão auditável**: XP derivado de um ledger idempotente; só entra com validação do Game Master.
 - **Painel do Game Master** (visão de gestão) e ficha do personagem com histórico de XP privado.
 
@@ -43,7 +49,8 @@ React 18 · TypeScript (strict) · Vite 6 · Tailwind 3 · Zustand 5 · three.js
 |---|---|
 | [`docs/GDD_PRD.md`](docs/GDD_PRD.md) | Visão do produto, regras e roadmap original |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Decisões técnicas e pendências |
-| [`docs/PROGRESSAO_E_QUESTS.md`](docs/PROGRESSAO_E_QUESTS.md) | Desenho: atributos, pontos do mês, níveis de habilidade, caça, provas e insígnias (proposto) |
+| [`docs/PROGRESSAO_E_QUESTS.md`](docs/PROGRESSAO_E_QUESTS.md) | Atributos, pontos do mês, níveis de habilidade, caça, provas e insígnias |
+| [`server/README.md`](server/README.md) | Servidor (Supabase) e integração com o GRTI: o que está pronto e a ordem para ligar |
 | [`docs/ARENA.md`](docs/ARENA.md) | Arena: controles, classes, armas, poderes, monstros, itens e balanceamento |
 | [`docs/GAMIFICACAO_GRTI.md`](docs/GAMIFICACAO_GRTI.md) | Como a pontuação do GRTI vira XP, atributos e bônus |
 | [`docs/INTEGRACAO_GRTI.md`](docs/INTEGRACAO_GRTI.md) | Proposta de integração com o GRTI |
