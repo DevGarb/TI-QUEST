@@ -46,6 +46,10 @@ efeitos em `src/game/battleVfx.ts`.
 - **Esquiva (rolamento):** 0,3 s, bem mais rápida que correr, com recarga de 0,85 s. Fica invulnerável no
   meio do rolamento. Se um golpe teria acertado nesse instante, é **esquiva perfeita**: câmera lenta,
   +8 de mana, recarga quase zerada e o próximo ataque básico é crítico garantido (aro dourado no chão).
+- **Preparo da arma (T61):** a mana sai no clique, mas o golpe só encosta (ou o projétil só sai) depois do
+  preparo de cada arma: besta 0,05 s; espada e livro 0,08 s; lança 0,10 s; maça e cajados 0,11 s; frascos 0,12 s;
+  arco 0,13 s; martelo 0,17 s (mais rápido com velocidade de ataque). Esquivar no preparo cancela o golpe.
+  O corpo a corpo tem 0,25 casa de folga de alcance para o alvo que se mexeu nesse instante.
 - **Comandos guardados:** poder ou esquiva apertados durante um golpe ficam guardados por 0,15 s e saem
   assim que possível.
 - **Ao apanhar:** 0,45 s de invulnerabilidade e um empurrão para longe do golpe (o herói pisca).
@@ -123,6 +127,34 @@ O dano cresce com o atributo do elemento da classe e com o nível.
 | Besta | À distância | 13 | 1.7 | Besta Leve → Besta de Depuração → Besta do Breakpoint | Os virotes atravessam os inimigos. |
 | Arco Longo | À distância | 13 | 1.7 | Arco Curto → Arco Longo do Céu → Arco da Tempestade | As flechas atravessam os inimigos. |
 | Frascos | À distância | 13 | 1.4 | Frascos de Ensaio → Frascos de Consulta → Frascos de Transmutação | Explosão maior que deixa os inimigos lentos. |
+
+### Como cada arma se mexe (T62)
+A animação tem três tempos (preparo, contato, acompanhamento), e o contato cai no mesmo instante do dano.
+
+| Arma | Movimento | Impacto |
+|---|---|---|
+| Espada e Escudo | golpe em arco; o 2º volta pelo outro lado; o 3º é largo e o escudo empurra junto | rastro em meia-lua e faíscas |
+| Maça e Escudo | pancada curta e pesada | estrela de impacto e tremor |
+| Martelo | ergue por trás da cabeça e esmaga | varrida pesada, rachadura e poeira no chão |
+| Lança | recolhe e estoca em linha (o 3º vai mais longe) | linhas de velocidade e faísca na ponta |
+| Besta | firma, dispara (coice) e recarrega | fumaça na boca |
+| Arco Longo | puxa a corda até a orelha, solta, a corda vibra | estalo de luz na mão |
+| Frascos | arremesso por cima; um frasco novo aparece na mão | (o próprio frasco explode) |
+| Livro de Magia | as páginas viram e o livro brilha | glifos de código subindo |
+| Cajado / Cajado Nodoso | ergue (o orbe ou as ondas do Wi-Fi acendem) e aponta | clarão do orbe / folhas voando |
+
+Poções: o frasco sobe até a boca e inclina; bolhas da cor da poção sobem em volta do herói.
+
+## Equipamentos (T60)
+Além da arma, o herói usa **elmo, armadura, amuleto e anel**, comprados com moedas no **Ferreiro** (um por espaço).
+São recreativos como as moedas: valem só na arena e na caça. Código em `src/domain/gear.ts`.
+
+| Espaço | Comum (40 moedas) | Rara (140) | Épica (320) |
+|---|---|---|---|
+| Elmo | Capuz do Plantão: +12 vida | Elmo-Headset: +25 vida, 3% menos dano | Coroa do Sysadmin: +35 vida, 4% menos dano, +5% poderes |
+| Armadura | Gibão de Cabo Trançado: 4% menos dano | Cota de Malha RJ45: 7% menos dano, +10 vida | Couraça do Rack: 11% menos dano, +20 vida |
+| Amuleto | Amuleto do Pendrive: +15 mana | Talismã do Cadeado: +25 mana, +0,5 mana/s | Relicário do Backup: +40 mana, +1 mana/s, +8% poderes |
+| Anel | Anel de Cobre Crimpado: +3% vel. de ataque | Anel do Token 2FA: +4% crítico, +5% vel. de ataque | Sinete do Root: +7% crítico, +8% vel. de ataque, +5% velocidade |
 
 | Classe | Armas (★ favorita, +10%) |
 |---|---|
@@ -233,6 +265,9 @@ Os números são **proposta** (pendência D22). Para ajustar, mude `RULES` (`are
 
 ## Arte
 - Heróis: camadas LPC com as animações de andar, conjurar, golpear, estocar e disparar (`docs/ARTE.md`).
-- Armas e escudos: pixel art original desenhada por código (`weaponArt.ts`), presa à mão do herói e
-  girada para animar o golpe, a estocada ou o disparo.
+- Armas e escudos: pixel art original desenhada por código (`weaponArt.ts`), com desenho próprio por raridade
+  e detalhes de TI (trilha de circuito na lâmina, pomo USB, martelo de HD, escudo-muralha em chamas…).
+- Animações de combate: quadros das armas, rastros e impactos em `combatSprites.ts`; coreografia de cada
+  arma em `weaponMotion.ts` (puro); o corpo usa a animação LPC da arma com o quadro de contato no impacto.
+- Equipamentos: ícones em `gearArt.ts`.
 - Monstros, lacaios, invocações, projéteis e arena: gerados por código.

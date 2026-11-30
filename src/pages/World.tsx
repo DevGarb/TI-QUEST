@@ -26,6 +26,7 @@ import { AttributesPanel, ExamsSection, MonthCheckin, RespecSection, SkillsPanel
 import { HUNT_RULES } from '../domain/skills';
 import { allExams } from '../store/gameStore';
 import WeaponIcon from '../components/WeaponIcon';
+import GearSection from './GearPanel';
 import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponStats } from '../domain/weapons';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
@@ -579,7 +580,7 @@ function SmithPanel({ characterId }: { characterId: string }) {
             return (
               <li key={wid} className={`flex items-center gap-3 rounded-md border p-2.5 ${on ? 'border-gilt bg-gilt/10' : 'border-gilt/25'}`}>
                 <span className="grid h-12 w-12 shrink-0 place-items-center rounded-md bg-black/30" style={{ boxShadow: w.rarity !== 'comum' ? `0 0 14px ${RARITY_COLOR[w.rarity]}66` : undefined }}>
-                  <WeaponIcon weapon={wid} size={40} />
+                  <WeaponIcon weapon={wid} rarity={w.rarity} size={40} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="font-tome text-sm font-bold" style={{ color: RARITY_COLOR[w.rarity] }}>
@@ -600,6 +601,7 @@ function SmithPanel({ characterId }: { characterId: string }) {
           })}
         </ul>
       </section>
+      <GearSection characterId={characterId} />
       <section>
         <h3 className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">Melhorias de missões validadas</h3>
         {rewards.length === 0 ? (

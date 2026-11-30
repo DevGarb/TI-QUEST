@@ -68,6 +68,8 @@ export const RULES = {
   bufferTime: 0.15,
   /** Aviso antes de um lacaio nascer (s). */
   spawnWarn: 0.8,
+  /** Folga de alcance do golpe corpo a corpo: o alvo pode ter se mexido durante o preparo da arma (casas). */
+  meleeLenience: 0.25,
 } as const;
 
 /** Combo do ataque básico: 3 golpes, o último é o finalizador. */
@@ -115,7 +117,7 @@ export type HeroState = {
   attackCd: number;
   itemCd: number;
   /** Animação atual (para o desenho). */
-  anim: { name: 'attack' | 'cast' | 'hurt' | 'roll' | 'none'; start: number; dur: number };
+  anim: { name: 'attack' | 'cast' | 'hurt' | 'roll' | 'none'; start: number; dur: number; /** Instante do contato do golpe. */ hit?: number };
   /** Invulnerável até (s). */
   invulnUntil: number;
   /** Empurrão recebido (casas/s), decai rápido. */
@@ -126,6 +128,10 @@ export type HeroState = {
   /** Depois de uma esquiva perfeita, o próximo ataque básico é crítico garantido. */
   perfectUntil: number;
   combo: { step: number; until: number };
+  /** Golpe preparado: o dano (ou o projétil) sai em `at`, quando a arma encosta. A esquiva cancela. */
+  pendingAttack: null | { at: number; step: number; crit: boolean };
+  /** Poção sendo bebida (só para o desenho). */
+  drink: null | { id: ItemId; start: number };
   /** Comando apertado durante um golpe/esquiva, executado assim que possível. */
   buffer: null | { kind: 'cast' | 'dodge'; id?: string; until: number };
   cooldowns: Record<string, number>;
@@ -149,6 +155,8 @@ export type HeroState = {
   speedMult: number;
   /** Bônus de saque raro (insígnias). */
   lootLuck: number;
+  /** Mana recuperada por segundo (regra base + equipamentos). */
+  manaRegen: number;
 };
 
 export type EnemyState = {
@@ -271,7 +279,8 @@ export type Pickup = { id: number; x: number; y: number; kind: 'gold' | ItemId; 
 
 export type ArenaEvent =
   | { t: 'hit'; x: number; y: number; amount: number; target: 'enemy' | 'hero'; crit?: boolean; weak?: boolean; absorbed?: number; dot?: boolean }
-  | { t: 'attack'; x: number; y: number; dir: Vec; melee: boolean; color: string; reach: number; step: number }
+  /** Golpe ou disparo no instante do impacto (depois do preparo da arma). */
+  | { t: 'attack'; x: number; y: number; dir: Vec; melee: boolean; color: string; reach: number; step: number; weapon: WeaponId; hit: boolean }
   | { t: 'hitstop'; secs: number; scale: number }
   | { t: 'roll'; x: number; y: number; dir: Vec }
   | { t: 'perfect'; x: number; y: number }
@@ -293,7 +302,7 @@ export type ArenaEvent =
   | { t: 'spawn'; x: number; y: number }
   | { t: 'blink'; x: number; y: number; tx: number; ty: number }
   | { t: 'pickup'; x: number; y: number; kind: Pickup['kind']; amount: number }
-  | { t: 'item'; id: ItemId }
+  | { t: 'item'; id: ItemId; x: number; y: number }
   | { t: 'stun'; x: number; y: number }
   | { t: 'warn'; text: string }
   | { t: 'end'; result: 'won' | 'lost' };
@@ -373,6 +382,19 @@ export function heroMaxMana(level: number) {
   return RULES.heroMana + RULES.heroManaPerLevel * (Math.max(1, level) - 1);
 }
 
+/** Bônus que vêm de fora do motor: insígnias (domain/exams) e equipamentos (domain/gear). */
+export type ExtraBonus = {
+  critBonus?: number; damageReduction?: number; speed?: number; lootLuck?: number;
+  hp?: number; mana?: number; manaRegen?: number; attackSpeed?: number; power?: number;
+};
+
+/** Soma bônus extras (ex.: insígnias + equipamentos). */
+export function mergeExtra(...list: (ExtraBonus | undefined)[]): ExtraBonus {
+  const out: Required<ExtraBonus> = { critBonus: 0, damageReduction: 0, speed: 0, lootLuck: 0, hp: 0, mana: 0, manaRegen: 0, attackSpeed: 0, power: 0 };
+  for (const e of list) if (e) for (const k of Object.keys(out) as (keyof ExtraBonus)[]) out[k] += e[k] ?? 0;
+  return out;
+}
+
 export function createArena(opts: {
   character: Character; level: number; monster: Monster; items?: Inventory; seed?: number; practice?: boolean;
   /** Raridade de cada arma do herói (o que não estiver aqui é comum). */
@@ -381,16 +403,17 @@ export function createArena(opts: {
   allocated?: Partial<CombatAttrs>;
   /** Nível de cada habilidade (1–10). */
   skillLevels?: Record<string, number>;
-  /** Bônus fixos extras (insígnias), em fração. */
-  extra?: { critBonus?: number; damageReduction?: number; speed?: number; lootLuck?: number };
+  /** Bônus fixos extras (insígnias e equipamentos), em fração; vida, mana e mana/s em valor absoluto. */
+  extra?: ExtraBonus;
 }): ArenaState {
   const { character, level, monster, practice = false } = opts;
   const cls = CLASSES[character.classId];
   const wid = equippedWeapon(character.classId, character.weapon);
   const cs = combatStats(totalAttrs(character.classId, opts.allocated), wid);
   const lvlMult = 1 + (Math.max(1, level) - 1) * 0.05;
-  const maxHp = heroMaxHp(level) + cs.bonusHp;
-  const maxMana = heroMaxMana(level) + cs.bonusMana;
+  const ex = opts.extra ?? {};
+  const maxHp = heroMaxHp(level) + cs.bonusHp + Math.round(ex.hp ?? 0);
+  const maxMana = heroMaxMana(level) + cs.bonusMana + Math.round(ex.mana ?? 0);
   void cls;
   const boss = makeEnemy('boss', monster.archetype, ARENA.w * 0.75, ARENA.h / 2, monster.maxHp, monster.damage, 'boss');
   return {
@@ -429,6 +452,8 @@ export function createArena(opts: {
       rollCd: 0,
       perfectUntil: 0,
       combo: { step: 0, until: 0 },
+      pendingAttack: null,
+      drink: null,
       buffer: null,
       cooldowns: {},
       buffs: [],
@@ -439,14 +464,15 @@ export function createArena(opts: {
       powerIds: powersOf(character.classId).filter((p) => practice || isUnlocked(p, level)).map((p) => p.id),
       items: { ...(opts.items ?? STARTER_WALLET.items) },
       basicMult: cs.basicMult * lvlMult,
-      powerMult: cs.powerMult * lvlMult,
-      critBonus: cs.critBonus + (opts.extra?.critBonus ?? 0),
-      attackSpeedMult: cs.attackSpeed,
+      powerMult: cs.powerMult * lvlMult * (1 + (ex.power ?? 0)),
+      critBonus: cs.critBonus + (ex.critBonus ?? 0),
+      attackSpeedMult: cs.attackSpeed * (1 + (ex.attackSpeed ?? 0)),
       rollCdMult: cs.rollCooldownMult,
-      damageReduction: Math.min(0.6, cs.damageReduction + (opts.extra?.damageReduction ?? 0)),
+      damageReduction: Math.min(0.6, cs.damageReduction + (ex.damageReduction ?? 0)),
       skillLevels: { ...(opts.skillLevels ?? {}) },
-      speedMult: 1 + (opts.extra?.speed ?? 0),
-      lootLuck: opts.extra?.lootLuck ?? 0,
+      speedMult: 1 + (ex.speed ?? 0),
+      lootLuck: ex.lootLuck ?? 0,
+      manaRegen: RULES.manaRegen + (ex.manaRegen ?? 0),
     },
     enemies: [boss],
     projectiles: [],
@@ -661,10 +687,10 @@ function aimPoint(s: ArenaState, input: ArenaInput): Vec {
   return n ? { x: n.x, y: n.y } : { x: h.x + h.aim.x * 3, y: h.y + h.aim.y * 3 };
 }
 
-function basicAttack(s: ArenaState, target: Vec) {
+/** Começa o ataque básico: gasta a mana, avança o combo e prepara o golpe (sai depois do preparo da arma). */
+function basicAttack(s: ArenaState) {
   const h = s.hero;
   const w = h.weapon;
-  const cls = CLASSES[h.classId];
   if (h.mana < RULES.basicManaCost) {
     if (s.t > s.warnT) {
       s.events.push({ t: 'warn', text: 'Sem mana! Beba uma poção ou espere recuperar.' });
@@ -676,21 +702,37 @@ function basicAttack(s: ArenaState, target: Vec) {
   h.mana -= RULES.basicManaCost;
   const step = h.combo.until >= s.t ? (h.combo.step % 3) + 1 : 1;
   const c = COMBO[step - 1]!;
-  const finisher = step === 3;
   const aspd = buffSum(h, 'attackSpeed', s.t) * h.attackSpeedMult;
   h.attackCd = (w.interval * c.next) / aspd;
   h.combo = { step, until: s.t + h.attackCd + COMBO_WINDOW };
-  h.anim = { name: 'attack', start: s.t, dur: Math.min(0.45, (w.interval / aspd) * 0.9) };
+  const dur = Math.min(0.45, (w.interval / aspd) * 0.9);
+  const at = s.t + Math.min(dur * 0.6, w.windup / aspd);
+  h.anim = { name: 'attack', start: s.t, dur, hit: at };
   const forced = h.perfectUntil > s.t;
   if (forced) h.perfectUntil = 0;
+  h.pendingAttack = { at, step, crit: forced };
+}
+
+/** O golpe preparado encosta (ou o projétil sai) na direção para onde o herói mira agora. */
+function releaseAttack(s: ArenaState) {
+  const h = s.hero;
+  const w = h.weapon;
+  const cls = CLASSES[h.classId];
+  const pa = h.pendingAttack!;
+  h.pendingAttack = null;
+  const step = pa.step;
+  const c = COMBO[step - 1]!;
+  const finisher = step === 3;
+  const forced = pa.crit;
   const crit = forced ? true : undefined;
-  const d = norm({ x: target.x - h.x, y: target.y - h.y });
-  s.events.push({ t: 'attack', x: h.x, y: h.y, dir: d, melee: w.range === 'melee', color: cls.hex, reach: w.reach + c.reach, step });
+  const d = len(h.aim) > 0 ? norm(h.aim) : { x: 1, y: 0 };
+  const ev: Extract<ArenaEvent, { t: 'attack' }> = { t: 'attack', x: h.x, y: h.y, dir: d, melee: w.range === 'melee', color: cls.hex, reach: w.reach + c.reach, step, weapon: w.id, hit: false };
+  s.events.push(ev);
   if (w.range === 'melee') {
     let hit = false;
     const heavy = w.epic && w.id === 'martelo' && finisher;
     for (const e of [...s.enemies]) {
-      if (!inCone(h, d, e, w.reach + c.reach + (heavy ? 0.4 : 0) + e.r, c.angle + (heavy ? 40 : 0))) continue;
+      if (!inCone(h, d, e, w.reach + c.reach + (heavy ? 0.4 : 0) + e.r + RULES.meleeLenience, c.angle + (heavy ? 40 : 0))) continue;
       hit = true;
       damageEnemy(s, e, w.damage * c.mult * h.basicMult, cls.element, { crit });
       if (w.epic && w.id === 'maca_escudo') healHero(s, 2);
@@ -699,6 +741,7 @@ function basicAttack(s: ArenaState, target: Vec) {
         applyHitEffects(s, e, { stun: heavy ? 0.6 : 0.3 });
       }
     }
+    ev.hit = hit;
     if (finisher && hit) {
       gainMana(s, RULES.finisherMana);
       s.events.push({ t: 'hitstop', secs: 0.06, scale: 0.05 });
@@ -730,6 +773,7 @@ function startRoll(s: ArenaState, move: Vec) {
   h.roll = { start: s.t, dir, perfect: false };
   h.rollCd = s.t + RULES.rollCooldown * h.rollCdMult;
   h.anim = { name: 'roll', start: s.t, dur: RULES.rollTime };
+  h.pendingAttack = null;
   h.kb = { x: 0, y: 0 };
   s.events.push({ t: 'roll', x: h.x, y: h.y, dir });
 }
@@ -902,7 +946,8 @@ export function drinkItem(s: ArenaState, itemId: ItemId): boolean {
   h.itemCd = s.t + RULES.itemCooldown;
   if (def.hp) healHero(s, def.hp);
   if (def.mana) gainMana(s, def.mana);
-  s.events.push({ t: 'item', id: itemId });
+  h.drink = { id: itemId, start: s.t };
+  s.events.push({ t: 'item', id: itemId, x: h.x, y: h.y });
   return true;
 }
 
@@ -1418,7 +1463,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
   const h = s.hero;
 
   // Recuperação e efeitos no herói
-  h.mana = Math.min(h.maxMana, h.mana + RULES.manaRegen * dt);
+  h.mana = Math.min(h.maxMana, h.mana + h.manaRegen * dt);
   h.hots = h.hots.filter((x) => x.until > s.t);
   for (const x of h.hots) h.hp = Math.min(h.maxHp, h.hp + x.perSec * dt);
   h.buffs = h.buffs.filter((b) => b.until > s.t);
@@ -1484,8 +1529,9 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
         }
       }
     }
-    if (input.attack && h.attackCd <= 0) basicAttack(s, target);
-  }
+    if (input.attack && h.attackCd <= 0 && !h.pendingAttack) basicAttack(s);
+    if (h.pendingAttack && s.t >= h.pendingAttack.at - 1e-9) releaseAttack(s);
+  } else if (stunned) h.pendingAttack = null;
 
   // Projéteis
   for (const p of s.projectiles) {

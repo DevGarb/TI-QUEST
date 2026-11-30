@@ -78,4 +78,13 @@ Nova pendência: **D21** — XP de chamado `Fechado` no GRTI entra automático (
 | T47 | Integração por **webhook instantâneo**: gatilho no GRTI (chamado fechado + pontuado, manual ou IA) grava na outbox e faz POST assinado (HMAC) via `pg_net` para a edge function; reenvio a cada 2 min pelo `pg_cron`; o jogo recebe pelo Realtime. Começa **daqui pra frente** (`go_live_at`), sem importar chamados antigos. n8n vira opcional | Pedido do gestor: o monstro aparece assim que o chamado é pontuado; a outbox garante auditoria e reenvio |
 | T48 | **Monstros passivos**: só reage quem leva dano; sem agressão por proximidade nem em grupo | Pedido do gestor: começar a luta quando quiser, um monstro por vez |
 
+
+## Equipamentos e animações de combate
+
+| # | Decisão | Motivo |
+|---|---|---|
+| T60 | **Equipamentos** além da arma: elmo, armadura, amuleto e anel, 3 peças por espaço (Comum/Rara/Épica), comprados com moedas no Ferreiro, na pegada "medieval da TI" (Elmo-Headset, Cota de Malha RJ45, Sinete do Root…). Bônus pequenos (o conjunto épico inteiro: +55 de vida, 15% menos dano, +7% de crítico, +8% de velocidade de ataque). Recreativos: nunca viram XP. Guardados em `gear` sem subir a versão dos dados salvos (falta = vazio) | Dar destino às moedas e identidade TI ao equipamento, sem conflitar com a migração v11 do ramo de missões |
+| T61 | **Preparo da arma**: o ataque básico gasta a mana no clique, mas o dano (ou o projétil) sai depois do preparo de cada arma (0,05 s na besta até 0,17 s no martelo). A esquiva cancela o golpe preparado. Golpe corpo a corpo tem 0,25 casa de folga de alcance | A animação fica coerente: o número de dano aparece quando a arma encosta. A folga compensa o alvo que se mexe no preparo (o robô dos testes ficou com os mesmos tempos de antes) |
+| T62 | **Animação por arma**: cada arma tem coreografia própria (preparo, contato, acompanhamento) sincronizada com o motor, quadros próprios (arco puxa a corda, besta dispara e recarrega, livro folheia, cajado acende) e impacto próprio (rastro, faíscas, rachadura no chão, fumaça, glifos, folhas). Beber poção tem animação. Tudo em pixel art gerada por código | Pedido do time: animação coerente com a arma e os itens; mesma técnica do resto da arte (sem asset de terceiros) |
+
 Pendência: **D22** — números do combate e preços da Botica são proposta; balancear no piloto.

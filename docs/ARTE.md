@@ -42,6 +42,19 @@ Pixel art original em `src/game/weaponArt.ts` (32×32, empunhadura embaixo, pont
 a arma à mão do herói e gira para animar o ataque. Para trocar o desenho de uma arma, edite a função dela
 ou substitua por um PNG 32×32 feito no Pixelorama/LibreSprite.
 
+Cada raridade tem desenho próprio (Comum: ferro e couro; Rara: LED azul e cabo de rede; Épica: brilho roxo e ouro).
+O arco é exceção: desenhado de lado (pontas em cima e embaixo), empunhado no meio.
+
+### Animações de combate
+| Arquivo | O que tem |
+|---|---|
+| `src/game/combatSprites.ts` | Quadros das armas (arco 7, besta 3, livro 4, frascos 3, cajados 3), rastros (meia-lua, varrida pesada, estocada), impactos (faíscas, pancada, rachadura no chão, fumaça, glifos de código, folhas, clarão) e poções (frasco na mão e bolhas) |
+| `src/game/weaponMotion.ts` | Coreografia de cada arma: ângulo, avanço, quadro e animação LPC do corpo em cada instante; o contato cai no instante do dano |
+| `src/game/gearArt.ts` | Ícones 32×32 dos equipamentos (elmo, armadura, amuleto, anel) |
+
+Para redesenhar um quadro, edite a função de pintura dele ou troque por um PNG com a mesma grade
+(quadros lado a lado: 32×32 para armas, 64×64 para rastros, 64×32 para a rachadura).
+
 Retoques feitos no Pixelorama/LibreSprite devem manter essa grade.
 
 ### Licença e créditos (obrigatório)

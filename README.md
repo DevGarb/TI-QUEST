@@ -29,6 +29,10 @@ npm run dev        # http://localhost:3000
 - **Arena em tempo real contra os chamados**: cada chamado aberto vira um monstro (7 tipos, pelo assunto). O herói anda,
   ataca à vontade gastando mana, usa poderes com recarga e bebe poções; o monstro avisa os golpes no chão.
   Funciona no computador e no celular (joystick). É recreativa: não dá XP (regras em [`docs/ARENA.md`](docs/ARENA.md)).
+- **Animação de combate por arma**: cada arma tem preparo, contato e impacto próprios (o martelo racha o chão,
+  o arco puxa a corda, a besta dá coice, o livro folheia), com o dano saindo no instante do contato; beber poção tem animação.
+- **Equipamentos na pegada medieval da TI**: elmo, armadura, amuleto e anel (Elmo-Headset, Cota de Malha RJ45,
+  Relicário do Backup, Sinete do Root…) comprados com moedas no Ferreiro; armas com desenho próprio por raridade.
 - **Moedas, poções e Botica**: moedas caem dos monstros; poções compradas na Botica da vila.
 - **Atributos de combate** (Força, Agilidade, Vitalidade, Inteligência, Destreza) com pontos do **check-in mensal**
   (21 por mês fechado pelo Mestre; só falta injustificada reduz) e de marcos do PDI.

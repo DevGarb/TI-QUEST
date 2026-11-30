@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { Coins, Footprints, Lock, Pause, Play, Swords, Wind } from 'lucide-react';
-import { canCast, canRoll, createArena, createHunt, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { canCast, canRoll, createArena, createHunt, mergeExtra, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { gearExtra } from '../domain/gear';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK } from '../domain/appearance';
 import { BOSS_GOLD, ITEM_LIST, ITEMS, REPEAT_GOLD, type ItemId, type Loot } from '../domain/items';
@@ -81,7 +82,12 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
   const progress = useGame((s) => s.progress[character.id]);
   const examAttempts = useGame((s) => s.examAttempts);
   const customExams = useGame((s) => s.customExams);
-  const extra = useMemo(() => insigniaBonus(examAttempts, allExams(customExams), character.id), [examAttempts, customExams, character.id]);
+  const equippedGear = useGame((s) => s.gear?.[character.id]?.equipped);
+  // Insígnias + equipamentos (elmo, armadura, amuleto, anel) somam no herói.
+  const extra = useMemo(
+    () => mergeExtra(insigniaBonus(examAttempts, allExams(customExams), character.id), gearExtra(equippedGear ?? {})),
+    [examAttempts, customExams, character.id, equippedGear],
+  );
   const weaponId = equippedWeapon(character.classId, character.weapon);
   const weapon = weaponStats(character.classId, weaponId, armory?.rarity[weaponId] ?? 'comum');
   const appearance = character.appearance ?? CLASS_LOOK[character.classId];
@@ -302,16 +308,13 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           }
           break;
         case 'attack': {
+          // Rastro, impacto e poeira próprios de cada arma, no instante do contato (arenaRenderer.attackFx).
+          r.attackFx(e, s.t);
           const fin = e.step === 3;
-          if (e.melee) {
-            const p = at(e.x + e.dir.x * e.reach * 0.55, e.y + e.dir.y * e.reach * 0.55 - 0.5);
-            // Golpes 1 e 2 alternam o lado; o finalizador é maior e duplo.
-            fx.slash(p, e.color, e.step === 2 ? e.dir.x >= 0 : e.dir.x < 0, 0, Math.max(0.5, (e.reach * sc) / 90) * (fin ? 1.5 : 1));
-            if (fin) {
-              fx.slash(p, '#ffffff', e.dir.x >= 0, 60, Math.max(0.5, (e.reach * sc) / 90) * 1.3);
-              fx.shake(4);
-            }
-          } else if (fin) fx.ringPx(at(e.x + e.dir.x * 0.6, e.y + e.dir.y * 0.6 - 0.5), e.color, sc * 0.6, 300, 3);
+          if (e.weapon === 'martelo') fx.shake(fin ? 9 : 5);
+          else if (e.weapon === 'maca_escudo' && e.hit) fx.shake(fin ? 5 : 2.5);
+          else if (e.melee && fin && e.hit) fx.shake(4);
+          else if (!e.melee && fin) fx.ringPx(at(e.x + e.dir.x * 0.6, e.y + e.dir.y * 0.6 - 0.5), e.color, sc * 0.6, 300, 3);
           break;
         }
         case 'hitstop':
@@ -399,7 +402,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           fx.text(e.kind === 'gold' ? `+${e.amount} moedas` : `+1 ${ITEMS[e.kind].name}`, at(e.x, e.y), e.kind === 'gold' ? '#ffd36b' : ITEMS[e.kind].color, 15, 900);
           break;
         case 'item':
-          fx.rise(at(s.hero.x, s.hero.y - 0.4), ITEMS[e.id].color, 12, 'sq', 22);
+          r.drinkFx(e.id, e.x, e.y, s.t);
+          fx.rise(at(e.x, e.y - 0.4), ITEMS[e.id].color, 12, 'sq', 22);
           break;
         case 'skillPoint':
           fx.text(e.lucky ? `Sorte! +${e.amount} ponto` : `+${e.amount} ponto de habilidade`, at(e.x, e.y), e.lucky ? '#7ef0ff' : '#ffd36b', e.lucky ? 22 : 18, 1300);
@@ -558,7 +562,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
       <div className="pointer-events-none absolute left-2 top-[78px] w-[min(46vw,260px)] sm:left-4 sm:top-4">
         <div className="hud-frame px-2.5 py-2">
           <div className="flex items-center gap-2">
-            <WeaponIcon weapon={weaponId} size={28} />
+            <WeaponIcon weapon={weaponId} rarity={weapon.rarity} size={28} />
             <div className="min-w-0">
               <p className="truncate font-tome text-xs font-bold">{character.employeeDisplayName} · Nv {level}</p>
               <p className="truncate text-[10px] italic" style={{ color: RARITY_COLOR[weapon.rarity] }} title={`${cls.name} · ${weapon.name} (${RARITY_LABEL[weapon.rarity]})`}>{weapon.name}</p>
@@ -631,7 +635,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
             className="grid h-20 w-20 shrink-0 place-items-center rounded-full border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] shadow-[0_6px_18px_rgba(0,0,0,.6)] active:brightness-150"
             aria-label="Atacar (segure)"
           >
-            <WeaponIcon weapon={weaponId} size={44} />
+            <WeaponIcon weapon={weaponId} rarity={weapon.rarity} size={44} />
           </button>
         )}
       </div>
