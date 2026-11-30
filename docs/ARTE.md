@@ -71,6 +71,27 @@ em `src/assets/lpc/credits.json`.
 
 Livro e frascos não existem no LPC: são desenhados por código e presos à posição real da mão.
 
+### Equipamentos no corpo do herói (LPC)
+Elmo, armadura, amuleto e anel são camadas LPC no mesmo layout do herói (13×21 quadros de 64 px),
+montadas junto com o corpo, então aparecem em todas as animações. Preparadas por:
+
+```
+python3 -I tools/build_lpc_gear.py <repo_lpc> src/assets/lpc
+```
+
+| Peça | Base LPC | Adaptação |
+|---|---|---|
+| Capuz do Plantão | capuz de pano | couro marrom |
+| Elmo-Headset | elmo *barbuta* | fones e microfone desenhados na posição da orelha de cada quadro (brinco LPC) |
+| Coroa do Sysadmin | coroa dourada | ponta com LED verde |
+| Gibão de Cabo Trançado | armadura de couro | azul de cabo de rede |
+| Cota de Malha RJ45 | cota de malha | aço com brilho de LED azul |
+| Couraça do Rack | armadura de placa | grafite com LED lilás |
+| Amuleto / Talismã / Relicário | pingente caixa / oval / amuleto com pedra | azul-pendrive / bronze com LED / latão e pedra roxa |
+| Anéis | anel LPC | cobre / prata com LED verde / ouro com LED roxo |
+
+O recolor é por mapa de luz (cada peça tem uma rampa de cores). Elmo, capuz e coroa substituem o chapéu de mago.
+
 ### Animações de combate
 | Arquivo | O que tem |
 |---|---|

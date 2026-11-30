@@ -152,6 +152,7 @@ Poções: o frasco sai da mão real, sobe até a boca e inclina; bolhas da cor d
 ## Equipamentos (T60)
 Além da arma, o herói usa **elmo, armadura, amuleto e anel**, comprados com moedas no **Ferreiro** (um por espaço).
 São recreativos como as moedas: valem só na arena e na caça. Código em `src/domain/gear.ts`.
+As peças vestidas **aparecem no herói** (vila e arena), em todas as animações: são camadas LPC adaptadas (T64).
 
 | Espaço | Comum (40 moedas) | Rara (140) | Épica (320) |
 |---|---|---|---|

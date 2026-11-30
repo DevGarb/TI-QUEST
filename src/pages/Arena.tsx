@@ -90,7 +90,9 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
   );
   const weaponId = equippedWeapon(character.classId, character.weapon);
   const weapon = weaponStats(character.classId, weaponId, armory?.rarity[weaponId] ?? 'comum');
-  const appearance = character.appearance ?? CLASS_LOOK[character.classId];
+  const equippedGearLook = useGame((s) => s.gear?.[character.id]?.equipped);
+  // Os equipamentos vestidos aparecem no herói (camadas LPC por cima da roupa).
+  const appearance = useMemo(() => ({ ...(character.appearance ?? CLASS_LOOK[character.classId]), gear: equippedGearLook ?? {} }), [character.appearance, character.classId, equippedGearLook]);
   const powers = useMemo(() => powersOf(character.classId), [character.classId]);
 
   const [round, setRound] = useState(0);

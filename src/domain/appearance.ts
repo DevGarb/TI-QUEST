@@ -3,6 +3,7 @@
  * A classe continua sendo atribuída pelo Game Master.
  */
 import type { ClassId } from './types';
+import { GEAR, type GearId, type GearSlot } from './gear';
 
 export type BodyType = 'male' | 'female';
 export type HairStyle = 'long' | 'parted' | 'plain' | 'bob' | 'messy1' | 'buzzcut' | 'none';
@@ -24,7 +25,12 @@ export type Appearance = {
   cape: string | null;
   hat: string | null;
   glasses: boolean;
+  /** Equipamentos vestidos (elmo, armadura, amuleto, anel), desenhados por cima da roupa. Vem do Ferreiro, não da criação. */
+  gear?: Partial<Record<GearSlot, GearId>>;
 };
+
+/** Ordem de desenho de cada espaço de equipamento (entre as camadas LPC do herói). */
+const GEAR_Z: Record<GearSlot, number> = { armadura: 66, anel: 76, amuleto: 82, elmo: 132 };
 
 type Opt<T extends string = string> = { id: T; label: string };
 
@@ -95,6 +101,13 @@ export function normalizeAppearance(a: Appearance): Appearance {
   if (out.outfit === 'robe' && !ROBE_IDS.has(out.outfitColor)) out.outfitColor = 'purple';
   if (out.outfit !== 'robe' && out.outfitColor === 'forest_green') out.outfitColor = 'forest';
   if (out.hat && !HAT_IDS.has(out.hat)) out.hat = 'purple';
+  if (out.gear) {
+    // Só peças conhecidas e no espaço certo (dado salvo estragado não quebra o desenho)
+    const gear: Partial<Record<GearSlot, GearId>> = {};
+    for (const [slot, id] of Object.entries(out.gear) as [GearSlot, GearId][]) if (GEAR[id]?.slot === slot) gear[slot] = id;
+    out.gear = Object.keys(gear).length ? gear : undefined;
+    if (!out.gear) delete out.gear;
+  }
   return out;
 }
 
@@ -120,7 +133,9 @@ export function resolveLayers(input: Appearance): LayerSpec[] {
   if (a.beard) layers.push({ file: 'beard', z: 110, recolor: { material: 'hair', to: a.hairColor } });
   if (a.glasses) layers.push({ file: 'glasses__black', z: 115 });
   if (a.hair !== 'none') layers.push({ file: `hair_${a.hair}`, z: 120, recolor: { material: 'hair', to: a.hairColor } });
-  if (a.hat) layers.push({ file: `hat_wizard__${a.hat}`, z: 130 });
+  // Elmo, capuz ou coroa substituem o chapéu de mago
+  if (a.hat && !a.gear?.elmo) layers.push({ file: `hat_wizard__${a.hat}`, z: 130 });
+  for (const [slot, id] of Object.entries(a.gear ?? {}) as [GearSlot, GearId][]) layers.push({ file: `gear__${id}__${b}`, z: GEAR_Z[slot] });
   return layers.sort((x, y) => x.z - y.z);
 }
 

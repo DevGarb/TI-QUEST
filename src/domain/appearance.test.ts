@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GEAR_LIST } from './gear';
 import { CLASS_LOOK, normalizeAppearance, randomAppearance, recolorPixels, resolveLayers, type Appearance } from './appearance';
 import { isUnlocked, powersOf } from './powers';
 import { CLASS_LIST } from './classes';
@@ -22,6 +23,29 @@ describe('aparência', () => {
     let seed = 7;
     const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (let i = 0; i < 300; i++) for (const l of resolveLayers(randomAppearance(r))) expect(files.has(l.file), l.file).toBe(true);
+  });
+
+  it('equipamentos viram camadas do herói, com arquivo existente, e o elmo tira o chapéu', () => {
+    const pngs = new Set(Object.keys(import.meta.glob('../assets/lpc/*.png')).map((p) => p.split('/').pop()!.replace('.png', '')));
+    for (const g of GEAR_LIST) {
+      for (const body of ['male', 'female'] as const) {
+        const layers = resolveLayers({ ...CLASS_LOOK.arquimago, body, outfit: 'tunic', gear: { [g.slot]: g.id } });
+        const file = `gear__${g.id}__${body}`;
+        expect(layers.map((l) => l.file)).toContain(file);
+        expect(pngs.has(file), file).toBe(true);
+      }
+    }
+    const look = resolveLayers({ ...CLASS_LOOK.arquimago, gear: { elmo: 'elmo_headset', armadura: 'couraca_rack' } });
+    expect(look.some((l) => l.file.startsWith('hat_wizard'))).toBe(false);
+    const z = (f: string) => look.find((l) => l.file.startsWith(f))!.z;
+    expect(z('gear__couraca_rack')).toBeGreaterThan(z('robe_female'));
+    expect(z('gear__couraca_rack')).toBeLessThan(z('head_'));
+    expect(z('gear__elmo_headset')).toBeGreaterThan(z('hair_'));
+  });
+
+  it('peça em espaço errado ou desconhecida é ignorada', () => {
+    const a = normalizeAppearance({ ...CLASS_LOOK.guardiao_firewall, gear: { elmo: 'anel_token', anel: 'nao_existe' as never } });
+    expect(a.gear).toBeUndefined();
   });
 
   it('manto só existe no corpo feminino', () => {

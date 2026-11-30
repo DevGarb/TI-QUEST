@@ -573,12 +573,18 @@ export class Village3D {
       target.width = LPC_W;
       target.height = LPC_H;
       addView(id, kind, target, LPC_COLS, LPC_ROWS, 2.1, label, true);
-      composeSheet(appearance)
-        .then((ready) => {
-          target.getContext('2d')!.drawImage(ready, 0, 0);
-          this.views.get(id)!.texture.needsUpdate = true;
-        })
-        .catch((err) => console.error('Falha ao montar o herói', err));
+      const paint = (a: Appearance) =>
+        composeSheet(a)
+          .then((ready) => {
+            const g = target.getContext('2d')!;
+            g.clearRect(0, 0, LPC_W, LPC_H);
+            g.drawImage(ready, 0, 0);
+            this.views.get(id)!.texture.needsUpdate = true;
+          })
+          .catch((err) => console.error('Falha ao montar o herói', err));
+      void paint(appearance);
+      // O herói troca de visual na hora ao equipar ou tirar uma peça no Ferreiro.
+      if (id === PLAYER) this.disposers.push(gameBus.on('look', (a) => void paint(a)));
     };
     look(player.appearance, player.classId, undefined, PLAYER);
 

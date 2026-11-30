@@ -21,7 +21,7 @@ import { archetypeFor } from '../domain/monsters';
 import { difficultyFromPoints, ticketState, ticketXpValue } from '../domain/tickets';
 import type { ArenaResult } from './Arena';
 import { ITEM_LIST } from '../domain/items';
-import { armoryOf, walletOf } from '../store/gameStore';
+import { armoryOf, gearOf, walletOf } from '../store/gameStore';
 import { AttributesPanel, ExamsSection, MonthCheckin, RespecSection, SkillsPanel } from './ProgressPanels';
 import { HUNT_RULES } from '../domain/skills';
 import { allExams } from '../store/gameStore';
@@ -65,6 +65,7 @@ export default function World() {
 function WorldScreen() {
   const active = useActiveCharacter()!;
   const characters = useGame((s) => s.characters);
+  const gearState = useGame((s) => s.gear);
   const quests = useGame((s) => s.quests);
   const ledger = useGame((s) => s.ledger);
   const logout = useGame((s) => s.logout);
@@ -104,12 +105,19 @@ function WorldScreen() {
   // Os dados do mundo são montados uma vez ao entrar.
   const [worldData] = useState<WorldData>(() => ({
     map: buildVillage(),
-    player: { id: active.id, name: active.employeeDisplayName, classId: active.classId, appearance: active.appearance ?? CLASS_LOOK[active.classId] },
+    player: { id: active.id, name: active.employeeDisplayName, classId: active.classId, appearance: { ...(active.appearance ?? CLASS_LOOK[active.classId]), gear: gearOf(gearState, active.id).equipped } },
     npcs: characters
       .filter((c) => c.id !== active.id && c.isActive)
-      .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: levelFromXp(totalXp(ledger, c.id)), appearance: c.appearance ?? CLASS_LOOK[c.classId] })),
+      .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: levelFromXp(totalXp(ledger, c.id)), appearance: { ...(c.appearance ?? CLASS_LOOK[c.classId]), gear: gearOf(gearState, c.id).equipped } })),
     mobs: worldMobs,
   }));
+  // Equipou ou tirou uma peça no Ferreiro: o herói na vila troca de visual na hora.
+  const playerGear = gearState?.[active.id]?.equipped;
+  const firstLook = useRef(true);
+  useEffect(() => {
+    if (firstLook.current) { firstLook.current = false; return; }
+    gameBus.emit('look', { ...(active.appearance ?? CLASS_LOOK[active.classId]), gear: playerGear ?? {} });
+  }, [playerGear, active.appearance, active.classId]);
   // Chamado novo (webhook do GRTI) ou XP coletado: a ponte se atualiza sem recarregar a vila.
   const firstMobs = useRef(true);
   useEffect(() => {
