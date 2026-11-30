@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Award, BookOpen, Coins, Dumbbell, Hammer, Compass, Lock, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
+import { Award, BookOpen, Coins, Dumbbell, GitBranch, Hammer, Compass, Lock, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { CLASSES } from '../domain/classes';
@@ -11,14 +11,15 @@ import { buildVillage } from '../game/villageMap';
 import type { WorldData, WorldMob } from '../game/types';
 import Grimoire from './Grimoire';
 import CharacterProfile from './CharacterProfile';
-import { TRAININGS, milestonesOf, type PdiStatus } from '../domain/pdi';
+import { SkillTreeView } from './SkillTree';
+import { TRAININGS, milestoneStatus, milestonesOf, questsOfMilestone, type PdiStatus } from '../domain/pdi';
 import { ATTRIBUTE_LABELS } from '../domain/classes';
 import spriteCredits from '../assets/lpc/credits.json';
 import { CLASS_LOOK } from '../domain/appearance';
 import { isUnlocked, powersOf, type Power } from '../domain/powers';
 import PowerIcon from '../components/PowerIcon';
 import { archetypeFor } from '../domain/monsters';
-import { difficultyFromPoints, ticketState, ticketXpValue } from '../domain/tickets';
+import { difficultyFromPoints, isTicketQuest, ticketState, ticketXpValue } from '../domain/tickets';
 import type { ArenaResult } from './Arena';
 import { ITEM_LIST } from '../domain/items';
 import { armoryOf, walletOf } from '../store/gameStore';
@@ -27,20 +28,22 @@ import { HUNT_RULES } from '../domain/skills';
 import { allExams } from '../store/gameStore';
 import WeaponIcon from '../components/WeaponIcon';
 import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponStats } from '../domain/weapons';
+import { PlayerQuestActions, lastGmNote } from '../components/quests';
+import { OPEN, PLAYER_TURN, isOverdue } from '../domain/missions';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
 const GameCanvas = lazy(() => import('../game/GameCanvas'));
 const ArenaScreen = lazy(() => import('./Arena'));
 const ExamScreen = lazy(() => import('./ExamScreen'));
 
-type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja' | 'ferreiro' | 'atributos';
+type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja' | 'ferreiro' | 'atributos' | 'arvore';
 type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }> };
 /** hunt = mapa aberto; field = Campo dos Chamados (os chamados prontos do herói, todos juntos). */
 type BattleSetup = { questId: string; practice: boolean; hunt?: boolean; field?: boolean };
 
 const DIFFICULTY: Record<Quest['difficulty'], string> = { EASY: 'Fraco', MEDIUM: 'Comum', HARD: 'Perigoso', BOSS: 'Chefe' };
 const STATUS: Partial<Record<Quest['status'], string>> = {
-  AVAILABLE: 'Disponível', ASSIGNED: 'Atribuída', IN_PROGRESS: 'Em andamento', AWAITING_VALIDATION: 'Aguardando o Mestre', APPROVED: 'Concluída',
+  AVAILABLE: 'Disponível', ASSIGNED: 'Atribuída', IN_PROGRESS: 'Em andamento', AWAITING_VALIDATION: 'Aguardando o Mestre', NEEDS_CHANGES: 'O Mestre pediu ajustes', APPROVED: 'Concluída', REJECTED: 'Recusada pelo Mestre',
 };
 
 const MENU: Array<{ id: PanelId; label: string; key: string; icon: typeof User }> = [
@@ -49,6 +52,7 @@ const MENU: Array<{ id: PanelId; label: string; key: string; icon: typeof User }
   { id: 'grimorio', label: 'Grimório', key: 'G', icon: BookOpen },
   { id: 'atributos', label: 'Atributos', key: 'T', icon: Dumbbell },
   { id: 'skills', label: 'Skills', key: 'K', icon: Network },
+  { id: 'arvore', label: 'Árvore', key: 'V', icon: GitBranch },
   { id: 'loja', label: 'Botica', key: 'B', icon: Coins },
   { id: 'ferreiro', label: 'Ferreiro', key: 'F', icon: Hammer },
 ];
@@ -301,7 +305,7 @@ function WorldScreen() {
         ) : null;
       })()}
       {panel && (
-        <PanelWindow title={PANEL_TITLES[panel]} onClose={() => setPanel(null)} wide={panel === 'grimorio' || panel === 'ficha' || panel === 'academia'}>
+        <PanelWindow title={PANEL_TITLES[panel]} onClose={() => setPanel(null)} wide={panel === 'grimorio' || panel === 'ficha' || panel === 'academia' || panel === 'arvore'}>
           <PanelContent id={panel} characterId={active.id} mobs={mobs} onFight={(id) => startBattle(id, false)} onExam={(id) => { setPanel(null); setExam(id); }} onHunt={() => { setPanel(null); setBattle({ questId: '', practice: false, hunt: true }); }} onField={openField} />
         </PanelWindow>
       )}
@@ -344,7 +348,8 @@ const PANEL_TITLES: Record<PanelId, string> = {
   ficha: 'Ficha do Personagem',
   missoes: 'Quadro de Missões · Taverna',
   grimorio: 'Biblioteca Antiga',
-  skills: 'Árvore de Skills',
+  skills: 'Skills · Níveis de Habilidade',
+  arvore: 'Árvore de Skills',
   torre: 'Torre do Arauto',
   academia: 'Academia Arcana · PDI e Treinamentos',
   creditos: 'Créditos da Arte',
@@ -403,6 +408,8 @@ function PanelContent({ id, characterId, mobs, onFight, onExam, onHunt, onField 
       return <SkillsPanel characterId={characterId} />;
     case 'atributos':
       return <AttributesPanel characterId={characterId} />;
+    case 'arvore':
+      return <SkillTreeView characterId={characterId} embedded />;
   }
 }
 
@@ -418,23 +425,37 @@ function Notice({ icon, children }: { icon: ReactNode; children: ReactNode }) {
 function QuestBoard({ characterId }: { characterId: string }) {
   const quests = useGame((s) => s.quests).filter((q) => q.assignedCharacterIds.includes(characterId) && q.status !== 'CANCELLED');
   if (quests.length === 0) return <Notice icon={<ScrollText className="h-8 w-8" />}>Nenhum pergaminho com o seu nome no quadro. O Mestre distribui missões na revisão semanal.</Notice>;
-  const order = (q: Quest) => (q.status === 'APPROVED' ? 1 : 0);
+  // Primeiro o que está na vez do jogador, depois o que aguarda o Mestre, por fim as encerradas.
+  const order = (q: Quest) => (PLAYER_TURN.has(q.status) ? 0 : OPEN.has(q.status) ? 1 : 2);
+  const now = Date.now();
   return (
     <ul className="grid gap-4 sm:grid-cols-2">
       {[...quests].sort((a, b) => order(a) - order(b)).map((q, i) => (
         <li
           key={q.id}
-          className={`parchment relative rounded-sm px-5 pb-4 pt-6 shadow-[0_8px_16px_rgba(0,0,0,.45)] ${q.status === 'APPROVED' ? 'opacity-70' : ''}`}
+          className={`parchment relative rounded-sm px-5 pb-4 pt-6 shadow-[0_8px_16px_rgba(0,0,0,.45)] ${OPEN.has(q.status) ? '' : 'opacity-70'}`}
           style={{ transform: `rotate(${(i % 3) - 1}deg)` }}
         >
           <span className="absolute left-1/2 top-1.5 h-3 w-3 -translate-x-1/2 rounded-full bg-[#8e1b12] shadow" aria-hidden />
           <p className="font-tome text-base font-bold leading-snug text-ink">{q.title}</p>
-          <p className="mt-1 text-sm italic text-ink/70">{q.region}</p>
+          <p className="mt-1 text-sm italic text-ink/70">
+            {q.region}
+            {isTicketQuest(q) && <> · Chamado do GRTI{q.points !== undefined ? ` (${q.points} pts)` : ''}</>}
+            {q.linkedPdiMilestoneId && <> · Marco do PDI</>}
+          </p>
           <p className="mt-2 text-[15px] leading-snug text-ink/90">{q.description}</p>
           <div className="mt-3 flex items-center justify-between text-sm text-ink">
-            <span className="italic">{STATUS[q.status] ?? q.status}</span>
+            <span className="italic">{STATUS[q.status] ?? q.status}{isOverdue(q, now) ? ' · prazo vencido' : ''}</span>
             <span className="font-tome font-bold text-[#7a1f12]">+{q.xpReward} XP</span>
           </div>
+          {q.status === 'NEEDS_CHANGES' && lastGmNote(q)?.note && (
+            <p className="mt-2 border-l-2 border-[#7a1f12]/60 pl-2 text-sm italic text-ink/85">“{lastGmNote(q)!.note}”</p>
+          )}
+          {OPEN.has(q.status) && (
+            <div className="mt-3 border-t border-ink/20 pt-3">
+              <PlayerQuestActions quest={q} tone="parchment" />
+            </div>
+          )}
         </li>
       ))}
     </ul>
@@ -458,14 +479,16 @@ function AcademyPanel({ characterId, onExam }: { characterId: string; onExam: (e
         <p className="mt-1 text-sm italic text-parchment/70">Rascunho proposto: o Mestre valida as metas com você antes de valerem.</p>
         <ol className="mt-3 grid gap-3 sm:grid-cols-3">
           {milestones.map((m) => {
-            const quest = m.questId ? quests.find((q) => q.id === m.questId) : undefined;
-            const st = PDI_STATUS[m.status];
+            const linked = questsOfMilestone(m.id, quests);
+            const st = PDI_STATUS[milestoneStatus(m, quests)];
             return (
               <li key={m.id} className="parchment rounded-sm px-4 pb-3 pt-4 shadow-[0_6px_14px_rgba(0,0,0,.4)]">
                 <p className="font-tome text-sm font-bold text-ink">Marco dos {m.day} dias</p>
                 <p className="mt-1 text-[15px] leading-snug text-ink/90">{m.goal}</p>
                 <p className={`mt-2 text-sm italic ${st.cls}`}>{st.label}</p>
-                {quest && <p className="mt-1 text-xs italic text-ink/70">Missão: {quest.title} · {STATUS[quest.status] ?? quest.status}</p>}
+                {linked.map((q) => (
+                  <p key={q.id} className="mt-1 text-xs italic text-ink/70">Missão: {q.title} · {STATUS[q.status] ?? q.status}</p>
+                ))}
               </li>
             );
           })}

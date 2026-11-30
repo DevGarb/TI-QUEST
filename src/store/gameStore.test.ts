@@ -38,6 +38,67 @@ describe('gameStore', () => {
     expect(v.classId).toBe('ferreiro_codigo');
   });
 
+  it('jogador aprende skill só na própria árvore', () => {
+    const s = useGame.getState();
+    s.loginAsPlayer('char_danilo');
+    expect(useGame.getState().learnSkill('char_danilo', 'cac_reproduzir').ok).toBe(true);
+    expect(useGame.getState().learnSkill('char_felipe', 'cav_diagnostico').ok).toBe(false);
+    const chars = useGame.getState().characters;
+    expect(chars.find((c) => c.id === 'char_danilo')!.unlockedSkills).toEqual({ cac_reproduzir: 1 });
+    expect(chars.find((c) => c.id === 'char_felipe')!.unlockedSkills).toEqual({});
+  });
+
+  it('GM não aprende skill pelo jogador, mas pode zerar a árvore', () => {
+    useGame.getState().loginAsPlayer('char_danilo');
+    useGame.getState().learnSkill('char_danilo', 'cac_reproduzir');
+    useGame.getState().loginAsGameMaster();
+    expect(useGame.getState().learnSkill('char_danilo', 'cac_reproduzir').ok).toBe(false);
+    useGame.getState().resetSkills('char_danilo');
+    expect(useGame.getState().characters.find((c) => c.id === 'char_danilo')!.unlockedSkills).toEqual({});
+  });
+
+  it('jogador não zera a própria árvore', () => {
+    useGame.getState().loginAsPlayer('char_danilo');
+    useGame.getState().learnSkill('char_danilo', 'cac_reproduzir');
+    useGame.getState().resetSkills('char_danilo');
+    expect(useGame.getState().characters.find((c) => c.id === 'char_danilo')!.unlockedSkills).toEqual({ cac_reproduzir: 1 });
+  });
+
+  it('trocar a classe devolve os pontos de skill', () => {
+    useGame.getState().loginAsPlayer('char_danilo');
+    useGame.getState().learnSkill('char_danilo', 'cac_reproduzir');
+    useGame.getState().loginAsGameMaster();
+    useGame.getState().assignClass('char_danilo', 'ferreiro_codigo');
+    expect(useGame.getState().characters.find((c) => c.id === 'char_danilo')!.unlockedSkills).toEqual({});
+  });
+
+  it('missão: jogador entrega, GM aprova e o XP entra uma única vez', () => {
+    const xp = () => useGame.getState().ledger.filter((e) => e.characterId === 'char_felipe').reduce((s, e) => s + e.amount, 0);
+    const before = xp();
+    useGame.getState().loginAsPlayer('char_felipe');
+    expect(useGame.getState().startQuest('q_demo_017').ok).toBe(true);
+    expect(useGame.getState().submitQuest('q_demo_017', 'Checklist aplicado em 10 chamados; dois ajustes no roteiro.').ok).toBe(true);
+    // O jogador não valida a própria entrega.
+    expect(useGame.getState().reviewQuest('q_demo_017', 'APPROVE', '')).toEqual({ ok: false, error: 'gm_only' });
+
+    useGame.getState().loginAsGameMaster();
+    expect(useGame.getState().reviewQuest('q_demo_017', 'APPROVE', 'Evidência conferida.').ok).toBe(true);
+    expect(useGame.getState().reviewQuest('q_demo_017', 'APPROVE', 'Evidência conferida.').ok).toBe(false);
+    expect(xp()).toBe(before + 200);
+    expect(useGame.getState().quests.find((q) => q.id === 'q_demo_017')!.status).toBe('APPROVED');
+  });
+
+  it('missão: outro jogador não mexe e o GM cria missão nova', () => {
+    useGame.getState().loginAsPlayer('char_victor');
+    expect(useGame.getState().startQuest('q_demo_017')).toEqual({ ok: false, error: 'not_assigned' });
+    expect(useGame.getState().createQuest({ title: 'X', description: '', type: 'DAILY', region: '', difficulty: 'EASY', assignedCharacterIds: ['char_victor'] })).toEqual({ ok: false, error: 'gm_only' });
+
+    useGame.getState().loginAsGameMaster();
+    const r = useGame.getState().createQuest({ title: 'Check-in da semana', description: '', type: 'WEEKLY', region: '', difficulty: 'EASY', assignedCharacterIds: ['char_victor'] });
+    expect(r.ok && r.quest.id).toBe('q_020');
+    expect(useGame.getState().quests).toHaveLength(20);
+  });
+
   it('reset restaura a seed', () => {
     useGame.getState().createCharacter({ employeeDisplayName: 'Temp', jobTitle: '', classId: 'cavaleiro_hardware', avatarId: 'av_bot' });
     useGame.getState().resetDemo();
@@ -80,13 +141,29 @@ describe('bolsa, Botica e recompensas', () => {
 });
 
 describe('migração dos dados salvos', () => {
-  it('v5 → v6 troca as classes antigas e cria bolsas vazias', () => {
-    const migrate = useGame.persist.getOptions().migrate!;
-    const old = { characters: [{ id: 'x', classId: 'tecnomante' }, { id: 'y', classId: 'lider_tecnico' }], battles: [{ id: 'b' }] };
-    const out = migrate(old, 5) as unknown as { characters: { classId: string }[]; battles: unknown[]; wallets: object };
+  const migrate = () => useGame.persist.getOptions().migrate!;
+
+  it('v5 → v11 troca as classes antigas, cria bolsas vazias e traz checklist e missões de PDI da seed', () => {
+    const old = { characters: [{ id: 'x', classId: 'tecnomante' }, { id: 'y', classId: 'lider_tecnico' }], battles: [{ id: 'b' }], quests: [{ id: 'velha' }] };
+    const out = migrate()(old, 5) as unknown as { characters: { classId: string }[]; battles: unknown[]; wallets: object; quests: { id: string }[]; checklists: unknown[]; progress: object };
     expect(out.characters.map((c) => c.classId)).toEqual(['arquimago', 'cacador_bugs']);
     expect(out.battles).toEqual([]);
     expect(out.wallets).toEqual({});
+    expect(out.progress).toEqual({});
+    expect(out.quests.some((q) => q.id === 'q_demo_017')).toBe(true);
+    expect(out.checklists.length).toBeGreaterThan(0);
+  });
+
+  it('v10 → v11 guarda bolsas, batalhas e checklists e tira skills da árvore que não são da classe atual', () => {
+    const v10 = {
+      characters: [{ id: 'char_danilo', classId: 'cacador_bugs', unlockedSkills: { arq_rotina: 2, cac_reproduzir: 1 } }],
+      quests: [], ledger: [], battles: [{ id: 'b' }], wallets: { char_danilo: { gold: 7, items: {} } }, checklists: [{ id: 'c' }],
+    };
+    const out = migrate()(v10, 10) as unknown as { characters: { unlockedSkills: object }[]; battles: unknown[]; wallets: Record<string, { gold: number }>; checklists: unknown[] };
+    expect(out.characters[0]!.unlockedSkills).toEqual({ cac_reproduzir: 1 });
+    expect(out.battles).toHaveLength(1);
+    expect(out.wallets.char_danilo!.gold).toBe(7);
+    expect(out.checklists).toEqual([{ id: 'c' }]);
   });
 });
 

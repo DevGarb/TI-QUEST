@@ -1,8 +1,22 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import type { Character, ClassId, Quest, UserRole, XpLedgerEntry } from '../domain/types';
+import type { Character, ChecklistScore, ClassId, Quest, UserRole, WeeklyChecklist, XpLedgerEntry } from '../domain/types';
 import { CLASS_LOOK, normalizeAppearance, type Appearance } from '../domain/appearance';
-import { SEED_CHARACTERS, SEED_QUESTS, buildSeedLedger } from '../domain/seed';
+import { SEED_CHARACTERS, SEED_CHECKLISTS, SEED_QUESTS, buildSeedLedger } from '../domain/seed';
+import { saveChecklist as saveChecklistRule, validateChecklist as validateChecklistRule, type ChecklistResult } from '../domain/checklist';
+import { learnSkill as learnSkillRule, skillById, type LearnResult } from '../domain/skillTree';
+import {
+  cancelQuest as cancelQuestRule,
+  createQuest as createQuestRule,
+  reviewQuest as reviewQuestRule,
+  startQuest as startQuestRule,
+  submitQuest as submitQuestRule,
+  type NewQuestInput,
+  type QuestActor,
+  type QuestResult,
+  type ReviewDecision,
+  type ReviewResult,
+} from '../domain/missions';
 import type { GrimoireEntry } from '../domain/grimoire';
 import { SEED_GRIMOIRE } from '../domain/grimoireSeed';
 import { LEGACY_CLASS } from '../domain/classes';
@@ -13,7 +27,7 @@ import type { WeaponId } from '../domain/types';
 import { COMBAT_ATTRS, PDI_MILESTONE_POINTS, monthPoints, respecCost, sumAttrs, type CombatAttrs } from '../domain/attributes';
 import { SKILL_MAX, skillCost } from '../domain/skills';
 import { isUnlocked, powerById } from '../domain/powers';
-import { PDI_DRAFT } from '../domain/pdi';
+import { PDI_DRAFT, milestoneStatus } from '../domain/pdi';
 import { levelFromXp, totalXp } from '../domain/progression';
 import { GM_USER } from '../domain/seed';
 import { grantXp } from '../domain/ledger';
@@ -44,9 +58,8 @@ export function progressOf(progress: Record<string, Progress>, characterId: stri
 /** Pontos de atributo ganhos: meses resgatados + 3 por marco de PDI concluído (ou com missão aprovada). */
 export function attrPointsEarned(st: { monthGrants: MonthGrant[]; quests: Quest[] }, characterId: string): number {
   const months = st.monthGrants.filter((g) => g.characterId === characterId && g.claimedAt).reduce((n, g) => n + g.points, 0);
-  const milestones = PDI_DRAFT.filter(
-    (m) => m.characterId === characterId && (m.status === 'CONCLUIDO' || (m.questId && st.quests.some((q) => q.id === m.questId && q.status === 'APPROVED'))),
-  ).length;
+  // Marco concluído: todas as missões ligadas aprovadas (ou concluído no rascunho, sem missão).
+  const milestones = PDI_DRAFT.filter((m) => m.characterId === characterId && milestoneStatus(m, st.quests) === 'CONCLUIDO').length;
   return months + milestones * PDI_MILESTONE_POINTS;
 }
 
@@ -79,7 +92,7 @@ export type Armory = { rarity: Partial<Record<WeaponId, Rarity>>; claimed: strin
 const EMPTY_ARMORY: Armory = { rarity: {}, claimed: [] };
 
 export const STORAGE_KEY = 'ti-quest:state';
-export const STORAGE_VERSION = 10;
+export const STORAGE_VERSION = 11;
 
 export type Session = { role: UserRole; characterId: string | null };
 
@@ -111,6 +124,8 @@ type GameState = {
   characters: Character[];
   quests: Quest[];
   ledger: XpLedgerEntry[];
+  /** Checklist semanal do GM (visível só para a pessoa e o GM). */
+  checklists: WeeklyChecklist[];
   /** P.O.P.s (fonte futura: GRTI). Somente leitura no MVP. */
   grimoire: GrimoireEntry[];
   /** Histórico recreativo das batalhas (separado do ledger de XP). */
@@ -139,7 +154,7 @@ type GameState = {
   createCharacter: (input: NewCharacterInput) => Character;
   /** Jogador edita apenas aparência/nome exibido. Classe é atribuída pelo GM. */
   updateCharacter: (id: string, patch: CharacterPatch) => void;
-  /** Somente GM. */
+  /** Somente GM. Trocar a classe devolve os pontos da árvore de skills (a árvore é outra). */
   assignClass: (id: string, classId: ClassId) => void;
 
   recordBattle: (record: Omit<BattleRecord, 'id' | 'at'>) => void;
@@ -176,6 +191,27 @@ type GameState = {
   /** Usa a melhoria de uma missão aprovada numa arma da classe. Devolve false se não puder. */
   applyWeaponReward: (characterId: string, questId: string, weaponId: WeaponId) => boolean;
 
+  /** Somente o próprio jogador aprende skills na sua árvore. */
+  learnSkill: (characterId: string, nodeId: string) => LearnResult;
+  /** Somente GM: zera a árvore e devolve todos os pontos. */
+  resetSkills: (characterId: string) => void;
+
+  /** Jogador atribuído aceita a missão. */
+  startQuest: (questId: string) => QuestResult;
+  /** Jogador atribuído registra a entrega e envia para validação. */
+  submitQuest: (questId: string, evidence: string) => QuestResult;
+  /** Somente GM: aprova (XP pelo ledger, uma vez), pede ajustes ou rejeita. */
+  reviewQuest: (questId: string, decision: ReviewDecision, reason: string) => ReviewResult;
+  /** Somente GM. */
+  cancelQuest: (questId: string, reason: string) => QuestResult;
+  /** Somente GM: cadastra e atribui. */
+  createQuest: (input: NewQuestInput) => QuestResult;
+
+  /** Somente GM: rascunho do checklist da semana. */
+  saveChecklist: (characterId: string, weekStart: string, scores: ChecklistScore[], summary: string) => ChecklistResult;
+  /** Somente GM: valida e trava o checklist da semana. */
+  validateChecklist: (characterId: string, weekStart: string, scores: ChecklistScore[], summary: string) => ChecklistResult;
+
   resetDemo: () => void;
 };
 
@@ -184,6 +220,7 @@ const initialData = () => ({
   characters: structuredClone(SEED_CHARACTERS),
   quests: structuredClone(SEED_QUESTS),
   ledger: buildSeedLedger(),
+  checklists: structuredClone(SEED_CHECKLISTS),
   grimoire: structuredClone(SEED_GRIMOIRE),
   battles: [] as BattleRecord[],
   wallets: {} as Record<string, Wallet>,
@@ -204,6 +241,40 @@ export function armoryOf(armory: Record<string, Armory>, characterId: string): A
 }
 
 /** Bolsa do herói (cria a bolsa inicial se ainda não existir). */
+/** Quem está agindo, segundo a sessão. Guarda de UI: localStorage não é autorização real (seção 14.5). */
+function actorOf(session: Session): QuestActor | null {
+  if (session.role === 'GAME_MASTER') return { role: 'GAME_MASTER', userId: GM_USER.id };
+  return session.characterId ? { role: 'PLAYER', characterId: session.characterId } : null;
+}
+
+function nextQuestId(quests: Quest[]): string {
+  const ids = new Set(quests.map((q) => q.id));
+  let n = quests.length + 1;
+  while (ids.has(`q_${String(n).padStart(3, '0')}`)) n++;
+  return `q_${String(n).padStart(3, '0')}`;
+}
+
+/** Aplica uma regra de missão em nome de quem está na sessão e grava o resultado. */
+function runQuest(questId: string, rule: (quest: Quest, actor: QuestActor) => QuestResult): QuestResult {
+  const { session, quests } = useGame.getState();
+  const actor = actorOf(session);
+  if (!actor) return { ok: false, error: 'not_allowed' };
+  const quest = quests.find((q) => q.id === questId);
+  if (!quest) return { ok: false, error: 'not_found' };
+  const result = rule(quest, actor);
+  if (result.ok) useGame.setState((s) => ({ quests: s.quests.map((q) => (q.id === questId ? result.quest : q)) }));
+  return result;
+}
+
+function runChecklist(rule: typeof saveChecklistRule, input: Parameters<typeof saveChecklistRule>[1]): ChecklistResult {
+  const st = useGame.getState();
+  const actor = actorOf(st.session);
+  if (!actor) return { ok: false, error: 'gm_only' };
+  const result = rule(st.checklists, input, actor, Date.now());
+  if (result.ok) useGame.setState({ checklists: result.checklists });
+  return result;
+}
+
 export function walletOf(wallets: Record<string, Wallet>, characterId: string): Wallet {
   return wallets[characterId] ?? structuredClone(STARTER_WALLET);
 }
@@ -271,8 +342,56 @@ export const useGame = create<GameState>()(
 
       assignClass: (id, classId) => {
         if (get().session.role !== 'GAME_MASTER') return;
-        set((s) => ({ characters: s.characters.map((c) => (c.id === id ? { ...c, classId } : c)) }));
+        set((s) => ({
+          characters: s.characters.map((c) => (c.id === id && c.classId !== classId ? { ...c, classId, unlockedSkills: {} } : c)),
+        }));
       },
+
+      learnSkill: (characterId, nodeId) => {
+        const { session, characters, ledger } = get();
+        const character = characters.find((c) => c.id === characterId);
+        // Guarda de UI: localStorage não é autorização real (seção 14.5).
+        if (!character || session.role !== 'PLAYER' || session.characterId !== characterId) {
+          return { ok: false, blockers: [{ kind: 'not_allowed' }] };
+        }
+        const result = learnSkillRule(character, nodeId, levelFromXp(totalXp(ledger, characterId)));
+        if (result.ok) {
+          set((s) => ({ characters: s.characters.map((c) => (c.id === characterId ? { ...c, unlockedSkills: result.unlockedSkills } : c)) }));
+        }
+        return result;
+      },
+
+      resetSkills: (characterId) => {
+        if (get().session.role !== 'GAME_MASTER') return;
+        set((s) => ({ characters: s.characters.map((c) => (c.id === characterId ? { ...c, unlockedSkills: {} } : c)) }));
+      },
+
+      startQuest: (questId) => runQuest(questId, (q, actor) => startQuestRule(q, actor, Date.now())),
+      submitQuest: (questId, evidence) => runQuest(questId, (q, actor) => submitQuestRule(q, actor, evidence, Date.now())),
+      cancelQuest: (questId, reason) => runQuest(questId, (q, actor) => cancelQuestRule(q, actor, reason, Date.now())),
+
+      reviewQuest: (questId, decision, reason) => {
+        const { session, quests, ledger } = get();
+        const actor = actorOf(session);
+        if (!actor) return { ok: false, error: 'not_allowed' };
+        const quest = quests.find((q) => q.id === questId);
+        if (!quest) return { ok: false, error: 'not_found' };
+        const result = reviewQuestRule(quest, ledger, actor, decision, reason, Date.now());
+        if (result.ok) set((s) => ({ quests: s.quests.map((q) => (q.id === questId ? result.quest : q)), ledger: result.ledger }));
+        return result;
+      },
+
+      createQuest: (input) => {
+        const { session, quests } = get();
+        const actor = actorOf(session);
+        if (!actor) return { ok: false, error: 'not_allowed' };
+        const result = createQuestRule(input, actor, nextQuestId(quests), Date.now());
+        if (result.ok) set((s) => ({ quests: [...s.quests, result.quest] }));
+        return result;
+      },
+
+      saveChecklist: (characterId, weekStart, scores, summary) => runChecklist(saveChecklistRule, { characterId, weekStart, scores, summary }),
+      validateChecklist: (characterId, weekStart, scores, summary) => runChecklist(validateChecklistRule, { characterId, weekStart, scores, summary }),
 
       recordBattle: (record) =>
         set((s) => ({
@@ -485,7 +604,7 @@ export const useGame = create<GameState>()(
         session: s.session, characters: s.characters, quests: s.quests, ledger: s.ledger, grimoire: s.grimoire,
         battles: s.battles, wallets: s.wallets, rewardDays: s.rewardDays, armory: s.armory,
         progress: s.progress, monthGrants: s.monthGrants, customExams: s.customExams, examAttempts: s.examAttempts,
-        grtiProcessed: s.grtiProcessed,
+        grtiProcessed: s.grtiProcessed, checklists: s.checklists,
       }),
       // Migrações em cadeia: v4/v5 → v6 (classes novas, bolsas; batalhas por turno descartadas) → … → v9.
       migrate: (persisted, version) => {
@@ -514,6 +633,26 @@ export const useGame = create<GameState>()(
         }
         // v9 → v10: eventos do GRTI já recebidos (idempotência do webhook).
         if (v === 9) { st = { ...st, grtiProcessed: [] }; v = 10; }
+        // v10 → v11: missões com entrega e validação, checklist semanal e árvore de skills por classe.
+        // Missões novas da seed (ligadas ao PDI) entram; nó da árvore de outra classe sai e devolve o ponto.
+        if (v === 10) {
+          const seedById = new Map(SEED_QUESTS.map((q) => [q.id, q]));
+          const quests = (st.quests as Quest[] | undefined) ?? [];
+          const known = new Set(quests.map((q) => q.id));
+          st = {
+            ...st,
+            characters: ((st.characters as Character[] | undefined) ?? []).map((c) => ({
+              ...c,
+              unlockedSkills: Object.fromEntries(Object.entries(c.unlockedSkills ?? {}).filter(([id]) => skillById(id)?.classId === c.classId)),
+            })),
+            quests: [
+              ...quests.map((q) => (seedById.has(q.id) && !q.history ? { ...seedById.get(q.id)!, status: q.status } : q)),
+              ...SEED_QUESTS.filter((q) => !known.has(q.id)),
+            ],
+            checklists: Array.isArray(st.checklists) ? st.checklists : structuredClone(SEED_CHECKLISTS),
+          };
+          v = 11;
+        }
         if (v === STORAGE_VERSION) return st as unknown as GameState;
         return (version === STORAGE_VERSION ? persisted : initialData()) as GameState;
       },

@@ -36,7 +36,11 @@ npm run dev        # http://localhost:3000
 - **Provas de conhecimento** em 7 trilhas, com **insígnias** de Aprendiz a Grão-Mestre, registro de atenção
   (colar, copiar, sair da aba) e validação no **Console da Guilda** do Mestre.
 - **Servidor e integração com o GRTI preparados** em `server/` (não aplicados).
-- **Progressão auditável**: XP derivado de um ledger idempotente; só entra com validação do Game Master.
+- **Árvore de skills**: 6 skills para cada uma das 10 classes com pré-requisitos, nível mínimo, ranks e pontos (1 por nível). Cada rank soma no atributo da skill. Abre em `/skills` ou pela tecla V no mundo.
+- **Missões**: agenda por semana com filtros e atrasadas em `/missions`. O jogador inicia, registra a entrega e envia para validação (também pelo quadro da Taverna).
+- **Console do Game Master** (`/gm`): fila de validação (aprovar, pedir ajustes ou rejeitar com justificativa), cadastro de missões e **checklist semanal de 100 pontos** (rubrica de piloto, com "não se aplica" para ausências).
+- **Ligação com o PDI**: missões de PDI fazem o marco 30/60/90 andar, e ele fica concluído quando todas forem aprovadas. Chamados do GRTI não passam pela validação do GM: o XP vem ao derrotar o monstro do chamado fechado e pontuado.
+- **Progressão auditável**: XP derivado de um ledger idempotente; só entra com validação do Game Master (ou do GRTI, no chamado), uma vez por origem.
 - **Painel do Game Master** (visão de gestão) e ficha do personagem com histórico de XP privado.
 
 ## Stack

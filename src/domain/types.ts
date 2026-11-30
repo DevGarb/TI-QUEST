@@ -88,6 +88,7 @@ export type QuestStatus =
   | 'ASSIGNED'
   | 'IN_PROGRESS'
   | 'AWAITING_VALIDATION'
+  | 'NEEDS_CHANGES'
   | 'APPROVED'
   | 'REJECTED'
   | 'CANCELLED';
@@ -113,6 +114,40 @@ export type Quest = {
   weaponReward?: 'rara' | 'epica' | null;
   source: 'MANUAL' | 'MOCK' | 'INTEGRATION';
   externalRef?: string;
+  /** Última entrega registrada pelo jogador (texto demonstrativo, sem dados reais). */
+  evidence?: QuestEvidence;
+  /** Histórico de decisões e mudanças de status. Só cresce: nada é apagado. */
+  history?: QuestEvent[];
+};
+
+export type QuestEvidence = { text: string; submittedBy: string; submittedAt: string };
+
+export type QuestAction =
+  | 'CREATED' | 'STARTED' | 'SUBMITTED' | 'APPROVED' | 'CHANGES_REQUESTED' | 'REJECTED' | 'CANCELLED';
+
+export type QuestEvent = { at: string; action: QuestAction; actorId: string; note?: string };
+
+export type ChecklistScore = {
+  criterionId: string;
+  /** Pontos dados pelo GM (0 até o máximo do critério). Ignorado quando não se aplica. */
+  score: number;
+  /** Falso para férias, ausência autorizada ou falta de demanda: sai da conta sem punir. */
+  applicable: boolean;
+  note?: string;
+};
+
+export type WeeklyChecklist = {
+  id: string;
+  characterId: string;
+  /** Segunda-feira da semana (AAAA-MM-DD, horário de Fortaleza). */
+  weekStart: string;
+  scores: ChecklistScore[];
+  /** Justificativa geral do GM. */
+  summary: string;
+  status: 'DRAFT' | 'VALIDATED';
+  updatedAt: string;
+  validatedBy?: string;
+  validatedAt?: string;
 };
 
 export type XpSourceType = 'QUEST' | 'CHECKLIST' | 'SEASON' | 'ADJUSTMENT';

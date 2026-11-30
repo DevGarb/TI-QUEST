@@ -130,6 +130,7 @@ const STATUS: Record<QuestStatus, { label: string; cls: string }> = {
   ASSIGNED: { label: 'Atribuída', cls: 'border-sky-500/50 text-sky-300' },
   IN_PROGRESS: { label: 'Em andamento', cls: 'border-neon-purple/50 text-neon-purple' },
   AWAITING_VALIDATION: { label: 'Aguardando validação', cls: 'border-neon-amber/60 text-neon-amber' },
+  NEEDS_CHANGES: { label: 'Ajustes pedidos', cls: 'border-orange-400/60 text-orange-300' },
   APPROVED: { label: 'Aprovada', cls: 'border-neon-green/50 text-neon-green' },
   REJECTED: { label: 'Rejeitada', cls: 'border-neon-red/50 text-neon-red' },
   CANCELLED: { label: 'Cancelada', cls: 'border-slate-600 text-slate-500' },

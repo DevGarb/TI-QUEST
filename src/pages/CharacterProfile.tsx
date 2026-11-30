@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, BookOpen, Lock, Pencil, ScrollText } from 'lucide-react';
+import { ArrowLeft, BookOpen, Lock, Network, Pencil, ScrollText } from 'lucide-react';
+import { rankOf, skillTreeOf } from '../domain/skillTree';
 import { useGame } from '../store/gameStore';
 import { useCharacterProgress } from '../store/selectors';
 import { CLASSES, CLASS_LIST } from '../domain/classes';
@@ -83,7 +84,7 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
         <Panel title="Atributos">
           <AttributeBars attributes={attrs} />
           <p className="mt-4 text-[11px] text-slate-500">
-            Atributos são do jogo (base da classe + nível). Não representam avaliação de desempenho.
+            Atributos são do jogo (base da classe + nível + skills). Não representam avaliação de desempenho.
           </p>
         </Panel>
       </div>
@@ -94,14 +95,23 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
             <div><dt className="text-slate-500">Especialização</dt><dd className="text-slate-200">{cls.specialization}</dd></div>
             <div><dt className="text-slate-500">Foco de desenvolvimento</dt><dd className="text-slate-200">{cls.developmentFocus}</dd></div>
             <div>
-              <dt className="mb-2 text-slate-500">Trilha de skills (prévia — Fase 4)</dt>
+              <dt className="mb-2 flex items-center justify-between gap-2 text-slate-500">
+                Skills
+                {!embedded && (
+                  <Link to={`/skills/${character.id}`} className="inline-flex items-center gap-1 text-xs text-neon-cyan hover:underline">
+                    <Network className="h-3.5 w-3.5" /> Ver árvore
+                  </Link>
+                )}
+              </dt>
               <dd className="flex flex-wrap items-center gap-1.5">
-                {cls.skillTrack.map((s, i) => (
-                  <span key={s} className="flex items-center gap-1.5">
-                    <span className={`chip ${classColor.border[cls.color]} text-slate-300`}>{s}</span>
-                    {i < cls.skillTrack.length - 1 && <span className="text-slate-600">→</span>}
-                  </span>
-                ))}
+                {skillTreeOf(character.classId).map((n) => {
+                  const rank = rankOf(character, n.id);
+                  return (
+                    <span key={n.id} className={`chip ${rank > 0 ? `${classColor.border[cls.color]} ${classColor.text[cls.color]}` : 'border-line text-slate-500'}`}>
+                      {n.name}{rank > 0 ? ` · ${rank}/${n.maxRank}` : ''}
+                    </span>
+                  );
+                })}
               </dd>
             </div>
           </dl>

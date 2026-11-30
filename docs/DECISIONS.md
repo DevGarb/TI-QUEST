@@ -41,7 +41,7 @@ Registro das hipóteses assumidas na implementação (instrução prioritária d
 | T20 | Login futuro = Supabase Auth do GRTI; `admin` → GM, `tecnico`/`desenvolvedor` → Player | Resolve D08 sem nova base de usuários |
 | T21 | TI QUEST não concede recompensa financeira; o MVP em R$ continua só no GRTI | D06 e para não duplicar premiação |
 
-Nova pendência: **D21** — XP de chamado `Fechado` no GRTI entra automático (recomendado) ou passa por nova validação do GM? Ver `INTEGRACAO_GRTI.md` §4.
+Pendência **D21** (XP de chamado `Fechado` no GRTI entra automático ou passa pelo GM): **decidida pela T45**: o chamado fechado e pontuado acorda o monstro, e o XP entra ao derrotá-lo, sem nova validação do GM.
 
 ## Fase 3 — Arena em tempo real contra os chamados (substitui a batalha por turnos)
 
@@ -79,3 +79,43 @@ Nova pendência: **D21** — XP de chamado `Fechado` no GRTI entra automático (
 | T48 | **Monstros passivos**: só reage quem leva dano; sem agressão por proximidade nem em grupo | Pedido do gestor: começar a luta quando quiser, um monstro por vez |
 
 Pendência: **D22** — números do combate e preços da Botica são proposta; balancear no piloto.
+
+## Fase 4 — Árvore de skills
+
+| # | Decisão | Motivo | Pendência |
+|---|---|---|---|
+| T49 | Árvore de 6 nós por classe a partir da trilha da classe (`skillTrack`), uma árvore para cada uma das 10 classes: raiz → dois ramos de dois nós → supremo que exige os dois ramos | Usa os nomes já definidos; forma simples de ler e testar | D10 |
+| T50 | Ranks por linha: raiz 3, ramos 3 e 2, supremo 1. Nível mínimo 1 / 2 / 4 / 6. Custo 1 ponto por rank (supremo 2). Cada rank dá +2 no atributo do nó (teto 100) | Dá função real aos atributos (substitui o placeholder de T07 em parte) e mantém o supremo como meta de médio prazo | **D10** |
+| T51 | Pontos disponíveis = `skillPoints` do personagem (pontos iniciais) + 1 por nível acima do 1 − pontos gastos. O saldo é sempre calculado, nunca guardado | Mesmo princípio do XP (T03): impossível divergir; subir de nível já libera pontos | **D10** |
+| T52 | Só o próprio jogador aprende skills. O GM vê todas as árvores e pode zerar uma (devolve os pontos). Trocar a classe zera a árvore | Classe é do GM (T10); a árvore depende da classe | D14 |
+| T53 | Efeito em combate (`combatEffect`) aponta para os poderes da arena, mas ainda é só texto | Aplicar na arena exige balancear junto com a D22; evita simular funcionalidade (T16) | D22 |
+
+A árvore (pontos por nível do herói, bônus nos atributos da ficha) é separada dos **níveis de habilidade** dos poderes, que sobem com pontos da caça (T41). No mundo: árvore na tecla **V**, níveis de habilidade na **K**.
+
+Lembrete: skill é progressão do jogo; não certifica competência, cargo nem promoção (GDD §7.1). O aviso aparece na tela.
+
+## Fase 2 — Missões e checklist
+
+| # | Decisão | Motivo | Pendência |
+|---|---|---|---|
+| T54 | Ciclo da missão: atribuída/disponível → **em andamento** (jogador inicia) → **aguardando validação** (jogador envia a entrega) → **aprovada**, **ajustes pedidos** (volta para o jogador) ou **rejeitada**. O GM pode cancelar o que não terminou. Regras em `domain/missions.ts` | GDD §4.1. "Ajustes pedidos" evita rejeitar o que só precisa de complemento | — |
+| T55 | Entrega em texto, com mínimo de 20 caracteres quando a missão exige evidência. Sem anexos no protótipo | Evidência demonstrativa (GDD Fase 2); anexo exige backend | — |
+| T56 | Pedir ajustes, rejeitar e cancelar exigem justificativa (mín. 10 caracteres); aprovar aceita comentário opcional. Toda decisão fica em `quest.history`, que só cresce | Rastreabilidade (§4.1) sem burocracia na aprovação | — |
+| T57 | Aprovar credita `xpReward` a **cada** participante pelo ledger (`sourceType: QUEST`, `approvedBy` = GM). Aprovar de novo é recusado pelo status e, se passar, o ledger barra o duplicado | Aceite da Fase 2: XP exatamente uma vez (T04) | D01 |
+| T58 | XP de missão nova vem da tabela de exemplo Fácil 100 / Média 200 / Difícil 300 / Chefe 500, e o GM pode trocar o valor | Precisa de um padrão até D01 ser decidida | **D01** |
+| T59 | Agenda agrupada pela segunda-feira da semana no horário de Fortaleza (UTC−3 fixo). "Atrasada" = prazo vencido com a missão ainda na vez do jogador | Aguardando validação não é atraso do jogador | — |
+| T60 | Checklist semanal com a rubrica de piloto 20/25/25/20/10 em `domain/checklist.ts`. Critério pode ser marcado **não se aplica** (com motivo) e sai da conta. Rascunho editável; validado trava. Exige justificativa geral para validar | Regras de equidade do §8.2 (ausência não pune) | **D02** |
+| T61 | Checklist **não gera XP** nem entra em ranking. Só o GM registra; a pessoa vê apenas os próprios checklists validados | D01/D02 em aberto e dado individual (D20) | D01, D20 |
+
+Novas pendências:
+- **D24** Contestação do jogador e reabertura de checklist validado (o GDD pede "ajuste documentado pelo GM").
+- **D25** Quem mais pode validar missões ("verificador autorizado" do §4.1) e se o mesmo jogador pode validar a missão de um colega.
+
+## Missões ligadas ao PDI
+
+As decisões antigas desta seção sobre chamado do GRTI (XP direto no fechamento, reabertura decidida pelo GM e simulação da outbox no Console GM) foram **substituídas pela T45 e pela T47**: o XP de chamado vem ao derrotar o monstro, e a integração é pelo webhook, com simulador no Console da Guilda. Chamado (TICKET ou BOSS) não passa pelo ciclo de missão nem pela fila de validação do GM.
+
+| # | Decisão | Motivo | Pendência |
+|---|---|---|---|
+| T62 | Marco do PDI ligado a missões por `linkedPdiMilestoneId`. O status do marco é **calculado**: concluído quando todas as missões ligadas forem aprovadas; em andamento enquanto houver missão aberta; sem missão, vale o rascunho. Canceladas e rejeitadas não contam | Mesmo princípio do XP: derivado, nunca guardado | — |
+| T63 | Ao cadastrar missão, o GM pode escolher um marco do PDI de quem vai recebê-la (a missão vira tipo PDI) | O PDI anda pelas missões validadas | — |

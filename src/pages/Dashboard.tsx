@@ -5,9 +5,9 @@ import { useActiveCharacter } from '../store/selectors';
 import { CLASSES } from '../domain/classes';
 import { levelProgress, totalXp } from '../domain/progression';
 import type { Quest } from '../domain/types';
+import { OPEN } from '../domain/missions';
 import { Avatar, Panel, QuestStatusChip, XpBar } from '../components/ui';
 
-const OPEN = new Set(['AVAILABLE', 'ASSIGNED', 'IN_PROGRESS', 'AWAITING_VALIDATION']);
 
 function fmtDue(iso?: string) {
   if (!iso) return 'Sem prazo';
@@ -105,7 +105,7 @@ function GmDashboard() {
           ) : (
             <ul className="divide-y divide-line">{awaiting.map((q) => <QuestRow key={q.id} q={q} showAssignees />)}</ul>
           )}
-          <p className="mt-3 text-[11px] text-slate-500">Aprovação/rejeição com justificativa: Fase 2 (Console GM).</p>
+          <Link to="/gm" className="btn-amber mt-4 text-xs">Validar no Console GM</Link>
         </Panel>
       </div>
     </div>
