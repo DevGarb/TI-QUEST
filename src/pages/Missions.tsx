@@ -6,7 +6,7 @@ import { filterQuests, groupByWeek, isOverdue, questCounts, weekStartOf, type Qu
 import type { Quest, QuestType, WeeklyChecklist } from '../domain/types';
 import { Panel, QuestStatusChip } from '../components/ui';
 import { PdiStatusChip, QUEST_TYPE_LABEL, QuestDetail, formatDue, useActorName } from '../components/quests';
-import { milestoneStatus, milestonesOf, questsOfMilestone } from '../domain/pdi';
+import { milestoneStatus, milestoneTitle, milestonesOf, pdiPlanOf, questsOfMilestone } from '../domain/pdi';
 import { ChecklistCard } from '../components/WeeklyChecklistPanel';
 import { visibleChecklists } from '../domain/checklist';
 import { isTicketQuest } from '../domain/tickets';
@@ -183,19 +183,40 @@ export default function Missions() {
 /** Trilha do PDI: cada marco anda pelas missões ligadas a ele. */
 function MyPdi({ characterId, quests, onPick }: { characterId: string; quests: Quest[]; onPick: (q: Quest) => void }) {
   const milestones = milestonesOf(characterId);
+  const plan = pdiPlanOf(characterId);
   if (milestones.length === 0) return null;
   return (
-    <Panel title="Meu PDI · 30 / 60 / 90 dias" action={<span className="text-[11px] text-slate-500">Rascunho validado com o Game Master</span>}>
+    <Panel
+      title={plan ? `Meu PDI · ${plan.cycle}` : 'Meu PDI · 30 / 60 / 90 dias'}
+      action={<span className="text-[11px] text-slate-500">{plan ? 'Combinado com o gestor' : 'Rascunho validado com o Game Master'}</span>}
+    >
+      {plan && (
+        <div className="mb-4 grid gap-3 md:grid-cols-3">
+          <div className="rounded-lg border border-sky-400/40 bg-sky-400/5 p-3 md:col-span-1">
+            <p className="text-[11px] uppercase tracking-wide text-sky-300">Meta do ciclo</p>
+            <p className="mt-1 font-semibold text-white">{plan.goal}</p>
+          </div>
+          <div className="rounded-lg border border-line bg-black/20 p-3">
+            <p className="text-[11px] uppercase tracking-wide text-sky-300">Manter</p>
+            <ul className="mt-1 space-y-0.5 text-sm text-slate-300">{plan.keep.map((k) => <li key={k}>✓ {k}</li>)}</ul>
+          </div>
+          <div className="rounded-lg border border-line bg-black/20 p-3">
+            <p className="text-[11px] uppercase tracking-wide text-gilt">Evoluir</p>
+            <ul className="mt-1 space-y-0.5 text-sm text-slate-300">{plan.evolve.map((k) => <li key={k}>↑ {k}</li>)}</ul>
+          </div>
+        </div>
+      )}
       <ol className="grid gap-4 md:grid-cols-3">
         {milestones.map((m) => {
           const linked = questsOfMilestone(m.id, quests);
           return (
             <li key={m.id} className="rounded-lg border border-line bg-black/20 p-3">
               <div className="flex items-center justify-between gap-2">
-                <p className="font-semibold text-gilt">Marco dos {m.day} dias</p>
+                <p className="font-semibold text-gilt">{milestoneTitle(m)}</p>
                 <PdiStatusChip status={milestoneStatus(m, quests)} />
               </div>
               <p className="mt-1 text-sm text-slate-300">{m.goal}</p>
+              {m.signal && <p className="mt-2 rounded border border-sky-400/30 px-2 py-1 text-xs text-sky-200"><span className="uppercase tracking-wide text-sky-400">Sinal de avanço · </span>{m.signal}</p>}
               {linked.length === 0 ? (
                 <p className="mt-2 text-xs text-slate-500">Nenhuma missão ligada ainda. O Game Master cria ao combinar o marco.</p>
               ) : (

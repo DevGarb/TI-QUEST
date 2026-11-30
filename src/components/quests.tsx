@@ -12,7 +12,7 @@ import {
 } from '../domain/missions';
 import { GM_USER } from '../domain/seed';
 import { isTicketQuest, ticketState, ticketXpValue } from '../domain/tickets';
-import { milestoneById, milestoneStatus, questsOfMilestone, type PdiStatus } from '../domain/pdi';
+import { milestoneById, milestoneStatus, milestoneTitle, questsOfMilestone, type PdiStatus } from '../domain/pdi';
 import type { Quest, QuestAction, QuestType } from '../domain/types';
 import { QuestStatusChip } from './ui';
 
@@ -182,9 +182,9 @@ function PdiLinkBox({ milestoneId }: { milestoneId: string }) {
   const linked = questsOfMilestone(m.id, quests);
   const approved = linked.filter((q) => q.status === 'APPROVED').length;
   return (
-    <section className="rounded-md border border-gilt/30 bg-gilt/5 p-3 text-sm" aria-label={`Marco do PDI de ${m.day} dias`}>
+    <section className="rounded-md border border-gilt/30 bg-gilt/5 p-3 text-sm" aria-label={m.label ? `PDI · ${m.label}` : `Marco do PDI de ${m.day} dias`}>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="hud-title flex items-center gap-1.5 text-gilt"><GraduationCap className="h-3.5 w-3.5" /> PDI · marco dos {m.day} dias</h3>
+        <h3 className="hud-title flex items-center gap-1.5 text-gilt"><GraduationCap className="h-3.5 w-3.5" /> PDI · {milestoneTitle(m)}</h3>
         <PdiStatusChip status={milestoneStatus(m, quests)} />
       </div>
       <p className="text-slate-200">{m.goal}</p>

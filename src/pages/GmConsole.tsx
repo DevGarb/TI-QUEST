@@ -180,7 +180,7 @@ function NewQuestForm() {
           >
             <option value="">{form.assigned.length === 0 ? 'Escolha o jogador primeiro' : 'Nenhum'}</option>
             {milestoneOptions(form.assigned).map((m) => (
-              <option key={m.id} value={m.id}>{allCharacters.find((c) => c.id === m.characterId)?.employeeDisplayName} · {m.day} dias · {m.goal}</option>
+              <option key={m.id} value={m.id}>{allCharacters.find((c) => c.id === m.characterId)?.employeeDisplayName} · {m.label ?? `${m.day} dias`} · {m.goal}</option>
             ))}
           </select>
         </Field>
