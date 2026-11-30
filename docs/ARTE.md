@@ -92,6 +92,19 @@ python3 -I tools/build_lpc_gear.py <repo_lpc> src/assets/lpc
 
 O recolor é por mapa de luz (cada peça tem uma rampa de cores). Elmo, capuz e coroa substituem o chapéu de mago.
 
+### Monstros e invocações (LPC)
+As criaturas humanoides do LPC (esqueleto, zumbi, goblin, orc, troll, minotauro, homem-rato, homem-lagarto,
+vampiro…) têm as mesmas animações dos heróis e seguram as mesmas armas. Montadas por:
+
+```
+python3 -I tools/build_lpc_monsters.py <repo_lpc> src/assets/lpc/monsters
+```
+
+Cada criatura é uma folha completa (corpo, cabeça, cauda/asas, roupa recolorida) e usa uma arma de
+`build_lpc_weapons.py`. Escolhas com referência de TI (bug = inseto com asas de libélula, rato de almoxarifado,
+vampiro que suga a banda, processo zumbi, *watchdogs*) estão em `docs/ARENA.md`. O desenho antigo de
+`monsterArt.ts` só aparece enquanto a imagem carrega.
+
 ### Animações de combate
 | Arquivo | O que tem |
 |---|---|

@@ -12,7 +12,8 @@ import { TILE, type FacingDir, type Pos, type Structure } from './villageMap';
 import type { WorldData, WorldMob } from './types';
 import type { Appearance } from '../domain/appearance';
 import { LPC_COLS, LPC_H, LPC_ROWS, LPC_W, composeSheet } from './lpcComposer';
-import { makeMonsterSheet } from './monsterArt';
+import { creatureOfEnemy, creatureWalkSheet } from './lpcMonsters';
+import { ARCHETYPES } from '../domain/monsters';
 import { hdBanner, hdFacade, hdGround, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, type WallStyle } from './hdArt';
 import {
   CLASS_PALETTES, MOB_COLORS, TS, makeCharacterSheet, makeGlowSprite,
@@ -552,7 +553,7 @@ export class Village3D {
       shadow.rotation.x = -Math.PI / 2;
       this.scene.add(mesh, shadow);
       this.clickables.push(mesh);
-      const sheetKind: SheetKind = kind === 'mob' ? 'mob' : lpc || typeof source === 'string' ? 'lpc' : 'proc';
+      const sheetKind: SheetKind = lpc || (kind !== 'mob' && typeof source === 'string') ? 'lpc' : kind === 'mob' ? 'mob' : 'proc';
       // Na folha LPC o personagem ocupa ~75% da altura do quadro e os pés ficam a ~4px da borda.
       const lift = sheetKind === 'lpc' ? -size * 0.06 : -0.04;
       const view: ActorView = { mesh, texture: t, shadow, kind, sheet: sheetKind, size, lift };
@@ -617,11 +618,22 @@ export class Village3D {
     const asleep = mob.state === 'aberto';
     // Adormecido (chamado em andamento) não passeia; acordado (chamado fechado) ronda a Torre.
     this.world.add({ id, kind: 'mob', pos: { ...pos }, speed: 1.5, ...(asleep ? {} : { wander: { home: pos, radius: 2, every: 1.1, timer: Math.random() } }) });
-    // Monstro do tipo do chamado (pixel art 32px); sem canvas 2D, usa a gosma simples.
-    const art = mob.archetype ? makeMonsterSheet(mob.archetype) : null;
     // Curto para não encavalar: acordado mostra o XP; adormecido mostra "zZ".
     const label = asleep ? `zZ ${mob.points ?? ''} pts` : `${diff === 'BOSS' ? 'CHEFE ' : ''}+${mob.xp ?? 0} XP`;
-    this.addView(id, 'mob', art ?? this.sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, diff === 'BOSS' ? 2 : art ? 1.4 : 1.05, label);
+    if (mob.archetype && mob.archetype in ARCHETYPES) {
+      // Criatura LPC do tipo do chamado, com a arma na mão, andando pela ponte nas 4 direções.
+      const target = document.createElement('canvas');
+      target.width = LPC_W;
+      target.height = LPC_H;
+      this.addView(id, 'mob', target, LPC_COLS, LPC_ROWS, diff === 'BOSS' ? 2.9 : 2.3, label, true);
+      creatureWalkSheet(creatureOfEnemy({ kind: 'boss', archetype: ARCHETYPES[mob.archetype] }))
+        .then((sheet) => {
+          if (!sheet || !this.views.has(id)) return;
+          target.getContext('2d')!.drawImage(sheet, 0, 0);
+          this.views.get(id)!.texture.needsUpdate = true;
+        })
+        .catch(() => undefined);
+    } else this.addView(id, 'mob', this.sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, 1.05, label);
     const v = this.views.get(id)!;
     v.labelLift = (i % 3) * 0.45;
     if (asleep) {
@@ -686,7 +698,7 @@ export class Village3D {
       const x = p.x + 0.5;
       const z = p.y + 0.5;
       const size = v.size;
-      const bob = v.kind === 'mob' ? Math.abs(Math.sin(time * 3 + x)) * 0.06 : 0;
+      const bob = v.sheet === 'mob' ? Math.abs(Math.sin(time * 3 + x)) * 0.06 : 0;
       v.mesh.position.set(x, size / 2 + v.lift + bob, z);
       v.shadow.position.set(x, 0.02, z + 0.05);
       const moving = a.progress < 1;

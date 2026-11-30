@@ -31,6 +31,8 @@ npm run dev        # http://localhost:3000
   Funciona no computador e no celular (joystick). É recreativa: não dá XP (regras em [`docs/ARENA.md`](docs/ARENA.md)).
 - **Animação de combate por arma**: cada arma tem preparo, contato e impacto próprios (o martelo racha o chão,
   o arco puxa a corda, a besta dá coice, o livro folheia), com o dano saindo no instante do contato; beber poção tem animação.
+- **Monstros LPC animados com referência de TI**: bug = inseto alado, rato de almoxarifado, vampira que suga a banda,
+  processo zumbi, minotauro do labirinto das integrações; invocações (golem, autômato, lobos) também animadas.
 - **Equipamentos na pegada medieval da TI**: elmo, armadura, amuleto e anel (Elmo-Headset, Cota de Malha RJ45,
   Relicário do Backup, Sinete do Root…) comprados com moedas no Ferreiro; armas com desenho próprio por raridade.
 - **Moedas, poções e Botica**: moedas caem dos monstros; poções compradas na Botica da vila.

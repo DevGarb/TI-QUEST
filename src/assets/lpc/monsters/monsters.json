@@ -1,0 +1,143 @@
+{
+ "impressora": {
+  "body": "male",
+  "weapon": {
+   "id": "arco_longo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "autenticacao": {
+  "body": "male",
+  "weapon": {
+   "id": "lanca",
+   "rarity": "rara"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "bug": {
+  "body": "male",
+  "weapon": {
+   "id": "espada_escudo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "latencia": {
+  "body": "female",
+  "weapon": {
+   "id": "cajado",
+   "rarity": "rara"
+  },
+  "ghost": true,
+  "noThrust": true
+ },
+ "inventario": {
+  "body": "male",
+  "weapon": {
+   "id": "martelo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "api503": {
+  "body": "male",
+  "weapon": {
+   "id": "maca_escudo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "esquecido": {
+  "body": "male",
+  "weapon": {
+   "id": "besta",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "pacote": {
+  "body": "male",
+  "weapon": {
+   "id": "maca_escudo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "cookie": {
+  "body": "male",
+  "weapon": {
+   "id": "martelo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "log": {
+  "body": "male",
+  "weapon": {
+   "id": "espada_escudo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "spam": {
+  "body": "male",
+  "weapon": {
+   "id": "lanca",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "driver": {
+  "body": "male",
+  "weapon": {
+   "id": "espada_escudo",
+   "rarity": "comum"
+  },
+  "ghost": true,
+  "noThrust": false
+ },
+ "lacaio": {
+  "body": "male",
+  "weapon": {
+   "id": "espada_escudo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "golem": {
+  "body": "male",
+  "weapon": {
+   "id": "martelo",
+   "rarity": "rara"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "automato": {
+  "body": "male",
+  "weapon": {
+   "id": "besta",
+   "rarity": "rara"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "espirito": {
+  "body": "male",
+  "weapon": null,
+  "ghost": true,
+  "noThrust": false
+ }
+}

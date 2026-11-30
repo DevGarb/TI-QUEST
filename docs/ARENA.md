@@ -91,15 +91,21 @@ efeitos em `src/game/battleVfx.ts`.
 | Perigoso | 2000 | 19 |
 | Chefe | 3600 | 24 |
 
-| Monstro | Assunto do chamado | Fraqueza |
-|---|---|---|
-| Impressora Fantasma | impressora, periférico, scanner, toner | Engenho |
-| Serpente do Loop | autenticação, GPO, login, senha, acesso | Luz |
-| Bug Intermitente | bug, erro, exceção, painel, sistema | Sabedoria |
-| Espectro da Latência | rede, latência, Wi-Fi, VPN, switch | Natureza |
-| Mímico do Almoxarifado | inventário, almoxarifado, estoque, patrimônio | Sabedoria |
-| Colosso 503 | API, 503, integração, webhook | Arcano |
-| Ticket Esquecido | qualquer outro assunto | Luz |
+| Monstro | Assunto do chamado | Fraqueza | Criatura (LPC) e a referência de TI | Arma |
+|---|---|---|---|---|
+| Impressora Fantasma | impressora, periférico, scanner, toner | Engenho | esqueleto "papel" com capuz de toner | arco (atira as folhas) |
+| Serpente do Loop | autenticação, GPO, login, senha, acesso | Luz | homem-lagarto com cauda (a serpente) | lança |
+| Bug Intermitente | bug, erro, exceção, painel, sistema | Sabedoria | goblin com asas de libélula (o inseto) | espada |
+| Espectro da Latência | rede, latência, Wi-Fi, VPN, switch | Natureza | vampira translúcida que "suga a banda" | cajado de cristal |
+| Mímico do Almoxarifado | inventário, almoxarifado, estoque, patrimônio | Sabedoria | homem-rato: "rato de almoxarifado" (e mouse) | martelo |
+| Colosso 503 | API, 503, integração, webhook | Arcano | minotauro que guarda o labirinto das integrações | maça |
+| Ticket Esquecido | qualquer outro assunto | Luz | zumbi com armadura vermelha ("processo zumbi") | besta |
+
+Comuns da caça: Pacote Corrompido (orc), Cookie Velho (troll cor de biscoito), Log Infinito (esqueleto verde),
+Spam Alado (goblin com asas de morcego) e Driver Fantasma (esqueleto azulado e translúcido). Lacaios: esqueletos.
+Invocações: **Golem de Compilação** (golem de pedra com brasas e martelo de LED), **Autômato** (esqueleto de latão
+com besta) e **Espírito da Rede** (lobos espectrais, os *watchdogs*). Todos animados (T66): andam, preparam o golpe
+enquanto o aviso cresce no chão, acertam no contato e caem ao morrer.
 
 Dano no ponto fraco: ×1,5. Inimigo **marcado**: +25% de dano. Crítico: 5% de chance, dano ×2.
 O dano cresce com o atributo do elemento da classe e com o nível.
@@ -276,4 +282,6 @@ Os números são **proposta** (pendência D22). Para ajustar, mude `RULES` (`are
 - Animações de combate: sequência de quadros e contato de cada arma em `weaponMotion.ts`; livro, frasco,
   rastros e impactos em `combatSprites.ts`.
 - Ícones do Ferreiro: recortados dos próprios sprites LPC (`lpcIcons.ts`), iguais ao que o herói usa.
-- Monstros, lacaios, invocações, projéteis e arena: gerados por código.
+- Monstros, lacaios e invocações: criaturas LPC com a arma na mão (`tools/build_lpc_monsters.py` →
+  `src/assets/lpc/monsters/`, carregadas por `lpcMonsters.ts`), também na ponte da Torre na vila.
+- Projéteis e arena: gerados por código.

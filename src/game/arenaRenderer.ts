@@ -1,7 +1,7 @@
 /**
  * Desenha a arena (Canvas 2D, visão de cima em pixel art). Só lê o estado do motor (domain/arena.ts).
  */
-import { type ArenaEvent, type ArenaState, type EnemyState, type Projectile } from '../domain/arena';
+import { nearestEnemy, type ArenaEvent, type ArenaState, type EnemyState, type Projectile } from '../domain/arena';
 import { CLASSES } from '../domain/classes';
 import type { Appearance } from '../domain/appearance';
 import { ITEMS, type ItemId } from '../domain/items';
@@ -12,6 +12,7 @@ import { shieldOf } from './weaponArt';
 import { bonkSheet, bubbleSheet, crackSheet, flareSheet, glyphSheet, leafSheet, potionSprite, puffSheet, slashSheet, sparkSheet, thrustSheet, weaponFrames, type Sheet } from './combatSprites';
 import { ATTACK_MOTION, heldPose, seqIndex, STAFF_CAST, type AttackMotion, type HeldPose } from './weaponMotion';
 import { handAt, hasLpcWeapon, loadWeapon, type WeaponSheets } from './lpcWeapons';
+import { CREATURE_IDS, creatureOfEnemy, creatureOfSummon, loadCreature, type Creature, type CreatureId } from './lpcMonsters';
 import type { WeaponId } from '../domain/types';
 import type { Rarity } from '../domain/weapons';
 
@@ -19,6 +20,9 @@ export type Camera = { scale: number; ox: number; oy: number };
 
 /** Sprite de efeito no mundo: posição e largura em casas, tempo no relógio do jogo (congela na pausa de impacto). */
 type FxSprite = { sheet: Sheet; x: number; y: number; angle: number; flip?: boolean; start: number; dur: number; w: number; ground?: boolean };
+
+/** Acompanhamento de uma criatura entre quadros (para animar e para a queda ao morrer). */
+type Track = { x: number; y: number; moving: boolean; state: string; since: number; cd: number; atk: number; creature: CreatureId; size: number; seen: number };
 
 /** Tempo da animação de beber poção (s). */
 const DRINK_TIME = 0.55;
@@ -40,6 +44,7 @@ export class ArenaRenderer {
   constructor(private canvas: HTMLCanvasElement, private appearance: Appearance) {
     this.g = canvas.getContext?.('2d') ?? null;
     composeSheet(appearance).then((s) => (this.heroSheet = s)).catch(() => undefined);
+    for (const id of CREATURE_IDS) this.creature(id);
     this.resize();
   }
 
@@ -216,11 +221,13 @@ export class ArenaRenderer {
 
     this.drawFx(s.t, true);
 
+    this.updateCorpses(s);
     // Personagens em ordem de profundidade
     type Drawable = { y: number; draw: () => void };
     const list: Drawable[] = [];
-    for (const e of s.enemies) list.push({ y: e.y, draw: () => this.enemy(e, s.t, now) });
-    for (const m of s.summons) list.push({ y: m.y, draw: () => this.summon(m.kind, m.x, m.y, m.color, now, m.until - s.t) });
+    for (const e of s.enemies) list.push({ y: e.y, draw: () => this.enemy(e, s, now) });
+    for (const k of this.corpses) list.push({ y: k.y - 0.2, draw: () => this.corpse(k, s.t) });
+    for (const m of s.summons) list.push({ y: m.y, draw: () => this.summon(m, s, now) });
     list.push({ y: s.hero.y, draw: () => this.hero(s, now) });
     list.sort((a, b) => a.y - b.y);
     for (const d of list) d.draw();
@@ -633,31 +640,118 @@ export class ArenaRenderer {
     }
   }
 
-  private enemy(e: EnemyState, t: number, now: number) {
+  /* ───────────── monstros e invocações: criaturas LPC animadas ───────────── */
+
+  private creatures = new Map<CreatureId, Creature | null>();
+  private tracks = new Map<string, Track>();
+  private corpses: { c: Creature; x: number; y: number; start: number; size: number }[] = [];
+
+  /** Criatura carregada (ou null enquanto carrega: usa o desenho antigo como reserva). */
+  private creature(id: CreatureId): Creature | null {
+    if (!this.creatures.has(id)) {
+      this.creatures.set(id, null);
+      loadCreature(id).then((c) => this.creatures.set(id, c)).catch(() => undefined);
+    }
+    return this.creatures.get(id) ?? null;
+  }
+
+  /** Acompanha posição e estado de cada criatura entre os quadros (andando? desde quando ataca?). */
+  private track(key: string, x: number, y: number, state: string, t: number, creature: CreatureId, size: number): Track {
+    let tr = this.tracks.get(key);
+    if (!tr) {
+      tr = { x, y, moving: false, state, since: t, cd: 0, atk: -9, creature, size, seen: t };
+      this.tracks.set(key, tr);
+    }
+    tr.moving = Math.hypot(x - tr.x, y - tr.y) > 0.0008;
+    tr.x = x;
+    tr.y = y;
+    if (tr.state !== state) {
+      tr.state = state;
+      tr.since = t;
+    }
+    tr.creature = creature;
+    tr.size = size;
+    tr.seen = t;
+    return tr;
+  }
+
+  /** Corpo + arma da criatura num quadro (camada de trás, corpo, camada da frente). */
+  private drawCreature(c: Creature, x: number, y: number, size: number, anim: LpcAnim, dirRow: number, col: number, filter = 'none', alpha = 1) {
     const g = this.g!;
+    const p = this.toScreen(x, y);
+    const left = p.x - size / 2;
+    const top = p.y - size * 0.86;
+    g.filter = filter;
+    g.globalAlpha = alpha;
+    this.layer(c.weapon, anim, 'bg', col, dirRow, left, top, size);
+    g.drawImage(c.sheet, col * LPC_FRAME, (LPC_ANIM[anim].row + dirRow) * LPC_FRAME, LPC_FRAME, LPC_FRAME, left, top, size, size);
+    this.layer(c.weapon, anim, 'fg', col, dirRow, left, top, size);
+    g.filter = 'none';
+    g.globalAlpha = 1;
+  }
+
+  /** Quem morreu desde o último quadro cai no chão (animação de queda do LPC) e some devagar. */
+  private updateCorpses(s: ArenaState) {
+    const alive = new Set<string>([...s.enemies.map((e) => e.id), ...s.summons.map((m) => `s${m.id}`)]);
+    for (const [key, tr] of this.tracks) {
+      if (alive.has(key)) continue;
+      this.tracks.delete(key);
+      const c = this.creatures.get(tr.creature);
+      if (c && !key.startsWith('s')) this.corpses.push({ c, x: tr.x, y: tr.y, start: s.t, size: tr.size });
+    }
+    this.corpses = this.corpses.filter((k) => s.t - k.start < 1.1);
+  }
+
+  private corpse(k: { c: Creature; x: number; y: number; start: number; size: number }, t: number) {
+    const el = t - k.start;
+    const col = Math.min(5, Math.floor((el / 0.45) * 6));
+    const fade = el < 0.6 ? 1 : 1 - (el - 0.6) / 0.5;
+    this.drawCreature(k.c, k.x, k.y, k.size, 'hurt', 0, col, 'none', Math.max(0, fade) * (k.c.ghost ? 0.75 : 1));
+  }
+
+  private enemy(e: EnemyState, s: ArenaState, now: number) {
+    const t = s.t;
     const sc = this.cam.scale;
     const boss = e.kind === 'boss' || e.kind === 'elite';
-    const size = (e.kind === 'boss' ? 2.4 : e.kind === 'elite' ? 1.8 : 0.95) * sc;
-    this.shadow(e.x, e.y, boss ? (e.kind === 'boss' ? 1.6 : 1.2) : 0.7);
-    const p = this.toScreen(e.x, e.y);
-    const frame = Math.floor(now / 380 + e.x) % 2;
-    const sheet = boss ? makeMonsterSheet(e.archetype.id) : this.mobSheet(e.archetype.color);
-    const fsz = boss ? MONSTER_FRAME : 16;
-    const bob = Math.sin(now / 260 + e.y * 3) * sc * 0.05;
-    const flash = e.hitFlash > 0;
-    if (sheet) {
-      if (flash) g.filter = 'brightness(2.8) saturate(0)';
-      else if (e.slowUntil > t) g.filter = e.slowMult === 0 ? 'sepia(1) hue-rotate(70deg) saturate(3)' : 'sepia(.6) hue-rotate(160deg) saturate(2)';
-      g.drawImage(sheet, frame * fsz, 0, fsz, fsz, p.x - size / 2, p.y - size * 0.92 + bob, size, size);
-      g.filter = 'none';
-    } else {
-      g.fillStyle = e.archetype.color;
-      g.fillRect(p.x - size / 3, p.y - size * 0.8, size * 0.66, size * 0.7);
+    const cid = creatureOfEnemy(e);
+    const c = this.creature(cid);
+    if (!c) return this.enemyFallback(e, t, now);
+    // Tamanho: chefe da Torre bem maior que o herói; elites um pouco maiores; comuns e lacaios do tamanho do herói.
+    const size = sc * 2 * (e.kind === 'boss' ? 1.55 : e.kind === 'elite' ? 1.25 : 0.95);
+    this.shadow(e.x, e.y, e.kind === 'boss' ? 1.4 : e.kind === 'elite' ? 1.1 : 0.7);
+    const tr = this.track(e.id, e.x, e.y, e.state, t, cid, size);
+    // Olha para o herói
+    const dx = s.hero.x - e.x;
+    const dy = s.hero.y - e.y;
+    const dir: keyof typeof LPC_DIR_ROW = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+    // Animação: anda perseguindo; no aviso do golpe prepara (fica no quadro antes do contato); depois acerta.
+    const m = c.motion;
+    let anim: LpcAnim = 'walk';
+    let col = tr.moving && e.stunUntil <= t ? 1 + (Math.floor(now / 110 + e.x * 3) % 8) : 0;
+    if (e.state === 'windup' && e.attack) {
+      const k = Math.max(0, Math.min(1, 1 - e.stateT / e.attack.total));
+      anim = m.anim;
+      col = m.seq[Math.min(m.contact - 1, Math.floor(k * m.contact))]!;
+    } else if (e.state === 'recover' && t - tr.since < 0.4) {
+      const el = (t - tr.since) / 0.4;
+      anim = m.anim;
+      col = m.seq[Math.min(m.seq.length - 1, m.contact + Math.floor(el * (m.seq.length - m.contact)))]!;
     }
+    const filter = e.hitFlash > 0 ? 'brightness(2.6) saturate(0)' : e.slowUntil > t ? (e.slowMult === 0 ? 'sepia(1) hue-rotate(70deg) saturate(3)' : 'sepia(.6) hue-rotate(160deg) saturate(2)') : 'none';
+    if (c.ghost) this.aura(this.toScreen(e.x, e.y).x, this.toScreen(e.x, e.y - 0.9).y, size * 0.45, e.archetype.color, now);
+    this.drawCreature(c, e.x, e.y, size, anim, LPC_DIR_ROW[dir], col, filter, c.ghost ? 0.78 : 1);
+    this.enemyMarks(e, t, now, size * 0.62, boss);
+  }
+
+  /** Marca, dano contínuo, atordoamento e barra de vida em cima do monstro. */
+  private enemyMarks(e: EnemyState, t: number, now: number, size: number, boss: boolean) {
+    const g = this.g!;
+    const sc = this.cam.scale;
+    const p = this.toScreen(e.x, e.y);
     if (e.markUntil > t) {
       g.strokeStyle = '#c6ff5e';
       g.lineWidth = 2;
-      const my = p.y - size * 0.45;
+      const my = p.y - size * 0.6;
       const mr = size * 0.42;
       g.beginPath();
       g.arc(p.x, my, mr, 0, Math.PI * 2);
@@ -671,7 +765,7 @@ export class ArenaRenderer {
       g.fillStyle = '#b066ff';
       for (let i = 0; i < 3; i++) g.fillRect(p.x + Math.sin(now / 130 + i * 2) * size * 0.3, p.y - size * (0.3 + ((now / 600 + i / 3) % 1) * 0.6), 3, 3);
     }
-    if (e.stunUntil > t) this.stars(p.x, p.y - size * 0.95, now);
+    if (e.stunUntil > t) this.stars(p.x, p.y - size * 1.05, now);
     if (e.kind === 'elite') {
       // Barra de vida e etiqueta dos elites (chamados aparecem como "Chamado")
       const bw = sc * 1.4;
@@ -692,6 +786,26 @@ export class ArenaRenderer {
     }
   }
 
+  /** Desenho antigo (gerado por código), usado só enquanto a criatura LPC carrega. */
+  private enemyFallback(e: EnemyState, t: number, now: number) {
+    const g = this.g!;
+    const sc = this.cam.scale;
+    const boss = e.kind === 'boss' || e.kind === 'elite';
+    const size = (e.kind === 'boss' ? 2.4 : e.kind === 'elite' ? 1.8 : 0.95) * sc;
+    this.shadow(e.x, e.y, boss ? (e.kind === 'boss' ? 1.6 : 1.2) : 0.7);
+    const p = this.toScreen(e.x, e.y);
+    const frame = Math.floor(now / 380 + e.x) % 2;
+    const sheet = boss ? makeMonsterSheet(e.archetype.id) : this.mobSheet(e.archetype.color);
+    const fsz = boss ? MONSTER_FRAME : 16;
+    const bob = Math.sin(now / 260 + e.y * 3) * sc * 0.05;
+    if (sheet) {
+      if (e.hitFlash > 0) g.filter = 'brightness(2.8) saturate(0)';
+      g.drawImage(sheet, frame * fsz, 0, fsz, fsz, p.x - size / 2, p.y - size * 0.92 + bob, size, size);
+      g.filter = 'none';
+    }
+    this.enemyMarks(e, t, now, size, boss);
+  }
+
   private mobSheet(color: string): HTMLCanvasElement | null {
     let s = this.mobSheets.get(color);
     if (!s) {
@@ -705,12 +819,47 @@ export class ArenaRenderer {
     return s;
   }
 
-  private summon(kind: string, x: number, y: number, color: string, now: number, left: number) {
+  private summon(m: ArenaState['summons'][number], s: ArenaState, now: number) {
+    const g = this.g!;
+    const sc = this.cam.scale;
+    const left = m.until - s.t;
+    if (left < 1.5 && Math.floor(now / 100) % 2 === 0) return;
+    const cid = creatureOfSummon(m.kind);
+    const c = this.creature(cid);
+    const size = sc * 2 * (m.kind === 'golem' ? 1.35 : 0.95);
+    this.shadow(m.x, m.y, m.kind === 'golem' ? 1.1 : 0.6);
+    if (!c) return this.summonFallback(m.kind, m.x, m.y, m.color, now);
+    const tr = this.track(`s${m.id}`, m.x, m.y, 'summon', s.t, cid, size);
+    // A invocação acerta quando a recarga reinicia: o golpe começa já no contato e segue até o fim.
+    if (m.cd > tr.cd + 0.05) tr.atk = s.t;
+    tr.cd = m.cd;
+    const n = nearestEnemy(s, m);
+    const dx = n ? n.x - m.x : 1;
+    const dy = n ? n.y - m.y : 0;
+    const dir: keyof typeof LPC_DIR_ROW = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+    const mo = c.motion;
+    let anim: LpcAnim = 'walk';
+    let col = tr.moving ? 1 + (Math.floor(now / 90) % 8) : 0;
+    const el = s.t - tr.atk;
+    if (el < 0.35) {
+      anim = mo.anim;
+      const from = Math.max(0, mo.contact - 1);
+      col = mo.seq[Math.min(mo.seq.length - 1, from + Math.floor((el / 0.35) * (mo.seq.length - from)))]!;
+    }
+    if (c.ghost) {
+      // Espírito da rede: lobo de luz, translúcido e brilhante
+      const p = this.toScreen(m.x, m.y - 0.9);
+      this.aura(p.x, p.y, size * 0.5, m.color, now);
+      g.globalCompositeOperation = 'source-over';
+    }
+    this.drawCreature(c, m.x, m.y, size, anim, LPC_DIR_ROW[dir], col, c.ghost ? 'saturate(.6) brightness(1.25)' : 'none', c.ghost ? 0.72 : 1);
+  }
+
+  /** Desenho antigo das invocações, só enquanto a criatura LPC carrega. */
+  private summonFallback(kind: string, x: number, y: number, color: string, now: number) {
     const g = this.g!;
     const sc = this.cam.scale;
     const p = this.toScreen(x, y);
-    if (left < 1.5 && Math.floor(now / 100) % 2 === 0) return;
-    this.shadow(x, y, kind === 'golem' ? 1.2 : 0.6);
     if (kind === 'golem') {
       const sheet = makeMonsterSheet('api503');
       if (sheet) {
