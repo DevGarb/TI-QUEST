@@ -147,8 +147,48 @@ def headset(sheet_img, body):
     return out
 
 
+ICON_DIR = os.path.join(OUT, 'icons')
+# Região do quadro (de frente, andando, quadro 0) que vira o ícone de cada espaço; None = só a peça.
+HEAD_SLOTS = {'capuz_plantao', 'elmo_headset', 'coroa_sysadmin'}
+RINGS = {'anel_cobre', 'anel_token', 'sinete_root'}
+
+
+def square(img, pad=1):
+    bb = img.getbbox()
+    img = img.crop(bb)
+    side = max(img.width, img.height) + pad * 2
+    out = Image.new('RGBA', (side, side))
+    out.alpha_composite(img, ((side - img.width) // 2, (side - img.height) // 2))
+    return out
+
+
+def icon(gid, sheet):
+    """Ícone igual à peça vestida: o quadro de frente (andar, quadro 0) recortado."""
+    y0 = 2 * FRAME  # linha "baixo" da animação de andar
+    piece = sheet.crop((0, y0, FRAME, y0 + FRAME))
+    if gid in HEAD_SLOTS:
+        # Elmo, capuz e coroa sobre uma cabeça (sem ela, o rosto do elmo fica vazio)
+        head = Image.open(os.path.join(SHEETS, 'head/heads/human/male/walk.png')).convert('RGBA').crop((0, y0, FRAME, y0 + FRAME))
+        bb = piece.getbbox()
+        both = Image.new('RGBA', (FRAME, FRAME))
+        both.alpha_composite(head)
+        both.alpha_composite(piece)
+        return square(both.crop((bb[0] - 1, bb[1] - 1, bb[2] + 1, max(bb[3], 40) + 1)))
+    if gid in RINGS:
+        # A mão com o anel, de perto
+        body = Image.open(os.path.join(SHEETS, 'body/bodies/male/walk.png')).convert('RGBA').crop((0, y0, FRAME, y0 + FRAME))
+        bb = piece.getbbox()
+        cx, cy = (bb[0] + bb[2]) // 2, (bb[1] + bb[3]) // 2
+        both = Image.new('RGBA', (FRAME, FRAME))
+        both.alpha_composite(body)
+        both.alpha_composite(piece)
+        return both.crop((cx - 7, cy - 15, cx + 9, cy + 3))
+    return square(piece)
+
+
 def main():
     credits = {}
+    os.makedirs(ICON_DIR, exist_ok=True)
     for gid, cfg in GEAR.items():
         for body in ('male', 'female'):
             sheet = Image.new('RGBA', (COLS * FRAME, ROWS * FRAME))
@@ -167,6 +207,8 @@ def main():
             if cfg.get('headset'):
                 sheet = headset(sheet, body)
             sheet.save(os.path.join(OUT, f'gear__{gid}__{body}.png'), optimize=True)
+            if body == 'male':
+                icon(gid, sheet).save(os.path.join(ICON_DIR, f'gear__{gid}.png'), optimize=True)
             if missing:
                 print(f'aviso: {gid}/{body} sem {", ".join(missing)}')
         defs = [cfg['def']] + (['headwear/accessories/earrings/facial_earrings_stud.json'] if cfg.get('headset') else [])

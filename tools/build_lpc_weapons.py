@@ -145,6 +145,43 @@ WEAPONS = {
     },
 }
 
+# Ícone de cada arma (Ferreiro, criação, HUD): o quadro em que a arma aparece inteira e sem rastro.
+ICONS = {
+    'espada_escudo': ('walk', 0, 1), 'maca_escudo': ('walk', 0, 0), 'martelo': ('walk', 1, 0), 'lanca': ('walk', 0, 0),
+    'besta': ('thrust', 1, 3), 'arco_longo': ('shoot', 3, 3), 'cajado': ('thrust', 0, 4), 'cajado_nodoso': ('thrust', 0, 4),
+}
+ICON_DIR = os.path.join(os.path.dirname(OUT.rstrip('/')), 'icons')
+
+
+def square(img, pad=1):
+    """Recorta o que tem desenho e centraliza num quadrado com uma margem."""
+    bb = img.getbbox()
+    img = img.crop(bb)
+    side = max(img.width, img.height) + pad * 2
+    out = Image.new('RGBA', (side, side))
+    out.alpha_composite(img, ((side - img.width) // 2, (side - img.height) // 2))
+    return out
+
+
+def make_icons(wid):
+    if wid not in ICONS:
+        return
+    anim, row, col = ICONS[wid]
+    for rarity in RARITIES:
+        info = WEAPON_ANIMS[wid][anim]
+        fs = info['fs']
+        cell = Image.new('RGBA', (fs, fs))
+        for layer in ('bg', 'fg'):
+            if layer not in info['layers']:
+                continue
+            name = f'{wid}__{rarity}__{layer}__{anim}' + ('__male' if info['bodies'] else '')
+            img = Image.open(os.path.join(OUT, f'{name}.png')).convert('RGBA')
+            cell.alpha_composite(img.crop((col * fs, row * fs, col * fs + fs, row * fs + fs)))
+        square(cell).save(os.path.join(ICON_DIR, f'weapon__{wid}__{rarity}.png'), optimize=True)
+
+
+WEAPON_ANIMS = {}
+
 LED = {'rara': (126, 240, 255), 'epica': (240, 198, 255)}
 TINT = {'rara': (0.58, 0.35), 'epica': (0.78, 0.45)}  # matiz e saturação do metal recolorido
 
@@ -229,6 +266,9 @@ def main():
                     if layer not in a['layers']:
                         a['layers'].append(layer)
         manifest['weapons'][wid] = {'anims': anims}
+        WEAPON_ANIMS[wid] = anims
+        os.makedirs(ICON_DIR, exist_ok=True)
+        make_icons(wid)
         for d in cfg['defs']:
             with open(os.path.join(DEFS, d)) as f:
                 for c in json.load(f).get('credits', []):

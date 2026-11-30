@@ -45,7 +45,7 @@ ou substitua por um PNG 32×32 feito no Pixelorama/LibreSprite.
 Cada raridade tem desenho próprio (Comum: ferro e couro; Rara: LED azul e cabo de rede; Épica: brilho roxo e ouro).
 O arco é exceção: desenhado de lado (pontas em cima e embaixo), empunhado no meio.
 
-Esses desenhos são os **ícones** (Ferreiro, criação do herói, HUD). Na arena, as armas são camadas LPC (abaixo).
+Hoje esses desenhos servem ao livro e aos frascos (que não existem no LPC). As outras armas usam ícones recortados do próprio sprite LPC (abaixo), para o item vendido ser igual ao que aparece na mão.
 
 ### Armas na mão do herói (LPC)
 Uma arma desenhada à parte e girada fica "solta" da mão, porque a mão do sprite muda de lugar a cada quadro.
@@ -98,7 +98,7 @@ O recolor é por mapa de luz (cada peça tem uma rampa de cores). Elmo, capuz e 
 | `src/game/lpcWeapons.ts` | Carrega as camadas LPC da arma/escudo e dá a posição da mão em cada quadro |
 | `src/game/weaponMotion.ts` | Ordem dos quadros e quadro de contato de cada arma (maça e martelo tocam o golpe ao contrário: erguem e esmagam) |
 | `src/game/combatSprites.ts` | Livro (folheando), frasco (borbulhando), rastros, impactos (faíscas, pancada, rachadura no chão, fumaça, glifos de código, folhas, clarão) e poções |
-| `src/game/gearArt.ts` | Ícones 32×32 dos equipamentos (elmo, armadura, amuleto, anel) |
+| `src/game/lpcIcons.ts` | Ícones do Ferreiro recortados dos próprios sprites LPC (`src/assets/lpc/icons/`): o item vendido é igual ao vestido |
 
 Retoques feitos no Pixelorama/LibreSprite devem manter essa grade.
 

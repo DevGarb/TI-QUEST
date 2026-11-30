@@ -18,7 +18,7 @@ export const WEAPON_GRIP = { x: 16, y: 27 } as const;
 
 export type G = CanvasRenderingContext2D;
 
-/* ───────────── pincéis de pixel art (usados também por combatSprites e gearArt) ───────────── */
+/* ───────────── pincéis de pixel art (usados também por combatSprites) ───────────── */
 
 export const px = (g: G, c: string, x: number, y: number, w = 1, h = 1) => {
   g.fillStyle = c;

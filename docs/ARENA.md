@@ -275,5 +275,5 @@ Os números são **proposta** (pendência D22). Para ajustar, mude `RULES` (`are
 - Ícones das armas (Ferreiro, criação, HUD): pixel art própria por raridade, com detalhes de TI (`weaponArt.ts`).
 - Animações de combate: sequência de quadros e contato de cada arma em `weaponMotion.ts`; livro, frasco,
   rastros e impactos em `combatSprites.ts`.
-- Equipamentos: ícones em `gearArt.ts`.
+- Ícones do Ferreiro: recortados dos próprios sprites LPC (`lpcIcons.ts`), iguais ao que o herói usa.
 - Monstros, lacaios, invocações, projéteis e arena: gerados por código.
