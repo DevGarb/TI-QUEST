@@ -1,8 +1,7 @@
 /**
  * Folhas de sprites das animações de combate, em pixel art gerada por código (arte original do TI QUEST).
  *
- * - Quadros das armas: arco puxando a corda, besta disparando e recarregando, livro folheando,
- *   cajados acendendo, frasco borbulhando.
+ * - Quadros do livro (folheando) e do frasco (borbulhando). As outras armas são camadas LPC (lpcWeapons.ts).
  * - Rastros dos golpes: arco da espada/maça, varrida pesada do martelo, estocada da lança.
  * - Impactos: faíscas, pancada, rachadura no chão, fumaça, glifos de código, folhas, clarão do orbe.
  * - Poções na mão e bolhas ao beber.
@@ -10,9 +9,8 @@
  * Tudo em cache. Sem canvas 2D (testes), as funções devolvem null e o jogo segue sem desenhar.
  */
 import type { ItemId } from '../domain/items';
-import type { WeaponId } from '../domain/types';
 import type { Rarity } from '../domain/weapons';
-import { bookPaint, bowPaint, crossbowPaint, disc, druidPaint, flaskPaint, makeCanvas, outline, px, staffPaint, weaponSprite, type G } from './weaponArt';
+import { bookPaint, disc, flaskPaint, makeCanvas, outline, px, type G } from './weaponArt';
 
 export type Sheet = { c: HTMLCanvasElement; fw: number; fh: number; n: number };
 
@@ -45,64 +43,29 @@ function rng(seed: number) {
 
 /* ───────────────────────── quadros das armas ───────────────────────── */
 
-/** Quantos quadros cada arma tem na própria folha (1 = sprite parado). */
-export const WEAPON_FRAMES: Record<WeaponId, number> = {
-  espada_escudo: 1, maca_escudo: 1, martelo: 1, lanca: 1,
-  arco_longo: 7, besta: 3, livro: 4, frascos: 3, cajado: 3, cajado_nodoso: 3,
-};
+/** Quadros dos objetos segurados (o resto das armas vem do LPC, ver lpcWeapons.ts). */
+export const HELD_FRAMES = { livro: 4, frascos: 3 } as const;
 
 /**
- * Folha de quadros 32×32 da arma. Ordem dos quadros:
- * - arco: 0–3 puxando (com flecha), 4–5 corda vibrando depois de soltar, 6 corda parada;
- * - besta: 0 armada, 1 disparou, 2 recarregando;
- * - livro: 0 aberto, 1–3 página virando;
- * - frascos: 0–2 espuma subindo;
- * - cajados: 0–2 orbe/ondas acendendo (o 2 é o clarão do disparo).
+ * Folha de quadros 32×32 do livro (0 aberto, 1–3 página virando) ou do frasco (0–2 espuma subindo).
  */
-export function weaponFrames(id: WeaponId, rarity: Rarity): Sheet | null {
-  const n = WEAPON_FRAMES[id];
-  return build(`w:${id}:${rarity}`, 32, 32, n, (g, i) => {
-    switch (id) {
-      case 'arco_longo':
-        if (i <= 3) bowPaint(g, rarity, i / 3, false, true);
-        else if (i <= 5) bowPaint(g, rarity, 0, true, false, i === 4 ? 1 : -1);
-        else bowPaint(g, rarity, 0, true);
-        break;
-      case 'besta':
-        crossbowPaint(g, rarity, i as 0 | 1 | 2);
-        break;
-      case 'livro':
-        bookPaint(g, rarity, i);
-        break;
-      case 'frascos':
-        flaskPaint(g, rarity, i);
-        break;
-      case 'cajado':
-        staffPaint(g, rarity, i);
-        break;
-      case 'cajado_nodoso':
-        druidPaint(g, rarity, i);
-        break;
-      default: {
-        const spr = weaponSprite(id, rarity);
-        if (spr) g.drawImage(spr, 0, 0);
-      }
-    }
-  }, n > 1);
+export function weaponFrames(id: keyof typeof HELD_FRAMES, rarity: Rarity): Sheet | null {
+  const n = HELD_FRAMES[id];
+  return build(`w:${id}:${rarity}`, 32, 32, n, (g, i) => (id === 'livro' ? bookPaint(g, rarity, i) : flaskPaint(g, rarity, i)), true);
 }
 
 /* ───────────────────────── rastros dos golpes ───────────────────────── */
 
 /**
  * Rastro em meia-lua (64×64, centro no meio, 0° = direção do golpe). 5 quadros: a lâmina passa, o
- * rastro fica cheio e some pela ponta. `heavy` = varrida grossa do martelo, com poeira.
+ * rastro fica cheio e some pela ponta. Usado no segundo corte do finalizador da espada.
  */
-export function slashSheet(color: string, heavy = false): Sheet | null {
-  const R = heavy ? 25 : 27;
-  const maxW = heavy ? 10 : 7;
+export function slashSheet(color: string): Sheet | null {
+  const R = 27;
+  const maxW = 7;
   const a0 = -105;
   const a1 = 105;
-  return build(`slash:${color}:${heavy ? 1 : 0}`, 64, 64, 5, (g, i) => {
+  return build(`slash:${color}`, 64, 64, 5, (g, i) => {
     // Até onde a lâmina já passou e até onde o rastro já sumiu (em fração do arco)
     const head = [0.35, 0.75, 1, 1, 1][i]!;
     const tail = [0, 0, 0.15, 0.5, 0.8][i]!;
@@ -119,17 +82,9 @@ export function slashSheet(color: string, heavy = false): Sheet | null {
         const w = maxW * thin * Math.sin(Math.PI * Math.min(1, (f - tail) / Math.max(0.01, head - tail)));
         if (r > R || r < R - w) continue;
         const edge = R - r;
-        g.fillStyle = edge < 1.5 ? '#ffffff' : edge < w * 0.55 ? color : heavy ? '#a89c8a' : `${color}99`;
+        g.fillStyle = edge < 1.5 ? '#ffffff' : edge < w * 0.55 ? color : `${color}99`;
         g.fillRect(x, y, 1, 1);
       }
-    if (heavy && i >= 2) {
-      const rnd = rng(11 + i);
-      for (let k = 0; k < 10; k++) {
-        const a = ((a0 + rnd() * (a1 - a0)) * Math.PI) / 180;
-        const d = R - 4 + rnd() * 8 + i * 2;
-        px(g, rnd() < 0.5 ? '#c9bfae' : '#7d7466', Math.round(31 + Math.cos(a) * d), Math.round(31 + Math.sin(a) * d), 2, 2);
-      }
-    }
   });
 }
 

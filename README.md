@@ -63,7 +63,7 @@ React 18 · TypeScript (strict) · Vite 6 · Tailwind 3 · Zustand 5 · three.js
 
 ## Créditos
 
-Personagens com arte do projeto **Liberated Pixel Cup (LPC)** — autores e licenças em `src/assets/lpc/credits.json`
+Personagens, armas e escudos da arena com arte do projeto **Liberated Pixel Cup (LPC)** — autores e licenças em `src/assets/lpc/credits.json`
 e na tela Menu → Créditos do jogo. Cenário, monstros (pixel art 32px) e efeitos gerados por código para o TI QUEST.
 
 ## Segurança

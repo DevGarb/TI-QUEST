@@ -47,8 +47,8 @@ efeitos em `src/game/battleVfx.ts`.
   meio do rolamento. Se um golpe teria acertado nesse instante, é **esquiva perfeita**: câmera lenta,
   +8 de mana, recarga quase zerada e o próximo ataque básico é crítico garantido (aro dourado no chão).
 - **Preparo da arma (T61):** a mana sai no clique, mas o golpe só encosta (ou o projétil só sai) depois do
-  preparo de cada arma: besta 0,05 s; espada e livro 0,08 s; lança 0,10 s; maça e cajados 0,11 s; frascos 0,12 s;
-  arco 0,13 s; martelo 0,17 s (mais rápido com velocidade de ataque). Esquivar no preparo cancela o golpe.
+  preparo de cada arma: livro 0,08 s; espada 0,10 s; cajados 0,11 s; lança, besta e frascos 0,12 s; maça 0,13 s;
+  martelo 0,17 s; arco 0,18 s (mais rápido com velocidade de ataque). Esquivar no preparo cancela o golpe.
   O corpo a corpo tem 0,25 casa de folga de alcance para o alvo que se mexeu nesse instante.
 - **Comandos guardados:** poder ou esquiva apertados durante um golpe ficam guardados por 0,15 s e saem
   assim que possível.
@@ -128,22 +128,26 @@ O dano cresce com o atributo do elemento da classe e com o nível.
 | Arco Longo | À distância | 13 | 1.7 | Arco Curto → Arco Longo do Céu → Arco da Tempestade | As flechas atravessam os inimigos. |
 | Frascos | À distância | 13 | 1.4 | Frascos de Ensaio → Frascos de Consulta → Frascos de Transmutação | Explosão maior que deixa os inimigos lentos. |
 
-### Como cada arma se mexe (T62)
-A animação tem três tempos (preparo, contato, acompanhamento), e o contato cai no mesmo instante do dano.
+### Como cada arma se mexe (T62, T63)
+As armas são camadas LPC desenhadas quadro a quadro sobre o corpo: ficam sempre na mão. Cada golpe tem
+preparo, contato e acompanhamento, e o quadro de contato cai no mesmo instante do dano.
 
-| Arma | Movimento | Impacto |
-|---|---|---|
-| Espada e Escudo | golpe em arco; o 2º volta pelo outro lado; o 3º é largo e o escudo empurra junto | rastro em meia-lua e faíscas |
-| Maça e Escudo | pancada curta e pesada | estrela de impacto e tremor |
-| Martelo | ergue por trás da cabeça e esmaga | varrida pesada, rachadura e poeira no chão |
-| Lança | recolhe e estoca em linha (o 3º vai mais longe) | linhas de velocidade e faísca na ponta |
-| Besta | firma, dispara (coice) e recarrega | fumaça na boca |
-| Arco Longo | puxa a corda até a orelha, solta, a corda vibra | estalo de luz na mão |
-| Frascos | arremesso por cima; um frasco novo aparece na mão | (o próprio frasco explode) |
-| Livro de Magia | as páginas viram e o livro brilha | glifos de código subindo |
-| Cajado / Cajado Nodoso | ergue (o orbe ou as ondas do Wi-Fi acendem) e aponta | clarão do orbe / folhas voando |
+| Arma | Sprite (LPC) | Movimento | Impacto |
+|---|---|---|---|
+| Espada e Escudo | espada *arming* + escudo *kite* | corte de baixo para cima, com o rastro da própria espada; o escudo acompanha o braço | faíscas; o 3º golpe ganha um segundo corte |
+| Maça e Escudo | maça + escudo redondo | ergue por cima da cabeça e esmaga à frente | poeira no chão e estrela de impacto |
+| Martelo | martelo (ferramenta) | ergue e esmaga, fica um instante no chão | rachadura, poeira e pedrinhas |
+| Lança | lança | recolhe e estoca em linha | linhas de velocidade e faísca na ponta |
+| Besta | besta | mira, dispara (o virote sai) e baixa | fumaça na boca |
+| Arco Longo | arco + flecha | puxa a corda até a orelha e solta | estalo de luz na mão |
+| Cajado | cajado diamante com cristal | ergue e aponta para o alvo | clarão do orbe |
+| Cajado Nodoso | cajado nodoso | ergue e aponta para o alvo | folhas voando |
+| Livro de Magia | desenho próprio (não há no LPC) | na mão ao andar; ao atacar abre, folheia e flutua à frente | glifos de código subindo |
+| Frascos | desenho próprio | na mão real do herói; agita, arremessa por cima e um novo aparece | (o próprio frasco explode) |
 
-Poções: o frasco sobe até a boca e inclina; bolhas da cor da poção sobem em volta do herói.
+Conjurar poder: cajados, livro e frascos erguem as mãos (cajado simples LPC); as outras armas golpeiam.
+De manto (sem estocada no LPC), os cajados atacam com o movimento de conjurar.
+Poções: o frasco sai da mão real, sobe até a boca e inclina; bolhas da cor da poção sobem em volta do herói.
 
 ## Equipamentos (T60)
 Além da arma, o herói usa **elmo, armadura, amuleto e anel**, comprados com moedas no **Ferreiro** (um por espaço).
@@ -265,9 +269,10 @@ Os números são **proposta** (pendência D22). Para ajustar, mude `RULES` (`are
 
 ## Arte
 - Heróis: camadas LPC com as animações de andar, conjurar, golpear, estocar e disparar (`docs/ARTE.md`).
-- Armas e escudos: pixel art original desenhada por código (`weaponArt.ts`), com desenho próprio por raridade
-  e detalhes de TI (trilha de circuito na lâmina, pomo USB, martelo de HD, escudo-muralha em chamas…).
-- Animações de combate: quadros das armas, rastros e impactos em `combatSprites.ts`; coreografia de cada
-  arma em `weaponMotion.ts` (puro); o corpo usa a animação LPC da arma com o quadro de contato no impacto.
+- Armas e escudos na arena: camadas LPC adaptadas (`tools/build_lpc_weapons.py` → `src/assets/lpc/weapons/`,
+  carregadas por `lpcWeapons.ts`), desenhadas atrás e na frente do corpo no mesmo quadro.
+- Ícones das armas (Ferreiro, criação, HUD): pixel art própria por raridade, com detalhes de TI (`weaponArt.ts`).
+- Animações de combate: sequência de quadros e contato de cada arma em `weaponMotion.ts`; livro, frasco,
+  rastros e impactos em `combatSprites.ts`.
 - Equipamentos: ícones em `gearArt.ts`.
 - Monstros, lacaios, invocações, projéteis e arena: gerados por código.

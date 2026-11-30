@@ -38,12 +38,12 @@ export const WEAPON_TYPES: Record<WeaponId, Base> = {
     epic: 'As folhas deixam o alvo lento.',
   },
   espada_escudo: {
-    id: 'espada_escudo', type: 'Espada e Escudo', anim: 'slash', range: 'melee', reach: 1.5, interval: 0.5, damage: 13, windup: 0.08,
+    id: 'espada_escudo', type: 'Espada e Escudo', anim: 'slash', range: 'melee', reach: 1.5, interval: 0.5, damage: 13, windup: 0.1,
     names: { comum: 'Espada de Treino', rara: 'Espada de Regras', epica: 'Lâmina do Perímetro' },
     epic: 'O golpe final do combo dá um escudo.',
   },
   maca_escudo: {
-    id: 'maca_escudo', type: 'Maça e Escudo', anim: 'slash', range: 'melee', reach: 1.5, interval: 0.55, damage: 12, windup: 0.11,
+    id: 'maca_escudo', type: 'Maça e Escudo', anim: 'slash', range: 'melee', reach: 1.5, interval: 0.55, damage: 12, windup: 0.13,
     names: { comum: 'Maça de Ferro', rara: 'Maça do Atendimento', epica: 'Maça do SLA Eterno' },
     epic: 'Cada golpe que acerta recupera um pouco de vida.',
   },
@@ -53,17 +53,17 @@ export const WEAPON_TYPES: Record<WeaponId, Base> = {
     epic: 'O golpe final atordoa mais e alcança mais longe.',
   },
   lanca: {
-    id: 'lanca', type: 'Lança', anim: 'thrust', range: 'melee', reach: 2.1, interval: 0.6, damage: 15, windup: 0.1,
+    id: 'lanca', type: 'Lança', anim: 'thrust', range: 'melee', reach: 2.1, interval: 0.6, damage: 15, windup: 0.12,
     names: { comum: 'Lança de Patrulha', rara: 'Lança de Manutenção', epica: 'Lança da Placa-Mãe' },
     epic: 'Alcance maior.',
   },
   besta: {
-    id: 'besta', type: 'Besta', anim: 'thrust', range: 'ranged', projectile: 'virote', reach: 8, interval: 0.6, damage: 13, windup: 0.05,
+    id: 'besta', type: 'Besta', anim: 'thrust', range: 'ranged', projectile: 'virote', reach: 8, interval: 0.6, damage: 13, windup: 0.12,
     names: { comum: 'Besta Leve', rara: 'Besta de Depuração', epica: 'Besta do Breakpoint' },
     epic: 'Os virotes atravessam os inimigos.',
   },
   arco_longo: {
-    id: 'arco_longo', type: 'Arco Longo', anim: 'shoot', range: 'ranged', projectile: 'flecha', reach: 9, interval: 0.6, damage: 13, windup: 0.13,
+    id: 'arco_longo', type: 'Arco Longo', anim: 'shoot', range: 'ranged', projectile: 'flecha', reach: 9, interval: 0.6, damage: 13, windup: 0.18,
     names: { comum: 'Arco Curto', rara: 'Arco Longo do Céu', epica: 'Arco da Tempestade' },
     epic: 'As flechas atravessam os inimigos.',
   },

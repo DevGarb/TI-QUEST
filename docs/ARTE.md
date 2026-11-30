@@ -45,15 +45,39 @@ ou substitua por um PNG 32×32 feito no Pixelorama/LibreSprite.
 Cada raridade tem desenho próprio (Comum: ferro e couro; Rara: LED azul e cabo de rede; Épica: brilho roxo e ouro).
 O arco é exceção: desenhado de lado (pontas em cima e embaixo), empunhado no meio.
 
+Esses desenhos são os **ícones** (Ferreiro, criação do herói, HUD). Na arena, as armas são camadas LPC (abaixo).
+
+### Armas na mão do herói (LPC)
+Uma arma desenhada à parte e girada fica "solta" da mão, porque a mão do sprite muda de lugar a cada quadro.
+Por isso a arena usa as armas do **Universal LPC**: cada uma é desenhada quadro a quadro sobre o corpo, com
+uma camada atrás (`bg`) e outra na frente (`fg`). Preparadas por:
+
+```
+python3 -I tools/build_lpc_weapons.py <repo_lpc> src/assets/lpc/weapons
+```
+
+O script recorta só as animações usadas, adapta à pegada TI (raridade pela variante de metal do LPC; nas
+Raras e Épicas o brilho do metal vira "LED" azul/lilás; peças sem variantes são recoloridas), monta o cajado
+diamante com o cristal, calcula a posição da mão em cada quadro (centro do anel LPC) e acrescenta os autores
+em `src/assets/lpc/credits.json`.
+
+| Arma | Camadas LPC |
+|---|---|
+| Espada e Escudo | espada *arming* + escudo *kite* |
+| Maça e Escudo | maça + escudo redondo |
+| Martelo | ferramenta martelo |
+| Lança · Besta · Arco | lança · besta · arco *normal* + flecha |
+| Cajado · Cajado Nodoso | cajado diamante + cristal · cajado nodoso (conjurar: cajado simples) |
+
+Livro e frascos não existem no LPC: são desenhados por código e presos à posição real da mão.
+
 ### Animações de combate
 | Arquivo | O que tem |
 |---|---|
-| `src/game/combatSprites.ts` | Quadros das armas (arco 7, besta 3, livro 4, frascos 3, cajados 3), rastros (meia-lua, varrida pesada, estocada), impactos (faíscas, pancada, rachadura no chão, fumaça, glifos de código, folhas, clarão) e poções (frasco na mão e bolhas) |
-| `src/game/weaponMotion.ts` | Coreografia de cada arma: ângulo, avanço, quadro e animação LPC do corpo em cada instante; o contato cai no instante do dano |
+| `src/game/lpcWeapons.ts` | Carrega as camadas LPC da arma/escudo e dá a posição da mão em cada quadro |
+| `src/game/weaponMotion.ts` | Ordem dos quadros e quadro de contato de cada arma (maça e martelo tocam o golpe ao contrário: erguem e esmagam) |
+| `src/game/combatSprites.ts` | Livro (folheando), frasco (borbulhando), rastros, impactos (faíscas, pancada, rachadura no chão, fumaça, glifos de código, folhas, clarão) e poções |
 | `src/game/gearArt.ts` | Ícones 32×32 dos equipamentos (elmo, armadura, amuleto, anel) |
-
-Para redesenhar um quadro, edite a função de pintura dele ou troque por um PNG com a mesma grade
-(quadros lado a lado: 32×32 para armas, 64×64 para rastros, 64×32 para a rachadura).
 
 Retoques feitos no Pixelorama/LibreSprite devem manter essa grade.
 

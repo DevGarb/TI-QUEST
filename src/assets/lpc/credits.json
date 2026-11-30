@@ -387,6 +387,59 @@
   ]
  },
  {
+  "file": "shield/kite",
+  "authors": [
+   "DarkwallLKE",
+   "Tuomo Untinen (reemax)",
+   "Michael Whitlock (bigbeargames)"
+  ],
+  "licenses": [
+   "CC-BY-SA 3.0",
+   "GPL 2.0",
+   "GPL 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-kite-shield",
+   "https://opengameart.org/content/lpc-shields-pack"
+  ]
+ },
+ {
+  "file": "shield/round",
+  "authors": [
+   "Johannes Sjölund (wulax)",
+   "Michael Whitlock (bigbeargames)",
+   "DarkwallLKE",
+   "Tuomo Untinen (reemax)"
+  ],
+  "licenses": [
+   "OGA-BY 3.0",
+   "CC-BY-SA 3.0",
+   "GPL 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-medieval-fantasy-character-sprites",
+   "https://opengameart.org/content/lpc-shields-pack"
+  ]
+ },
+ {
+  "file": "tools/hammer",
+  "authors": [
+   "bluecarrot16",
+   "JaidynReiman",
+   "Pierre Vigier (pvigier)",
+   "Tuomo Untinen (reemax)"
+  ],
+  "licenses": [
+   "OGA-BY-3.0",
+   "CC-BY 4.0",
+   "CC-BY-SA 3.0+",
+   "GPL 2.0+"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-hand-tools"
+  ]
+ },
+ {
   "file": "torso/armour/leather",
   "authors": [
    "Johannes Sjölund (wulax)",
@@ -494,6 +547,147 @@
   ],
   "urls": [
    "https://opengameart.org/content/lpc-medieval-fantasy-character-sprites"
+  ]
+ },
+ {
+  "file": "weapon/blunt/mace",
+  "authors": [
+   "Johannes Sjölund (wulax)",
+   "bluecarrot16"
+  ],
+  "licenses": [
+   "OGA-BY 3.0",
+   "CC-BY-SA 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-medieval-fantasy-character-sprites",
+   "https://opengameart.org/content/lpc-extended-weapon-animations"
+  ]
+ },
+ {
+  "file": "weapon/magic/crystal",
+  "authors": [
+   "bluecarrot16"
+  ],
+  "licenses": [
+   "OGA-BY 3.0+",
+   "GPL 3.0",
+   "CC-BY 4.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-more-weapons"
+  ]
+ },
+ {
+  "file": "weapon/magic/diamond",
+  "authors": [
+   "bluecarrot16"
+  ],
+  "licenses": [
+   "OGA-BY 3.0+",
+   "GPL 3.0",
+   "CC-BY 4.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-more-weapons"
+  ]
+ },
+ {
+  "file": "weapon/magic/gnarled",
+  "authors": [
+   "bluecarrot16"
+  ],
+  "licenses": [
+   "OGA-BY 3.0+",
+   "GPL 3.0",
+   "CC-BY 4.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-more-weapons"
+  ]
+ },
+ {
+  "file": "weapon/magic/simple",
+  "authors": [
+   "bluecarrot16",
+   "Dr. Jamgo"
+  ],
+  "licenses": [
+   "CC0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-simple-staff"
+  ]
+ },
+ {
+  "file": "weapon/polearm/spear",
+  "authors": [
+   "Pierre Vigier (pvigier)",
+   "Johannes Sjölund (wulax)",
+   "Inboxninja"
+  ],
+  "licenses": [
+   "CC-BY-SA 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-medieval-fantasy-character-sprites",
+   "https://opengameart.org/content/lpc-spear-and-shovel-reworked"
+  ]
+ },
+ {
+  "file": "weapon/ranged/bow/arrow",
+  "authors": [
+   "Johannes Sjölund (wulax)"
+  ],
+  "licenses": [
+   "OGA-BY 3.0",
+   "CC-BY-SA 3.0",
+   "GPL 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-medieval-fantasy-character-sprites"
+  ]
+ },
+ {
+  "file": "weapon/ranged/bow/normal",
+  "authors": [
+   "Johannes Sjölund (wulax)",
+   "Pierre Vigier (pvigier)"
+  ],
+  "licenses": [
+   "OGA-BY 3.0+",
+   "GPL 3.0",
+   "CC-BY 4.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-medieval-fantasy-character-sprites",
+   "https://opengameart.org/content/lpc-walk-animations-for-bows"
+  ]
+ },
+ {
+  "file": "weapon/ranged/crossbow",
+  "authors": [
+   "bluecarrot16",
+   "drjamgo@hotmail.com"
+  ],
+  "licenses": [
+   "CC0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-crossbow-final"
+  ]
+ },
+ {
+  "file": "weapon/sword/arming",
+  "authors": [
+   "ElizaWy; walk and down by JaidynReiman"
+  ],
+  "licenses": [
+   "OGA-BY 3.0"
+  ],
+  "urls": [
+   "https://github.com/ElizaWy/LPC/tree/main/Characters/Props/Sword%2001%20-%20Arming%20Sword",
+   "https://opengameart.org/content/lpc-expanded-sit-run-jump-more"
   ]
  }
 ]
