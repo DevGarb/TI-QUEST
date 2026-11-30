@@ -165,6 +165,52 @@ describe('migração dos dados salvos', () => {
     expect(out.wallets.char_danilo!.gold).toBe(7);
     expect(out.checklists).toEqual([{ id: 'c' }]);
   });
+
+  it('v11 → v12 traz o PDI como dado do jogo e religa missões do rascunho antigo do Danilo', () => {
+    const v11 = {
+      characters: [], ledger: [], checklists: [],
+      quests: [
+        { id: 'q_demo_018', type: 'PDI', status: 'IN_PROGRESS', linkedPdiMilestoneId: 'pdi_dan_30' },
+        { id: 'q_009', type: 'PDI', status: 'ASSIGNED', linkedPdiMilestoneId: 'pdi_dan_60', history: [{ action: 'CREATED' }] },
+      ],
+    };
+    const out = migrate()(v11, 11) as unknown as { quests: { id: string; status: string; linkedPdiMilestoneId?: string }[]; pdiPlans: unknown[]; pdiMilestones: { id: string }[] };
+    expect(out.pdiMilestones.some((m) => m.id === 'pdi_dan_jan')).toBe(true);
+    expect(out.pdiPlans).toHaveLength(1);
+    expect(out.quests.find((q) => q.id === 'q_demo_018')).toMatchObject({ status: 'IN_PROGRESS', linkedPdiMilestoneId: 'pdi_dan_jan' });
+    expect(out.quests.find((q) => q.id === 'q_009')!.linkedPdiMilestoneId).toBe('pdi_dan_fev');
+  });
+});
+
+describe('PDI no estado do jogo', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useGame.getState().resetDemo();
+  });
+
+  it('só o GM salva o PDI', () => {
+    useGame.getState().loginAsPlayer('char_danilo');
+    expect(useGame.getState().savePdi({ characterId: 'char_danilo', goal: 'x', steps: [] })).toEqual({ ok: false, error: 'gm_only' });
+  });
+
+  it('passo marcado como feito rende os pontos de atributo do marco', () => {
+    useGame.getState().loginAsGameMaster();
+    const before = attrPointsFree(useGame.getState(), 'char_danilo');
+    const steps = useGame.getState().pdiMilestones.filter((m) => m.characterId === 'char_danilo').map((m, i) => ({ ...m, status: i === 0 ? ('CONCLUIDO' as const) : m.status }));
+    expect(useGame.getState().savePdi({ characterId: 'char_danilo', goal: 'Meta', steps })).toEqual({ ok: true });
+    expect(attrPointsFree(useGame.getState(), 'char_danilo')).toBe(before + 3);
+  });
+
+  it('passo novo ganha id próprio; passo removido solta a missão ligada', () => {
+    useGame.getState().loginAsGameMaster();
+    const steps = useGame.getState().pdiMilestones.filter((m) => m.characterId === 'char_danilo' && m.id !== 'pdi_dan_jan');
+    useGame.getState().savePdi({ characterId: 'char_danilo', goal: 'Meta', steps: [...steps, { goal: 'Revisão do semestre', month: '2027-07', status: 'PENDENTE' }] });
+    const st = useGame.getState();
+    expect(st.pdiMilestones.some((m) => m.id === 'pdi_dan_jan')).toBe(false);
+    expect(st.pdiMilestones.find((m) => m.goal === 'Revisão do semestre')!.id).toBe('pdi_danilo_1');
+    const q = st.quests.find((x) => x.id === 'q_demo_018')!;
+    expect(q.linkedPdiMilestoneId).toBeUndefined();
+  });
 });
 
 describe('arsenal e Ferreiro', () => {

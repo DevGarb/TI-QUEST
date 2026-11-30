@@ -1,29 +1,31 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ClipboardCheck, Crown, Hourglass, PlusCircle } from 'lucide-react';
+import { ClipboardCheck, Crown, GraduationCap, Hourglass, PlusCircle } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { XP_BY_DIFFICULTY, describeQuestError } from '../domain/missions';
 import type { Quest, QuestType } from '../domain/types';
 import { Panel } from '../components/ui';
 import { DIFFICULTY_LABEL, QUEST_TYPE_LABEL, QuestDetail } from '../components/quests';
 import WeeklyChecklistPanel from '../components/WeeklyChecklistPanel';
-import { milestonesOf } from '../domain/pdi';
+import PdiAdmin from '../components/PdiAdmin';
+import { milestonesOf, stepWhen, type PdiMilestone } from '../domain/pdi';
 import { isTicketQuest } from '../domain/tickets';
 
 /** Precisa da decisão do GM: entrega para validar. Chamado não passa por aqui: o GRTI valida (T45). */
 const needsGm = (q: Quest) => !isTicketQuest(q) && q.status === 'AWAITING_VALIDATION';
 
-type Tab = 'validacao' | 'nova' | 'checklist';
+type Tab = 'validacao' | 'nova' | 'pdi' | 'checklist';
 
 export default function GmConsole() {
   const [params, setParams] = useSearchParams();
   const aba = params.get('aba');
-  const tab: Tab = aba === 'nova' || aba === 'checklist' ? aba : 'validacao';
+  const tab: Tab = aba === 'nova' || aba === 'pdi' || aba === 'checklist' ? aba : 'validacao';
   const awaiting = useGame((s) => s.quests.filter(needsGm).length);
 
   const TABS: Array<{ id: Tab; label: string; icon: typeof Crown; badge?: number }> = [
     { id: 'validacao', label: 'Validação', icon: Hourglass, badge: awaiting },
     { id: 'nova', label: 'Nova missão', icon: PlusCircle },
+    { id: 'pdi', label: 'PDI', icon: GraduationCap },
     { id: 'checklist', label: 'Checklist semanal', icon: ClipboardCheck },
   ];
 
@@ -33,7 +35,7 @@ export default function GmConsole() {
         <Crown className="h-7 w-7 text-neon-amber" />
         <div>
           <h1 className="font-display text-2xl font-extrabold text-white">Console do Game Master</h1>
-          <p className="text-sm text-slate-400">Validar entregas, distribuir missões e registrar o checklist da semana.</p>
+          <p className="text-sm text-slate-400">Validar entregas, distribuir missões, cuidar do PDI de cada pessoa e registrar o checklist da semana.</p>
         </div>
       </div>
 
@@ -55,6 +57,7 @@ export default function GmConsole() {
       <div role="tabpanel">
         {tab === 'validacao' && <ValidationQueue />}
         {tab === 'nova' && <NewQuestForm />}
+        {tab === 'pdi' && <PdiAdmin />}
         {tab === 'checklist' && <WeeklyChecklistPanel />}
       </div>
     </div>
@@ -94,6 +97,7 @@ function toFortalezaIso(local: string) {
 function NewQuestForm() {
   const allCharacters = useGame((s) => s.characters);
   const characters = allCharacters.filter((c) => c.isActive);
+  const milestones = useGame((s) => s.pdiMilestones);
   const create = useGame((s) => s.createQuest);
   const blank = { title: '', description: '', type: 'TICKET' as QuestType, difficulty: 'MEDIUM' as Quest['difficulty'], region: '', due: '', xp: '', evidence: true, assigned: [] as string[], milestone: '' };
   const [form, setForm] = useState(blank);
@@ -162,7 +166,7 @@ function NewQuestForm() {
                     checked={on}
                     onChange={() => {
                       const assigned = on ? form.assigned.filter((x) => x !== c.id) : [...form.assigned, c.id];
-                      setForm((f) => ({ ...f, assigned, milestone: milestoneOptions(assigned).some((m) => m.id === f.milestone) ? f.milestone : '' }));
+                      setForm((f) => ({ ...f, assigned, milestone: milestoneOptions(milestones, assigned).some((m) => m.id === f.milestone) ? f.milestone : '' }));
                     }}
                   />
                   {c.employeeDisplayName}
@@ -179,8 +183,8 @@ function NewQuestForm() {
             onChange={(e) => setForm((f) => ({ ...f, milestone: e.target.value, type: e.target.value ? 'PDI' : f.type }))}
           >
             <option value="">{form.assigned.length === 0 ? 'Escolha o jogador primeiro' : 'Nenhum'}</option>
-            {milestoneOptions(form.assigned).map((m) => (
-              <option key={m.id} value={m.id}>{allCharacters.find((c) => c.id === m.characterId)?.employeeDisplayName} · {m.label ?? `${m.day} dias`} · {m.goal}</option>
+            {milestoneOptions(milestones, form.assigned).map((m) => (
+              <option key={m.id} value={m.id}>{allCharacters.find((c) => c.id === m.characterId)?.employeeDisplayName} · {stepWhen(m)} · {m.goal}</option>
             ))}
           </select>
         </Field>
@@ -203,7 +207,7 @@ function NewQuestForm() {
 }
 
 /** Marcos do PDI de quem vai receber a missão. */
-const milestoneOptions = (assigned: string[]) => assigned.flatMap((id) => milestonesOf(id));
+const milestoneOptions = (milestones: PdiMilestone[], assigned: string[]) => assigned.flatMap((id) => milestonesOf(milestones, id));
 
 function Field({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {
   return (

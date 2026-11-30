@@ -12,7 +12,7 @@ import type { WorldData, WorldMob } from '../game/types';
 import Grimoire from './Grimoire';
 import CharacterProfile from './CharacterProfile';
 import { SkillTreeView } from './SkillTree';
-import { TRAININGS, milestoneStatus, milestoneTitle, milestonesOf, pdiPlanOf, questsOfMilestone, type PdiStatus } from '../domain/pdi';
+import { PDI_STATUS_LABEL, TRAININGS, milestonesOf, pdiPlanOf, stepWhen, type PdiStatus } from '../domain/pdi';
 import { ATTRIBUTE_LABELS } from '../domain/classes';
 import spriteCredits from '../assets/lpc/credits.json';
 import { CLASS_LOOK } from '../domain/appearance';
@@ -462,38 +462,31 @@ function QuestBoard({ characterId }: { characterId: string }) {
   );
 }
 
-const PDI_STATUS: Record<PdiStatus, { label: string; cls: string }> = {
-  PENDENTE: { label: 'Selado', cls: 'text-ink/50' },
-  EM_ANDAMENTO: { label: 'Em andamento', cls: 'text-[#7a1f12]' },
-  CONCLUIDO: { label: 'Concluído', cls: 'text-[#2f6b2a]' },
+const PDI_STATUS_CLS: Record<PdiStatus, string> = {
+  PENDENTE: 'text-ink/50',
+  EM_ANDAMENTO: 'text-[#7a1f12]',
+  CONCLUIDO: 'text-[#2f6b2a]',
 };
 
 function AcademyPanel({ characterId, onExam }: { characterId: string; onExam: (examId: string) => void }) {
-  const quests = useGame((s) => s.quests);
-  const milestones = milestonesOf(characterId);
-  const plan = pdiPlanOf(characterId);
+  const allMilestones = useGame((s) => s.pdiMilestones);
+  const plans = useGame((s) => s.pdiPlans);
+  const milestones = milestonesOf(allMilestones, characterId);
+  const plan = pdiPlanOf(plans, characterId);
   return (
     <div className="space-y-6">
       <ExamsSection characterId={characterId} onStart={onExam} />
       <section>
-        <h3 className="font-tome text-base font-bold text-gilt">Sua Jornada · PDI {plan ? plan.cycle : '30 / 60 / 90 dias'}</h3>
-        <p className="mt-1 text-sm italic text-parchment/70">{plan ? `Meta: ${plan.goal}.` : 'Rascunho proposto: o Mestre valida as metas com você antes de valerem.'}</p>
+        <h3 className="font-tome text-base font-bold text-gilt">Sua Jornada · PDI</h3>
+        <p className="mt-1 text-sm italic text-parchment/70">{plan ? `Meta: ${plan.goal}.` : 'O Mestre ainda vai escrever sua meta com você.'}</p>
         <ol className="mt-3 grid gap-3 sm:grid-cols-3">
-          {milestones.map((m) => {
-            const linked = questsOfMilestone(m.id, quests);
-            const st = PDI_STATUS[milestoneStatus(m, quests)];
-            return (
-              <li key={m.id} className="parchment rounded-sm px-4 pb-3 pt-4 shadow-[0_6px_14px_rgba(0,0,0,.4)]">
-                <p className="font-tome text-sm font-bold text-ink">{milestoneTitle(m)}</p>
-                <p className="mt-1 text-[15px] leading-snug text-ink/90">{m.goal}</p>
-                {m.signal && <p className="mt-1 text-xs italic text-ink/70">Sinal de avanço: {m.signal}</p>}
-                <p className={`mt-2 text-sm italic ${st.cls}`}>{st.label}</p>
-                {linked.map((q) => (
-                  <p key={q.id} className="mt-1 text-xs italic text-ink/70">Missão: {q.title} · {STATUS[q.status] ?? q.status}</p>
-                ))}
-              </li>
-            );
-          })}
+          {milestones.map((m) => (
+            <li key={m.id} className="parchment rounded-sm px-4 pb-3 pt-4 shadow-[0_6px_14px_rgba(0,0,0,.4)]">
+              <p className="font-tome text-sm font-bold text-ink">{stepWhen(m)}</p>
+              <p className="mt-1 text-[15px] leading-snug text-ink/90">{m.goal}</p>
+              <p className={`mt-2 text-sm italic ${PDI_STATUS_CLS[m.status]}`}>{PDI_STATUS_LABEL[m.status]}</p>
+            </li>
+          ))}
         </ol>
       </section>
       <section>

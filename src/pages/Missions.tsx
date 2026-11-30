@@ -1,12 +1,12 @@
-import { useMemo, useRef, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
-import { CalendarClock, Crown, ListChecks, ScrollText } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { CalendarClock, Crown, GraduationCap, ListChecks, ScrollText } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { filterQuests, groupByWeek, isOverdue, questCounts, weekStartOf, type QuestView } from '../domain/missions';
 import type { Quest, QuestType, WeeklyChecklist } from '../domain/types';
 import { Panel, QuestStatusChip } from '../components/ui';
-import { PdiStatusChip, QUEST_TYPE_LABEL, QuestDetail, formatDue, useActorName } from '../components/quests';
-import { milestoneStatus, milestoneTitle, milestonesOf, pdiPlanOf, questsOfMilestone } from '../domain/pdi';
+import { QUEST_TYPE_LABEL, QuestDetail, formatDue, useActorName } from '../components/quests';
+import { milestonesOf, pdiProgress, stepWhen } from '../domain/pdi';
 import { ChecklistCard } from '../components/WeeklyChecklistPanel';
 import { visibleChecklists } from '../domain/checklist';
 import { isTicketQuest } from '../domain/tickets';
@@ -37,8 +37,13 @@ export default function Missions() {
   const [view, setView] = useState<QuestView>(isGM ? 'awaiting' : 'open');
   const [type, setType] = useState<QuestType | 'ALL'>('ALL');
   const [who, setWho] = useState<string>('ALL');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Vindo do Meu PDI (?missao=id): a missão clicada já abre nos detalhes.
+  const [params] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(() => params.get('missao'));
   const detailRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (params.get('missao')) detailRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [params]);
   const now = Date.now();
 
   // Jogador vê só as próprias missões; o GM vê a guilda inteira.
@@ -82,6 +87,8 @@ export default function Missions() {
           <Link to="/gm" className="btn-amber"><Crown className="h-4 w-4" /> Console GM</Link>
         )}
       </div>
+
+      {!isGM && session.characterId && <PdiShortcut characterId={session.characterId} />}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label={isGM ? 'Com os jogadores' : 'Na sua vez'} value={counts.open} />
@@ -173,69 +180,29 @@ export default function Missions() {
         </div>
       </div>
 
-      {!isGM && session.characterId && <MyPdi characterId={session.characterId} quests={mine} onPick={pick} />}
-
       {!isGM && session.characterId && <MyChecklists checklists={visibleChecklists(checklists, { role: 'PLAYER', characterId: session.characterId })} />}
     </div>
   );
 }
 
-/** Trilha do PDI: cada marco anda pelas missões ligadas a ele. */
-function MyPdi({ characterId, quests, onPick }: { characterId: string; quests: Quest[]; onPick: (q: Quest) => void }) {
-  const milestones = milestonesOf(characterId);
-  const plan = pdiPlanOf(characterId);
+/** Atalho para a aba Meu PDI: mostra o próximo passo em aberto. */
+function PdiShortcut({ characterId }: { characterId: string }) {
+  const all = useGame((s) => s.pdiMilestones);
+  const milestones = milestonesOf(all, characterId);
   if (milestones.length === 0) return null;
+  const { done } = pdiProgress(milestones);
+  const next = milestones.find((m) => m.status !== 'CONCLUIDO');
   return (
-    <Panel
-      title={plan ? `Meu PDI · ${plan.cycle}` : 'Meu PDI · 30 / 60 / 90 dias'}
-      action={<span className="text-[11px] text-slate-500">{plan ? 'Combinado com o gestor' : 'Rascunho validado com o Game Master'}</span>}
-    >
-      {plan && (
-        <div className="mb-4 grid gap-3 md:grid-cols-3">
-          <div className="rounded-lg border border-sky-400/40 bg-sky-400/5 p-3 md:col-span-1">
-            <p className="text-[11px] uppercase tracking-wide text-sky-300">Meta do ciclo</p>
-            <p className="mt-1 font-semibold text-white">{plan.goal}</p>
-          </div>
-          <div className="rounded-lg border border-line bg-black/20 p-3">
-            <p className="text-[11px] uppercase tracking-wide text-sky-300">Manter</p>
-            <ul className="mt-1 space-y-0.5 text-sm text-slate-300">{plan.keep.map((k) => <li key={k}>✓ {k}</li>)}</ul>
-          </div>
-          <div className="rounded-lg border border-line bg-black/20 p-3">
-            <p className="text-[11px] uppercase tracking-wide text-gilt">Evoluir</p>
-            <ul className="mt-1 space-y-0.5 text-sm text-slate-300">{plan.evolve.map((k) => <li key={k}>↑ {k}</li>)}</ul>
-          </div>
-        </div>
-      )}
-      <ol className="grid gap-4 md:grid-cols-3">
-        {milestones.map((m) => {
-          const linked = questsOfMilestone(m.id, quests);
-          return (
-            <li key={m.id} className="rounded-lg border border-line bg-black/20 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-semibold text-gilt">{milestoneTitle(m)}</p>
-                <PdiStatusChip status={milestoneStatus(m, quests)} />
-              </div>
-              <p className="mt-1 text-sm text-slate-300">{m.goal}</p>
-              {m.signal && <p className="mt-2 rounded border border-sky-400/30 px-2 py-1 text-xs text-sky-200"><span className="uppercase tracking-wide text-sky-400">Sinal de avanço · </span>{m.signal}</p>}
-              {linked.length === 0 ? (
-                <p className="mt-2 text-xs text-slate-500">Nenhuma missão ligada ainda. O Game Master cria ao combinar o marco.</p>
-              ) : (
-                <ul className="mt-2 space-y-1">
-                  {linked.map((q) => (
-                    <li key={q.id}>
-                      <button onClick={() => onPick(q)} className="flex w-full items-center justify-between gap-2 rounded px-1 py-0.5 text-left text-xs text-slate-300 hover:bg-white/5 hover:text-white">
-                        <span className="min-w-0 truncate">{q.title}</span>
-                        <QuestStatusChip status={q.status} />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </Panel>
+    <Link to="/pdi" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gilt/40 bg-gilt/5 px-4 py-3 transition hover:border-gilt/70" aria-label="Abrir Meu PDI">
+      <span className="flex min-w-0 items-center gap-3">
+        <GraduationCap className="h-5 w-5 shrink-0 text-gilt" />
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-white">Meu PDI · {done} de {milestones.length}</span>
+          <span className="block truncate text-xs text-slate-400">{next ? `Agora: ${stepWhen(next)} · ${next.goal}` : 'Todos os passos feitos.'}</span>
+        </span>
+      </span>
+      <span className="text-xs font-semibold text-gilt">Abrir →</span>
+    </Link>
   );
 }
 

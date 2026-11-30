@@ -12,7 +12,7 @@ import {
 } from '../domain/missions';
 import { GM_USER } from '../domain/seed';
 import { isTicketQuest, ticketState, ticketXpValue } from '../domain/tickets';
-import { milestoneById, milestoneStatus, milestoneTitle, questsOfMilestone, type PdiStatus } from '../domain/pdi';
+import { PDI_STATUS_LABEL, milestoneById, milestoneTitle, type PdiStatus } from '../domain/pdi';
 import type { Quest, QuestAction, QuestType } from '../domain/types';
 import { QuestStatusChip } from './ui';
 
@@ -163,34 +163,28 @@ function TicketBox({ quest, viewerId }: { quest: Quest; viewerId: string | null 
   );
 }
 
-const PDI_LABEL: Record<PdiStatus, { label: string; cls: string }> = {
-  PENDENTE: { label: 'Pendente', cls: 'border-slate-600 text-slate-400' },
-  EM_ANDAMENTO: { label: 'Em andamento', cls: 'border-neon-purple/50 text-neon-purple' },
-  CONCLUIDO: { label: 'Concluído', cls: 'border-neon-green/50 text-neon-green' },
+const PDI_CHIP: Record<PdiStatus, string> = {
+  PENDENTE: 'border-slate-600 text-slate-400',
+  EM_ANDAMENTO: 'border-neon-amber/50 text-neon-amber',
+  CONCLUIDO: 'border-neon-green/50 text-neon-green',
 };
 
 export function PdiStatusChip({ status }: { status: PdiStatus }) {
-  const s = PDI_LABEL[status];
-  return <span className={`chip ${s.cls}`}>{s.label}</span>;
+  return <span className={`chip ${PDI_CHIP[status]}`}>{PDI_STATUS_LABEL[status]}</span>;
 }
 
-/** Marco do PDI que a missão comprova. */
+/** Passo do PDI ao qual a missão está ligada. */
 function PdiLinkBox({ milestoneId }: { milestoneId: string }) {
-  const quests = useGame((s) => s.quests);
-  const m = milestoneById(milestoneId);
+  const m = useGame((s) => milestoneById(s.pdiMilestones, milestoneId));
   if (!m) return null;
-  const linked = questsOfMilestone(m.id, quests);
-  const approved = linked.filter((q) => q.status === 'APPROVED').length;
   return (
-    <section className="rounded-md border border-gilt/30 bg-gilt/5 p-3 text-sm" aria-label={m.label ? `PDI · ${m.label}` : `Marco do PDI de ${m.day} dias`}>
+    <section className="rounded-md border border-gilt/30 bg-gilt/5 p-3 text-sm" aria-label={`PDI · ${milestoneTitle(m)}`}>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <h3 className="hud-title flex items-center gap-1.5 text-gilt"><GraduationCap className="h-3.5 w-3.5" /> PDI · {milestoneTitle(m)}</h3>
-        <PdiStatusChip status={milestoneStatus(m, quests)} />
+        <PdiStatusChip status={m.status} />
       </div>
       <p className="text-slate-200">{m.goal}</p>
-      <p className="mt-1 text-[11px] text-slate-500">
-        {approved} de {linked.length} {linked.length === 1 ? 'missão aprovada' : 'missões aprovadas'}. O marco fica concluído quando todas as missões ligadas forem aprovadas pelo Game Master.
-      </p>
+      <p className="mt-1 text-[11px] text-slate-500">O andamento do passo é marcado pelo Game Master na aba PDI.</p>
     </section>
   );
 }

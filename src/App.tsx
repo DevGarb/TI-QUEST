@@ -11,6 +11,7 @@ import CharacterCreator from './pages/CharacterCreator';
 import SkillTreePage from './pages/SkillTree';
 import Missions from './pages/Missions';
 import GmConsole from './pages/GmConsole';
+import PdiPage from './pages/Pdi';
 import { useGame } from './store/gameStore';
 
 function GmOnly({ children }: { children: JSX.Element }) {
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="characters" element={<Characters />} />
         <Route path="character/:id" element={<CharacterProfile />} />
         <Route path="missions" element={<Missions />} />
+        <Route path="pdi" element={<PdiPage />} />
         <Route path="skills" element={<SkillTreePage />} />
         <Route path="skills/:id" element={<SkillTreePage />} />
         <Route path="grimorio" element={<Grimoire />} />

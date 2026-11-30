@@ -27,7 +27,16 @@ import type { WeaponId } from '../domain/types';
 import { COMBAT_ATTRS, PDI_MILESTONE_POINTS, monthPoints, respecCost, sumAttrs, type CombatAttrs } from '../domain/attributes';
 import { SKILL_MAX, skillCost } from '../domain/skills';
 import { isUnlocked, powerById } from '../domain/powers';
-import { PDI_DRAFT, milestoneStatus } from '../domain/pdi';
+import {
+  LEGACY_MILESTONE_IDS,
+  SEED_PDI_MILESTONES,
+  SEED_PDI_PLANS,
+  savePdi as savePdiRule,
+  type PdiError,
+  type PdiInput,
+  type PdiMilestone,
+  type PdiPlan,
+} from '../domain/pdi';
 import { levelFromXp, totalXp } from '../domain/progression';
 import { GM_USER } from '../domain/seed';
 import { grantXp } from '../domain/ledger';
@@ -56,14 +65,16 @@ export function progressOf(progress: Record<string, Progress>, characterId: stri
 }
 
 /** Pontos de atributo ganhos: meses resgatados + 3 por marco de PDI concluído (ou com missão aprovada). */
-export function attrPointsEarned(st: { monthGrants: MonthGrant[]; quests: Quest[] }, characterId: string): number {
+type PointsState = { monthGrants: MonthGrant[]; pdiMilestones: PdiMilestone[] };
+
+export function attrPointsEarned(st: PointsState, characterId: string): number {
   const months = st.monthGrants.filter((g) => g.characterId === characterId && g.claimedAt).reduce((n, g) => n + g.points, 0);
-  // Marco concluído: todas as missões ligadas aprovadas (ou concluído no rascunho, sem missão).
-  const milestones = PDI_DRAFT.filter((m) => m.characterId === characterId && milestoneStatus(m, st.quests) === 'CONCLUIDO').length;
+  // Passo do PDI marcado como feito pelo Game Master.
+  const milestones = st.pdiMilestones.filter((m) => m.characterId === characterId && m.status === 'CONCLUIDO').length;
   return months + milestones * PDI_MILESTONE_POINTS;
 }
 
-export function attrPointsFree(st: { monthGrants: MonthGrant[]; quests: Quest[]; progress: Record<string, Progress> }, characterId: string): number {
+export function attrPointsFree(st: PointsState & { progress: Record<string, Progress> }, characterId: string): number {
   return attrPointsEarned(st, characterId) - sumAttrs(progressOf(st.progress, characterId).allocated);
 }
 
@@ -92,7 +103,7 @@ export type Armory = { rarity: Partial<Record<WeaponId, Rarity>>; claimed: strin
 const EMPTY_ARMORY: Armory = { rarity: {}, claimed: [] };
 
 export const STORAGE_KEY = 'ti-quest:state';
-export const STORAGE_VERSION = 11;
+export const STORAGE_VERSION = 12;
 
 export type Session = { role: UserRole; characterId: string | null };
 
@@ -118,6 +129,8 @@ export type BattleRecord = {
 };
 
 export type CharacterPatch = Partial<Pick<Character, 'employeeDisplayName' | 'avatarId' | 'title' | 'appearance' | 'weapon'>>;
+
+export type PdiResult = { ok: true } | { ok: false; error: PdiError };
 
 type GameState = {
   session: Session;
@@ -146,6 +159,9 @@ type GameState = {
   examAttempts: Attempt[];
   /** Ids de eventos do GRTI já aplicados (webhook idempotente). */
   grtiProcessed: string[];
+  /** PDI de cada pessoa: a meta e os passos. Editado só pelo GM. */
+  pdiPlans: PdiPlan[];
+  pdiMilestones: PdiMilestone[];
 
   loginAsPlayer: (characterId: string) => void;
   loginAsGameMaster: () => void;
@@ -212,6 +228,9 @@ type GameState = {
   /** Somente GM: valida e trava o checklist da semana. */
   validateChecklist: (characterId: string, weekStart: string, scores: ChecklistScore[], summary: string) => ChecklistResult;
 
+  /** Somente GM: grava o PDI inteiro de uma pessoa (meta e passos com o andamento). */
+  savePdi: (input: PdiInput) => PdiResult;
+
   resetDemo: () => void;
 };
 
@@ -231,6 +250,8 @@ const initialData = () => ({
   customExams: [] as Exam[],
   examAttempts: [] as Attempt[],
   grtiProcessed: [] as string[],
+  pdiPlans: structuredClone(SEED_PDI_PLANS),
+  pdiMilestones: structuredClone(SEED_PDI_MILESTONES),
 });
 
 /** Início da integração por webhook (T47): o jogo começa "daqui pra frente". No servidor vem de tiquest.settings. */
@@ -392,6 +413,34 @@ export const useGame = create<GameState>()(
 
       saveChecklist: (characterId, weekStart, scores, summary) => runChecklist(saveChecklistRule, { characterId, weekStart, scores, summary }),
       validateChecklist: (characterId, weekStart, scores, summary) => runChecklist(validateChecklistRule, { characterId, weekStart, scores, summary }),
+
+      savePdi: (input) => {
+        const st = get();
+        if (st.session.role !== 'GAME_MASTER') return { ok: false, error: 'gm_only' };
+        const ids = new Set(st.pdiMilestones.map((m) => m.id));
+        const base = `pdi_${input.characterId.replace(/^char_/, '')}`;
+        let n = 1;
+        const newId = () => {
+          while (ids.has(`${base}_${n}`)) n++;
+          ids.add(`${base}_${n}`);
+          return `${base}_${n}`;
+        };
+        const r = savePdiRule({ plans: st.pdiPlans, milestones: st.pdiMilestones }, input, newId);
+        if (!r.ok) return r;
+        // Passo removido: a missão ligada continua, só perde a ligação.
+        const removed = new Set(r.removed);
+        set((s) => ({
+          pdiPlans: r.plans,
+          pdiMilestones: r.milestones,
+          quests: removed.size === 0 ? s.quests : s.quests.map((q) => {
+            if (!q.linkedPdiMilestoneId || !removed.has(q.linkedPdiMilestoneId)) return q;
+            const { linkedPdiMilestoneId: _drop, ...rest } = q;
+            void _drop;
+            return rest;
+          }),
+        }));
+        return { ok: true };
+      },
 
       recordBattle: (record) =>
         set((s) => ({
@@ -605,6 +654,7 @@ export const useGame = create<GameState>()(
         battles: s.battles, wallets: s.wallets, rewardDays: s.rewardDays, armory: s.armory,
         progress: s.progress, monthGrants: s.monthGrants, customExams: s.customExams, examAttempts: s.examAttempts,
         grtiProcessed: s.grtiProcessed, checklists: s.checklists,
+        pdiPlans: s.pdiPlans, pdiMilestones: s.pdiMilestones,
       }),
       // Migrações em cadeia: v4/v5 → v6 (classes novas, bolsas; batalhas por turno descartadas) → … → v9.
       migrate: (persisted, version) => {
@@ -652,6 +702,23 @@ export const useGame = create<GameState>()(
             checklists: Array.isArray(st.checklists) ? st.checklists : structuredClone(SEED_CHECKLISTS),
           };
           v = 11;
+        }
+        // v11 → v12: o PDI sai do código e vira dado do jogo (meta e passos editados pelo GM).
+        // O rascunho 30/60/90 do Danilo vira os 6 passos mensais; missões ligadas seguem o passo equivalente.
+        if (v === 11) {
+          const seedById = new Map(SEED_QUESTS.map((q) => [q.id, q]));
+          st = {
+            ...st,
+            pdiPlans: structuredClone(SEED_PDI_PLANS),
+            pdiMilestones: structuredClone(SEED_PDI_MILESTONES),
+            quests: ((st.quests as Quest[] | undefined) ?? []).map((q) => {
+              const fresh = seedById.get(q.id);
+              if (fresh && !q.history) return { ...fresh, status: q.status };
+              const legacy = q.linkedPdiMilestoneId && LEGACY_MILESTONE_IDS[q.linkedPdiMilestoneId];
+              return legacy ? { ...q, linkedPdiMilestoneId: legacy } : q;
+            }),
+          };
+          v = 12;
         }
         if (v === STORAGE_VERSION) return st as unknown as GameState;
         return (version === STORAGE_VERSION ? persisted : initialData()) as GameState;

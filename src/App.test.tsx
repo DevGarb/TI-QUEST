@@ -73,7 +73,7 @@ describe('jornada principal (Fase 1)', () => {
     act(() => gameBus.emit('interact', { kind: 'place', id: 'academia' }));
     const panel = screen.getByRole('dialog', { name: /Academia Arcana/ });
     expect(panel).toHaveTextContent('Cronograma de projetos com riscos e responsáveis');
-    expect(panel).toHaveTextContent('Missão: PDI 30d — Cronograma com riscos');
+    expect(panel).toHaveTextContent('Fazendo');
     expect(panel).toHaveTextContent('Aulas da Academia');
   });
 
@@ -201,21 +201,76 @@ describe('jornada principal (Fase 1)', () => {
     expect(screen.queryByRole('button', { name: 'Iniciar missão' })).not.toBeInTheDocument();
   });
 
-  it('PDI: a missão mostra o marco e a trilha do jogador lista as missões ligadas', () => {
-    useGame.getState().loginAsPlayer('char_victor');
+  it('Meu PDI: o jogador vê a meta, o progresso e os passos (só leitura)', () => {
+    useGame.getState().loginAsPlayer('char_danilo');
     renderAt('/missions');
-    const pdi = screen.getByText('Meu PDI · 30 / 60 / 90 dias').closest('section')!;
-    expect(pdi).toHaveTextContent('Cronograma de projetos com riscos e responsáveis');
-    fireEvent.click(within(pdi).getByRole('button', { name: /PDI 30d — Cronograma com riscos/ }));
-    expect(screen.getByRole('region', { name: 'Marco do PDI de 30 dias' })).toHaveTextContent('0 de 1 missão aprovada');
+    fireEvent.click(screen.getByRole('link', { name: 'Abrir Meu PDI' }));
+    expect(screen.getByRole('heading', { name: 'Meu PDI' })).toBeInTheDocument();
+    expect(screen.getByText('Liderar projetos de ponta a ponta, com prazo e status sob controle')).toBeInTheDocument();
+    expect(screen.getByText('de 6 passos feitos', { exact: false })).toBeInTheDocument();
+    const passos = screen.getByRole('list', { name: 'Passos do PDI' });
+    expect(within(passos).getAllByRole('listitem', { name: /\/2027: / })).toHaveLength(6);
+    expect(within(passos).getByRole('listitem', { name: 'Jan/2027: A fazer' })).toHaveTextContent('Método');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Salvar/ })).not.toBeInTheDocument();
   });
 
-  it('GM: aprovar a missão de PDI conclui o marco', () => {
+  it('Meu PDI mostra as missões embaixo do passo e o clique abre a missão', () => {
+    useGame.getState().loginAsPlayer('char_danilo');
+    renderAt('/pdi');
+    const jan = screen.getByRole('listitem', { name: 'Jan/2027: A fazer' });
+    const missoes = within(jan).getByRole('list', { name: 'Missões deste passo' });
+    expect(within(missoes).getAllByRole('link')).toHaveLength(1);
+    expect(within(screen.getByRole('listitem', { name: 'Fev/2027: A fazer' })).queryByRole('list', { name: 'Missões deste passo' })).not.toBeInTheDocument();
+    fireEvent.click(within(missoes).getByRole('link', { name: /Quadro de demandas com o gestor/ }));
+    expect(screen.getByRole('heading', { name: 'Minhas missões' })).toBeInTheDocument();
+    expect(screen.getByRole('article', { name: 'Missão PDI Passo 1 — Quadro de demandas com o gestor' })).toBeInTheDocument();
+  });
+
+  it('GM marca o passo como feito, salva, e o jogador vê o progresso', () => {
+    useGame.getState().loginAsGameMaster();
+    const view = renderAt('/gm?aba=pdi');
+    fireEvent.click(screen.getByRole('button', { name: 'Danilo' }));
+    const tag = screen.getByRole('button', { name: /Andamento do passo 1: A fazer/ });
+    fireEvent.click(tag);
+    fireEvent.click(screen.getByRole('button', { name: /Andamento do passo 1: Fazendo/ }));
+    expect(screen.getByText('Alterações ainda não salvas.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar PDI' }));
+    expect(screen.getByRole('status')).toHaveTextContent('PDI salvo.');
+    view.unmount();
+
+    useGame.getState().loginAsPlayer('char_danilo');
+    renderAt('/pdi');
+    expect(screen.getByRole('progressbar', { name: 'Progresso do PDI' })).toHaveAttribute('aria-valuenow', '1');
+    expect(screen.getByRole('listitem', { name: 'Jan/2027: Feito' })).toBeInTheDocument();
+  });
+
+  it('GM escreve a meta e adiciona passos para quem ainda não tinha', () => {
+    useGame.getState().loginAsGameMaster();
+    renderAt('/gm?aba=pdi');
+    fireEvent.click(screen.getByRole('button', { name: 'Victor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remover passo 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar passo' }));
+    fireEvent.change(screen.getByLabelText('Passo 3'), { target: { value: 'Apresentar o projeto para a diretoria' } });
+    fireEvent.change(screen.getByLabelText('Mês do passo 3'), { target: { value: '2027-03' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar PDI' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Escreva a meta');
+    fireEvent.change(screen.getByLabelText('Meta'), { target: { value: 'Conduzir projetos com autonomia' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar PDI' }));
+    const st = useGame.getState();
+    expect(st.pdiPlans.find((p) => p.characterId === 'char_victor')?.goal).toBe('Conduzir projetos com autonomia');
+    const steps = st.pdiMilestones.filter((m) => m.characterId === 'char_victor');
+    expect(steps.map((m) => m.goal)).toEqual(['Cronograma de projetos com riscos e responsáveis', 'Melhoria técnica testada e homologada', 'Apresentar o projeto para a diretoria']);
+    expect(steps[2]).toMatchObject({ month: '2027-03', status: 'PENDENTE' });
+  });
+
+  it('missão ligada ao PDI mostra o passo; aprovar a missão não mexe no andamento do passo', () => {
     useGame.getState().loginAsGameMaster();
     renderAt('/gm');
     const card = screen.getByRole('article', { name: 'Missão PDI 30d — Cronograma com riscos' });
+    expect(within(card).getByRole('region', { name: 'PDI · Marco dos 30 dias' })).toHaveTextContent('Fazendo');
     fireEvent.click(within(card).getByRole('button', { name: 'Aprovar e conceder XP' }));
-    expect(within(card).getByRole('region', { name: 'Marco do PDI de 30 dias' })).toHaveTextContent('Concluído');
+    expect(within(card).getByRole('region', { name: 'PDI · Marco dos 30 dias' })).toHaveTextContent('Fazendo');
   });
 
   it('chamado não entra na fila do GM: o GRTI valida e o simulador fica no Console da Guilda', () => {
