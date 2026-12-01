@@ -119,8 +119,11 @@ OpenGameArt (lista e links no topo do script). O estalo do arco é sintetizado e
 `tools/build_ui.py` recorta o kit **Golden UI** (Michele "Buch" Bucelli, CC-BY-SA 3.0): moldura dos painéis e do HUD
 (`.hud-frame`), barra de título com parafusos (`.px-title`), botões (`.px-btn`), espaços de item (`.px-slot`) e as
 silhuetas dos espaços de equipamento; e os ícones do menu do pacote da **Kyrise** (CC-BY 4.0). As classes ficam em
-`src/index.css` (border-image em 9 partes, sem suavização). Fontes: **Pixelify Sans** (rótulos e números, `font-tome`)
-e **Jacquarda Bastarda 9** (títulos góticos pixelados, `font-gothic`), do Google Fonts.
+`src/index.css` (border-image em 9 partes, sem suavização). Fonte **única**: **Jersey 15**
+(SIL OFL 1.1, embutida em `src/assets/fonts/`, sem Google Fonts). Todas as classes antigas (`font-sans`, `font-tome`,
+`font-gothic`, `font-fell`, `font-display`, `font-mono`) apontam para ela, e os textos do canvas (dano, nomes na vila)
+também. `size-adjust: 125%` deixa a fonte nítida em 12px (cada pixel dela cai num pixel da tela); sem negrito nem itálico
+falsos (borram os pixels) e nada menor que 12px. Ela foi escolhida por distinguir 5/S, 2/Z e 0/O: a Pixelify confundia.
 
 ### Poções e frascos
 Vêm do pacote **"RPG potions 16x16"** do OpenGameArt (Bonsaiheldin; frascos com máscara de líquido por Borka223;

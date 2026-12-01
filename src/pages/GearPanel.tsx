@@ -24,7 +24,7 @@ export default function GearSection({ characterId }: { characterId: string }) {
         <h3 id="gear-title" className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">Equipamentos</h3>
         <p className="flex items-center gap-1.5 font-tome text-sm text-[#ffd36b]"><Coins className="h-4 w-4" /> {wallet.gold} moedas</p>
       </div>
-      <p className="mt-1 text-sm italic text-parchment/70">Forjados na pegada da guilda: valem só na arena e na caça, nunca viram XP.</p>
+      <p className="mt-1 text-sm text-parchment/70">Forjados na pegada da guilda: valem só na arena e na caça, nunca viram XP.</p>
 
       {/* Espaços: o que está equipado em cada um */}
       <div className="mt-2 grid grid-cols-4 gap-1.5" role="tablist" aria-label="Espaços de equipamento">
@@ -42,7 +42,7 @@ export default function GearSection({ characterId }: { characterId: string }) {
               <span className="grid h-10 w-10 place-items-center rounded bg-black/30" style={{ boxShadow: id && GEAR[id].rarity !== 'comum' ? `0 0 10px ${RARITY_COLOR[GEAR[id].rarity]}66` : undefined }}>
                 {id ? <GearIcon gear={id} size={34} /> : <span className="text-xs text-parchment/35">vazio</span>}
               </span>
-              <span className="font-tome text-[11px] text-parchment/80">{GEAR_SLOT_LABEL[sl]}</span>
+              <span className="font-tome text-xs text-parchment/80">{GEAR_SLOT_LABEL[sl]}</span>
             </button>
           );
         })}
@@ -64,7 +64,7 @@ export default function GearSection({ characterId }: { characterId: string }) {
                   {g.name} <span className="font-fell text-xs text-parchment/60">· {RARITY_LABEL[g.rarity]}</span>
                 </p>
                 <p className="text-sm text-parchment/80">{describeBonus(g.bonus).join(' · ')}</p>
-                <p className="text-xs italic text-parchment/55">{g.lore}</p>
+                <p className="text-xs text-parchment/55">{g.lore}</p>
               </div>
               {on ? (
                 <button onClick={() => { equipGear(characterId, slot, null); sound.play('dodge', { vol: 0.5 }); setMsg(`${g.name} guardado na mochila.`); }} className="shrink-0 rounded border border-gilt/60 px-2.5 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">

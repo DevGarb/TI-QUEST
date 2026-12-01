@@ -2,7 +2,19 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: dark; }
+/* Fonte única do jogo (T71): Jersey 15, embutida (SIL OFL 1.1, src/assets/fonts/OFL-Jersey15.txt).
+   size-adjust 125%: no tamanho 12px cada pixel da fonte cai num pixel da tela (fica nítida) e os tamanhos
+   do Tailwind continuam com a mesma leitura. Sem negrito/itálico falsos: borram os pixels. */
+@font-face {
+  font-family: 'Jersey 15';
+  src: url('./assets/fonts/jersey15-latin.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 125%;
+}
+
+:root { color-scheme: dark; font-synthesis: none; }
 
 body {
   @apply bg-void text-slate-200 font-sans antialiased;
@@ -32,7 +44,7 @@ body {
     @apply w-full rounded-md border border-line bg-panel-2 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500
       focus:border-neon-cyan focus:outline-none focus:ring-1 focus:ring-neon-cyan;
   }
-  .chip { @apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold uppercase tracking-wide; }
 }
 
 /* ── Grimório ─────────────────────────────────────────────── */

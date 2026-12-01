@@ -248,7 +248,7 @@ function WorldScreen() {
           </div>
           <div className="min-w-0">
             <p className="truncate font-tome text-sm font-bold text-parchment">{active.employeeDisplayName}</p>
-            <p className="truncate text-xs italic text-parchment/70">{cls.name}</p>
+            <p className="truncate text-xs text-parchment/70">{cls.name}</p>
             <div className="mt-1 h-1.5 w-36 overflow-hidden rounded-full bg-black/50 ring-1 ring-gilt/40" role="progressbar" aria-valuenow={progress.intoLevel} aria-valuemax={progress.needed} aria-label="Experiência">
               <div className="h-full bg-gradient-to-r from-[#c9a24a] to-[#f6e3a1]" style={{ width: `${progress.ratio * 100}%` }} />
             </div>
@@ -258,11 +258,11 @@ function WorldScreen() {
 
       {/* HUD: temporada e som */}
       <div className="pointer-events-none absolute right-0 top-0 flex items-start gap-2 p-3 sm:p-4" style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
-        {TEST_MODE && <span className="hud-frame px-2 py-1 font-tome text-[11px] font-bold uppercase tracking-widest text-[#ff9f43]" title="Versão de teste: 9.999 moedas e raridade livre no Ferreiro">Modo teste</span>}
+        {TEST_MODE && <span className="hud-frame px-2 py-1 font-tome text-xs font-bold uppercase tracking-widest text-[#ff9f43]" title="Versão de teste: 9.999 moedas e raridade livre no Ferreiro">Modo teste</span>}
         <SoundToggle className="pointer-events-auto" />
         <div className="hud-frame px-3 py-2 text-right">
           <p className="font-tome text-xs font-bold uppercase tracking-widest text-gilt">Season 1</p>
-          <p className="text-xs italic text-parchment/80">A Era das Guildas</p>
+          <p className="text-xs text-parchment/80">A Era das Guildas</p>
         </div>
       </div>
 
@@ -281,7 +281,7 @@ function WorldScreen() {
 
       {/* Ajuda de controles */}
       {!paused && (
-        <p className="pointer-events-none absolute bottom-4 left-4 hidden text-xs italic text-parchment/70 [text-shadow:0_1px_2px_#000] md:block">
+        <p className="pointer-events-none absolute bottom-4 left-4 hidden text-xs text-parchment/70 [text-shadow:0_1px_2px_#000] md:block">
           Setas ou WASD para andar · E para interagir
         </p>
       )}
@@ -298,16 +298,16 @@ function WorldScreen() {
                 <span className="px-slot grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
                   {MENU_ICON(id) ? <img src={MENU_ICON(id)} alt="" className="px-icon h-9 w-9 transition group-hover:-translate-y-0.5" /> : <Icon className="h-6 w-6 text-gilt" />}
                 </span>
-                <span className="font-tome text-[11px] font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">{label}</span>
-                <span className="font-tome text-[10px] leading-none text-gilt/70">{key}</span>
+                <span className="font-tome text-xs font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">{label}</span>
+                <span className="font-tome text-xs leading-none text-gilt/70">{key}</span>
               </button>
             ))}
             <button onClick={() => { logout(); navigate('/characters'); }} className="group flex w-[4.6rem] flex-col items-center gap-0.5 focus:outline-none" title="Trocar de herói">
               <span className="px-slot grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
                 <img src={MENU_ICON('trocar')} alt="" className="px-icon h-9 w-9" />
               </span>
-              <span className="font-tome text-[11px] font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">Trocar</span>
-              <span className="font-tome text-[10px] leading-none text-gilt/70">herói</span>
+              <span className="font-tome text-xs font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">Trocar</span>
+              <span className="font-tome text-xs leading-none text-gilt/70">herói</span>
             </button>
           </div>
         )}
@@ -464,10 +464,10 @@ function QuestBoard({ characterId }: { characterId: string }) {
         >
           <span className="absolute left-1/2 top-1.5 h-3 w-3 -translate-x-1/2 rounded-full bg-[#8e1b12] shadow" aria-hidden />
           <p className="font-tome text-base font-bold leading-snug text-ink">{q.title}</p>
-          <p className="mt-1 text-sm italic text-ink/70">{q.region}</p>
+          <p className="mt-1 text-sm text-ink/70">{q.region}</p>
           <p className="mt-2 text-[15px] leading-snug text-ink/90">{q.description}</p>
           <div className="mt-3 flex items-center justify-between text-sm text-ink">
-            <span className="italic">{STATUS[q.status] ?? q.status}</span>
+            <span>{STATUS[q.status] ?? q.status}</span>
             <span className="font-tome font-bold text-[#7a1f12]">+{q.xpReward} XP</span>
           </div>
         </li>
@@ -490,7 +490,7 @@ function AcademyPanel({ characterId, onExam }: { characterId: string; onExam: (e
       <ExamsSection characterId={characterId} onStart={onExam} />
       <section>
         <h3 className="font-tome text-base font-bold text-gilt">Sua Jornada · PDI 30 / 60 / 90 dias</h3>
-        <p className="mt-1 text-sm italic text-parchment/70">Rascunho proposto: o Mestre valida as metas com você antes de valerem.</p>
+        <p className="mt-1 text-sm text-parchment/70">Rascunho proposto: o Mestre valida as metas com você antes de valerem.</p>
         <ol className="mt-3 grid gap-3 sm:grid-cols-3">
           {milestones.map((m) => {
             const quest = m.questId ? quests.find((q) => q.id === m.questId) : undefined;
@@ -499,8 +499,8 @@ function AcademyPanel({ characterId, onExam }: { characterId: string; onExam: (e
               <li key={m.id} className="parchment rounded-sm px-4 pb-3 pt-4 shadow-[0_6px_14px_rgba(0,0,0,.4)]">
                 <p className="font-tome text-sm font-bold text-ink">Marco dos {m.day} dias</p>
                 <p className="mt-1 text-[15px] leading-snug text-ink/90">{m.goal}</p>
-                <p className={`mt-2 text-sm italic ${st.cls}`}>{st.label}</p>
-                {quest && <p className="mt-1 text-xs italic text-ink/70">Missão: {quest.title} · {STATUS[quest.status] ?? quest.status}</p>}
+                <p className={`mt-2 text-sm ${st.cls}`}>{st.label}</p>
+                {quest && <p className="mt-1 text-xs text-ink/70">Missão: {quest.title} · {STATUS[quest.status] ?? quest.status}</p>}
               </li>
             );
           })}
@@ -508,13 +508,13 @@ function AcademyPanel({ characterId, onExam }: { characterId: string; onExam: (e
       </section>
       <section>
         <h3 className="font-tome text-base font-bold text-gilt">Aulas da Academia</h3>
-        <p className="mt-1 text-sm italic text-parchment/70">Treinamentos em forma de lições, laboratórios e desafios. Cada um desenvolve um atributo. Abertura em breve.</p>
+        <p className="mt-1 text-sm text-parchment/70">Treinamentos em forma de lições, laboratórios e desafios. Cada um desenvolve um atributo. Abertura em breve.</p>
         <ul className="mt-3 divide-y divide-gilt/20">
           {TRAININGS.map((t) => (
             <li key={t.id} className="flex items-center justify-between gap-3 py-2.5">
               <div className="min-w-0">
                 <p className="truncate text-[15px] text-parchment">{t.title}</p>
-                <p className="text-xs italic text-parchment/60">{t.format} · {t.minutes} min · {ATTRIBUTE_LABELS[t.attribute]}</p>
+                <p className="text-xs text-parchment/60">{t.format} · {t.minutes} min · {ATTRIBUTE_LABELS[t.attribute]}</p>
               </div>
               <span className="shrink-0 font-tome text-xs text-gilt">+{t.xp} XP</span>
             </li>
@@ -544,7 +544,7 @@ function CreditsPanel() {
       <section>
         <h3 className="font-tome text-sm font-bold text-gilt">Licenças</h3>
         <p className="mt-1 text-sm">{licenses.join(' · ')}</p>
-        <p className="mt-1 text-xs italic text-parchment/60">Desenhos derivados desta arte seguem as mesmas licenças (compartilhamento pela mesma licença).</p>
+        <p className="mt-1 text-xs text-parchment/60">Desenhos derivados desta arte seguem as mesmas licenças (compartilhamento pela mesma licença).</p>
       </section>
       <section>
         <h3 className="font-tome text-sm font-bold text-gilt">Peças usadas</h3>
@@ -553,7 +553,7 @@ function CreditsPanel() {
             <li key={c.file} className="py-2">
               <p className="font-semibold text-parchment">{c.file}</p>
               <p className="text-parchment/75">{c.authors.join(', ')}</p>
-              <p className="text-xs italic text-parchment/55">{c.licenses.join(' / ')}</p>
+              <p className="text-xs text-parchment/55">{c.licenses.join(' / ')}</p>
               {c.urls.slice(0, 2).map((u) => (
                 <a key={u} href={u} target="_blank" rel="noreferrer" className="block break-all text-xs text-gilt/80 underline hover:text-gilt">{u}</a>
               ))}
@@ -571,7 +571,7 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: () =>
   const used = progress?.huntDay.date === today ? progress.huntDay.points : 0;
   return (
     <div className="space-y-4">
-      <p className="text-[17px] italic text-parchment/85">
+      <p className="text-[17px] text-parchment/85">
         Atrás da Masmorra ficam os Campos de Caça: monstros comuns reaparecem sem parar e elites surgem de tempos em tempos. Nenhum monstro ataca sozinho: só reage quem você atacar. Aqui você treina e ganha pontos de habilidade; os seus chamados ficam na ponte da Torre.
       </p>
       <ul className="space-y-1 text-sm text-parchment/80">
@@ -583,7 +583,7 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: () =>
       <button onClick={onHunt} className="flex items-center gap-2 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
         <Swords className="h-4 w-4" /> Entrar na caça
       </button>
-      <p className="text-xs italic text-parchment/55">A caça dá pontos de habilidade, não XP. XP vem dos seus chamados (Torre) e das missões validadas.</p>
+      <p className="text-xs text-parchment/55">A caça dá pontos de habilidade, não XP. XP vem dos seus chamados (Torre) e das missões validadas.</p>
     </div>
   );
 }
@@ -603,7 +603,7 @@ function SmithPanel({ characterId }: { characterId: string }) {
 
   return (
     <div className="space-y-5">
-      <p className="text-[17px] italic text-parchment/85">
+      <p className="text-[17px] text-parchment/85">
         Os poderes vêm da sua classe; a arma muda o ataque básico. Missões validadas pelo Mestre deixam suas armas mais raras.
       </p>
       <section>
@@ -622,15 +622,15 @@ function SmithPanel({ characterId }: { characterId: string }) {
                     {w.name} <span className="font-fell text-xs text-parchment/60">· {RARITY_LABEL[w.rarity]}{w.favorite ? ' · ★ favorita +10%' : ''}</span>
                   </p>
                   <p className="text-sm text-parchment/75">{WEAPON_TYPES[wid].type} · {w.range === 'melee' ? 'corpo a corpo' : 'à distância'} · dano {w.damage} · {Math.round(10 / w.interval) / 10} golpes/s</p>
-                  <p className="text-xs italic text-parchment/55">{w.epic ? `Efeito épico: ${WEAPON_TYPES[wid].epic}` : `Na versão Épica: ${WEAPON_TYPES[wid].epic}`}</p>
+                  <p className="text-xs text-parchment/55">{w.epic ? `Efeito épico: ${WEAPON_TYPES[wid].epic}` : `Na versão Épica: ${WEAPON_TYPES[wid].epic}`}</p>
                   {TEST_MODE && (
                     <div className="mt-1 flex flex-wrap items-center gap-1" aria-label="Modo de teste: raridade">
-                      <span className="text-[11px] text-[#ff9f43]">Teste:</span>
+                      <span className="text-xs text-[#ff9f43]">Teste:</span>
                       {(['comum', 'rara', 'epica'] as const).map((r) => (
                         <button
                           key={r}
                           onClick={() => { setWeaponRarityTest(characterId, wid, r); sound.play('equip', { vol: 0.5 }); setMsg(`${WEAPON_TYPES[wid].type} ${RARITY_LABEL[r]} (teste).`); }}
-                          className={`rounded border px-1.5 py-0.5 text-[11px] focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt ${w.rarity === r ? 'border-gilt bg-gilt/20' : 'border-gilt/30 hover:bg-white/10'}`}
+                          className={`rounded border px-1.5 py-0.5 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt ${w.rarity === r ? 'border-gilt bg-gilt/20' : 'border-gilt/30 hover:bg-white/10'}`}
                           style={{ color: RARITY_COLOR[r] }}
                         >
                           {RARITY_LABEL[r]}
@@ -655,13 +655,13 @@ function SmithPanel({ characterId }: { characterId: string }) {
       <section>
         <h3 className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">Melhorias de missões validadas</h3>
         {rewards.length === 0 ? (
-          <p className="mt-2 text-sm italic text-parchment/65">Nenhuma melhoria disponível. Missões médias e difíceis dão Rara; chefes e projetos difíceis dão Épica, quando o Mestre valida.</p>
+          <p className="mt-2 text-sm text-parchment/65">Nenhuma melhoria disponível. Missões médias e difíceis dão Rara; chefes e projetos difíceis dão Épica, quando o Mestre valida.</p>
         ) : (
           <ul className="mt-2 space-y-2">
             {rewards.map((rw) => (
               <li key={rw.questId} className="rounded-md border border-gilt/25 p-2.5">
                 <p className="text-sm">
-                  <b style={{ color: RARITY_COLOR[rw.tier] }}>Melhoria {RARITY_LABEL[rw.tier]}</b> · <span className="italic text-parchment/75">{rw.title}</span>
+                  <b style={{ color: RARITY_COLOR[rw.tier] }}>Melhoria {RARITY_LABEL[rw.tier]}</b> · <span className="text-parchment/75">{rw.title}</span>
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {kinds.map((wid) => {
@@ -697,7 +697,7 @@ function ShopPanel({ characterId }: { characterId: string }) {
   const [msg, setMsg] = useState<string | null>(null);
   return (
     <div className="space-y-4">
-      <p className="text-[17px] italic text-parchment/85">Poções para a arena. Moedas caem dos monstros dos chamados. Tudo aqui é do jogo: não vira XP nem avaliação.</p>
+      <p className="text-[17px] text-parchment/85">Poções para a arena. Moedas caem dos monstros dos chamados. Tudo aqui é do jogo: não vira XP nem avaliação.</p>
       <p className="flex items-center gap-2 font-tome text-lg text-[#ffd36b]"><Coins className="h-5 w-5" /> {wallet.gold} moedas</p>
       <ul className="divide-y divide-gilt/20">
         {ITEM_LIST.map((it) => (
@@ -708,7 +708,7 @@ function ShopPanel({ characterId }: { characterId: string }) {
               </span>
               <div className="min-w-0">
                 <p className="font-tome text-sm font-bold text-parchment">{it.name} <span className="font-fell text-xs text-parchment/60">· na bolsa: {wallet.items[it.id]}</span></p>
-                <p className="text-sm italic text-parchment/70">{it.effect} Atalho na arena: {it.key}.</p>
+                <p className="text-sm text-parchment/70">{it.effect} Atalho na arena: {it.key}.</p>
               </div>
             </div>
             <button
@@ -744,7 +744,7 @@ function TowerPanel({ mobs, characterId, onFight, onField }: { mobs: Quest[]; ch
       <li key={q.id} className={`flex items-center justify-between gap-3 py-3 ${isReady ? '' : 'opacity-70'}`}>
         <div className="min-w-0">
           <p className="truncate font-tome text-sm font-bold text-parchment">{a.name}</p>
-          <p className="truncate text-sm italic text-parchment/70">{q.title}</p>
+          <p className="truncate text-sm text-parchment/70">{q.title}</p>
           <p className="text-xs text-parchment/60">
             {q.points !== undefined ? `${q.points} pontos` : 'sem pontuação'}
             {isReady && <span className="text-gilt"> · vale +{ticketXpValue(q)} XP</span>}
@@ -762,7 +762,7 @@ function TowerPanel({ mobs, characterId, onFight, onField }: { mobs: Quest[]; ch
   };
   return (
     <div className="space-y-4">
-      <p className="text-[17px] italic text-parchment/85">
+      <p className="text-[17px] text-parchment/85">
         Na ponte da Torre ficam só os <b>seus</b> chamados. Chamado fechado e pontuado vira monstro acordado: derrote e ganhe o XP da pontuação (10 XP por ponto). A partir de 8 pontos ele é um chefe. Chamado em andamento fica adormecido e serve só para treinar.
       </p>
       {ready.length > 0 && (
@@ -779,11 +779,11 @@ function TowerPanel({ mobs, characterId, onFight, onField }: { mobs: Quest[]; ch
       )}
       <section>
         <h3 className="font-tome text-xs uppercase tracking-widest text-gilt">Prontos para derrotar ({ready.length})</h3>
-        {ready.length === 0 ? <p className="py-2 text-sm italic text-parchment/60">Nenhum chamado fechado esperando por você.</p> : <ul className="divide-y divide-gilt/20">{ready.map((q) => row(q, true))}</ul>}
+        {ready.length === 0 ? <p className="py-2 text-sm text-parchment/60">Nenhum chamado fechado esperando por você.</p> : <ul className="divide-y divide-gilt/20">{ready.map((q) => row(q, true))}</ul>}
       </section>
       <section>
         <h3 className="font-tome text-xs uppercase tracking-widest text-parchment/70">Em andamento ({open.length})</h3>
-        {open.length === 0 ? <p className="py-2 text-sm italic text-parchment/60">Nenhum chamado aberto.</p> : <ul className="divide-y divide-gilt/20">{open.map((q) => row(q, false))}</ul>}
+        {open.length === 0 ? <p className="py-2 text-sm text-parchment/60">Nenhum chamado aberto.</p> : <ul className="divide-y divide-gilt/20">{open.map((q) => row(q, false))}</ul>}
       </section>
     </div>
   );
@@ -869,8 +869,8 @@ function PowerBar({ classId, level }: { classId: Parameters<typeof powersOf>[0];
               style={open ? { boxShadow: `inset 0 0 14px ${p.color}44` } : undefined}
             >
               {open ? <PowerIcon power={p} className="h-6 w-6" /> : <Lock className="h-4 w-4 text-parchment/50" />}
-              <span className="absolute left-1 top-0.5 font-tome text-[10px] text-parchment/60">{i + 1}</span>
-              {!open && <span className="absolute bottom-0.5 right-1 font-tome text-[9px] text-gilt/80">Nv{p.unlockLevel}</span>}
+              <span className="absolute left-1 top-0.5 font-tome text-xs text-parchment/60">{i + 1}</span>
+              {!open && <span className="absolute bottom-0.5 right-1 font-tome text-xs text-gilt/80">Nv{p.unlockLevel}</span>}
             </button>
           );
         })}

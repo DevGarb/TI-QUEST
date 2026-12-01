@@ -672,16 +672,25 @@ export class Village3D {
     c.width = 512;
     c.height = 96;
     const ctx = c.getContext('2d')!;
-    ctx.font = big ? '700 50px system-ui, "Segoe UI", Arial, sans-serif' : '600 44px "IM Fell English", Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = 'rgba(20,12,6,.9)';
-    ctx.strokeText(text, 256, 48);
-    ctx.fillStyle = '#f6e3a1';
-    ctx.fillText(text, 256, 48);
+    // Fonte do jogo (Jersey 15) em múltiplos da grade de pixels dela: 36px → 3×, 48px → 4×
+    const font = `${big ? 48 : 36}px "Jersey 15", system-ui, sans-serif`;
+    const paint = () => {
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.font = font;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 10;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(20,12,6,.9)';
+      ctx.strokeText(text, 256, 48);
+      ctx.fillStyle = '#f6e3a1';
+      ctx.fillText(text, 256, 48);
+    };
+    paint();
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
+    // A fonte pode chegar depois do primeiro desenho: redesenha quando carregar
+    document.fonts?.load(font).then(() => { paint(); t.needsUpdate = true; }).catch(() => undefined);
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: !big }));
     if (big) sp.scale.set(3.6, 0.68, 1);
     else sp.scale.set(2.6, 0.49, 1);

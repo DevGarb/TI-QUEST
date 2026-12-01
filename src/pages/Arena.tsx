@@ -631,12 +631,12 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           <div className="hud-frame w-full max-w-xl px-3 py-1.5">
             <div className="flex items-baseline justify-between gap-2">
               <p className="truncate font-tome text-sm font-bold">{field ? `Campo dos Chamados · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : 'Campos de Caça'}</p>
-              <span className="shrink-0 font-tome text-[11px] text-gilt">+{hud.hunt.earned} pontos · restam hoje {hud.hunt.capLeft}</span>
+              <span className="shrink-0 font-tome text-xs text-gilt">+{hud.hunt.earned} pontos · restam hoje {hud.hunt.capLeft}</span>
             </div>
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Próximo ponto de habilidade" aria-valuenow={Math.round(hud.hunt.progress * 100)} aria-valuemax={100}>
               <div className="h-full bg-gradient-to-r from-[#c9a24a] to-[#f6e3a1] transition-[width] duration-150" style={{ width: `${hud.hunt.progress * 100}%` }} />
             </div>
-            <p className="mt-0.5 text-[11px] italic text-parchment/65">Abates: {hud.hunt.kills} comuns · {hud.hunt.elites} elites · {hud.hunt.tickets} chamados</p>
+            <p className="mt-0.5 text-xs text-parchment/65">Abates: {hud.hunt.kills} comuns · {hud.hunt.elites} elites · {hud.hunt.tickets} chamados</p>
           </div>
         </div>
       )}
@@ -645,12 +645,12 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
         <div className="hud-frame w-full max-w-xl px-3 py-1.5">
           <div className="flex items-baseline justify-between gap-2">
             <p className="truncate font-tome text-sm font-bold">{monster.archetype.name}</p>
-            <span className="shrink-0 font-tome text-[10px] text-gilt">{DIFFICULTY_LABEL[quest.difficulty]}{practice ? ' · treino' : ''}</span>
+            <span className="shrink-0 font-tome text-xs text-gilt">{DIFFICULTY_LABEL[quest.difficulty]}{practice ? ' · treino' : ''}</span>
           </div>
           <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Vida do monstro" aria-valuenow={hud?.bossHp ?? 0} aria-valuemax={hud?.bossMax ?? 1}>
             <div className="h-full bg-gradient-to-r from-[#c0392b] to-[#ff7a59] transition-[width] duration-150" style={{ width: `${((hud?.bossHp ?? 0) / (hud?.bossMax ?? 1)) * 100}%` }} />
           </div>
-          <p className="mt-0.5 truncate text-[11px] italic text-parchment/65" title={quest.title}>
+          <p className="mt-0.5 truncate text-xs text-parchment/65" title={quest.title}>
             Chamado: {quest.title}
             {quest.points !== undefined && ` · ${quest.points} pts`}
             {ticket === 'pronto' && !practice ? ` · vale +${xpValue} XP` : ticket === 'aberto' ? ' · em andamento (treino)' : ticket === 'coletado' ? ' · XP já coletado' : ''}
@@ -667,12 +667,12 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
             <WeaponIcon weapon={weaponId} rarity={weapon.rarity} size={28} />
             <div className="min-w-0">
               <p className="truncate font-tome text-xs font-bold">{character.employeeDisplayName} · Nv {level}</p>
-              <p className="truncate text-[10px] italic" style={{ color: RARITY_COLOR[weapon.rarity] }} title={`${cls.name} · ${weapon.name} (${RARITY_LABEL[weapon.rarity]})`}>{weapon.name}</p>
+              <p className="truncate text-xs" style={{ color: RARITY_COLOR[weapon.rarity] }} title={`${cls.name} · ${weapon.name} (${RARITY_LABEL[weapon.rarity]})`}>{weapon.name}</p>
             </div>
           </div>
           <Bar label="Vida" value={hud?.hp ?? 0} max={hud?.maxHp ?? 1} extra={hud?.shield ?? 0} color={hpPct < 0.3 ? 'from-[#ff2a2a] to-[#ff6b6b]' : 'from-[#2f9d5a] to-[#8affc1]'} />
           <Bar label="Mana" value={hud?.mana ?? 0} max={hud?.maxMana ?? 1} color="from-[#2a5bd7] to-[#7fb2ff]" />
-          <p className="mt-1 flex items-center gap-1 text-[11px] text-[#ffd36b]"><Coins className="h-3.5 w-3.5" aria-hidden /> {practice ? 'treino (sem saque)' : `+${hud?.gold ?? 0} nesta luta`}</p>
+          <p className="mt-1 flex items-center gap-1 text-xs text-[#ffd36b]"><Coins className="h-3.5 w-3.5" aria-hidden /> {practice ? 'treino (sem saque)' : `+${hud?.gold ?? 0} nesta luta`}</p>
         </div>
       </div>
 
@@ -688,8 +688,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
             aria-label={`${it.name}, ${hud?.items[it.id] ?? 0} na bolsa`}
           >
             <ItemIcon item={it.id} size={28} />
-            <span className="absolute bottom-0 right-1 font-tome text-[11px] font-bold text-parchment">{hud?.items[it.id] ?? 0}</span>
-            {!TOUCH && <span className="absolute left-1 top-0 font-tome text-[9px] text-parchment/50">{it.key}</span>}
+            <span className="absolute bottom-0 right-1 font-tome text-xs font-bold text-parchment">{hud?.items[it.id] ?? 0}</span>
+            {!TOUCH && <span className="absolute left-1 top-0 font-tome text-xs text-parchment/50">{it.key}</span>}
           </button>
         ))}
         <button onClick={() => setPaused(true)} className="hud-frame mt-1 grid h-11 w-11 place-items-center !rounded-md sm:h-12 sm:w-12" aria-label="Pausar">
@@ -711,7 +711,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
 
       {/* Barra de poderes + ataque */}
       <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-2 sm:justify-center sm:p-4" style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}>
-        {!TOUCH && <p className="pointer-events-none absolute bottom-[86px] left-4 hidden text-xs italic text-parchment/60 [text-shadow:0_1px_2px_#000] lg:block">WASD anda · mouse mira · segure o clique (ou J) para o combo · Espaço, Shift ou botão direito esquiva · 1–4 poderes · Q/E/R poções · Esc pausa</p>}
+        {!TOUCH && <p className="pointer-events-none absolute bottom-[86px] left-4 hidden text-xs text-parchment/60 [text-shadow:0_1px_2px_#000] lg:block">WASD anda · mouse mira · segure o clique (ou J) para o combo · Espaço, Shift ou botão direito esquiva · 1–4 poderes · Q/E/R poções · Esc pausa</p>}
         <div className={`flex gap-1.5 ${TOUCH ? 'ml-auto flex-wrap justify-end' : ''}`} style={TOUCH ? { maxWidth: 200 } : undefined}>
           {powers.map((p, i) => (
             <SkillButton key={p.id} power={p} index={i} level={level} practice={practice} hud={hud} state={s} onCast={() => castPower(p.id)} />
@@ -754,13 +754,13 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
         </div>
       )}
       {TOUCH && !joyView && hud && hud.t < 6 && (
-        <p className="pointer-events-none absolute bottom-28 left-4 max-w-[45%] text-xs italic text-parchment/70 [text-shadow:0_1px_2px_#000]">Arraste na metade esquerda para andar. Segure o botão da arma para o combo; o botão de vento esquiva.</p>
+        <p className="pointer-events-none absolute bottom-28 left-4 max-w-[45%] text-xs text-parchment/70 [text-shadow:0_1px_2px_#000]">Arraste na metade esquerda para andar. Segure o botão da arma para o combo; o botão de vento esquiva.</p>
       )}
 
       {paused && !result && (
         <Overlay>
           <p className="font-tome text-2xl font-bold text-gilt">Pausa</p>
-          <p className="mt-2 text-sm italic text-parchment/75">{hunting ? 'Voltar guarda os pontos, moedas e itens desta caçada.' : 'Fugir não tira nada; o monstro continua rondando a Torre.'}</p>
+          <p className="mt-2 text-sm text-parchment/75">{hunting ? 'Voltar guarda os pontos, moedas e itens desta caçada.' : 'Fugir não tira nada; o monstro continua rondando a Torre.'}</p>
           <div className="mt-4 flex justify-center gap-2">
             <button onClick={flee} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10">
               <Footprints className="h-4 w-4" /> {hunting ? 'Voltar à vila' : 'Fugir'}
@@ -790,7 +790,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
             </>
           )}
           {practice ? (
-            <p className="mt-2 text-sm italic text-parchment/75">Treino: sem saque e sem gastar poções da bolsa.</p>
+            <p className="mt-2 text-sm text-parchment/75">Treino: sem saque e sem gastar poções da bolsa.</p>
           ) : (
             <div className="mt-3 rounded border border-gilt/30 bg-black/25 px-3 py-2 text-sm">
               <p className="font-tome text-xs uppercase tracking-widest text-gilt">Saque</p>
@@ -798,10 +798,10 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
               {Object.entries(result.loot.items).filter(([, n]) => n).map(([id, n]) => (
                 <p key={id} style={{ color: ITEMS[id as ItemId].color }}>+{n} {ITEMS[id as ItemId].name}</p>
               ))}
-              {result.daily === 'repeat' && <p className="mt-1 text-xs italic text-parchment/60">A recompensa deste chamado já foi coletada hoje.</p>}
+              {result.daily === 'repeat' && <p className="mt-1 text-xs text-parchment/60">A recompensa deste chamado já foi coletada hoje.</p>}
             </div>
           )}
-          <p className="mt-3 text-xs italic text-parchment/65">
+          <p className="mt-3 text-xs text-parchment/65">
             {result.hunt && field
               ? result.res === 'WON'
                 ? 'Todos os seus chamados prontos foram derrotados. O XP já está na sua ficha.'
@@ -843,7 +843,7 @@ function Bar({ label, value, max, color, extra = 0 }: { label: string; value: nu
         <div className={`h-full bg-gradient-to-r ${color} transition-[width] duration-100`} style={{ width: `${Math.max(0, Math.min(1, value / max)) * 100}%` }} />
         {extra > 0 && <div className="absolute inset-y-0 right-0 bg-[#9cc9ff]/70" style={{ width: `${Math.min(1, extra / max) * 100}%` }} />}
       </div>
-      <p className="text-[10px] text-parchment/70">{label} {value}/{max}{extra > 0 ? ` · escudo ${extra}` : ''}</p>
+      <p className="text-xs text-parchment/70">{label} {value}/{max}{extra > 0 ? ` · escudo ${extra}` : ''}</p>
     </div>
   );
 }
@@ -872,9 +872,9 @@ function SkillButton({ power, index, level, practice, hud, state, onCast }: { po
           <span className="absolute font-tome text-sm font-bold text-parchment">{Math.ceil(cd)}</span>
         </>
       )}
-      {!TOUCH && <span className="absolute left-1 top-0.5 font-tome text-[9px] text-parchment/60">{index + 1}</span>}
-      {open ? <span className={`absolute bottom-0 right-1 font-tome text-[9px] ${noMana ? 'text-[#ff6b6b]' : 'text-[#7fb2ff]'}`}>{power.mana}</span> : <span className="absolute bottom-0.5 right-1 font-tome text-[9px] text-gilt/80">Nv{power.unlockLevel}</span>}
-      {power.ultimate && open && <span className="absolute right-1 top-0.5 text-[9px] text-[#ffd36b]">★</span>}
+      {!TOUCH && <span className="absolute left-1 top-0.5 font-tome text-xs text-parchment/60">{index + 1}</span>}
+      {open ? <span className={`absolute bottom-0 right-1 font-tome text-xs ${noMana ? 'text-[#ff6b6b]' : 'text-[#7fb2ff]'}`}>{power.mana}</span> : <span className="absolute bottom-0.5 right-1 font-tome text-xs text-gilt/80">Nv{power.unlockLevel}</span>}
+      {power.ultimate && open && <span className="absolute right-1 top-0.5 text-xs text-[#ffd36b]">★</span>}
     </button>
   );
 }

@@ -800,7 +800,7 @@ export class ArenaRenderer {
       g.fillRect(p.x - bw / 2, p.y - size - 6, bw, 5);
       g.fillStyle = e.questId ? '#ffd36b' : '#c77dff';
       g.fillRect(p.x - bw / 2, p.y - size - 6, bw * (e.hp / e.maxHp), 5);
-      g.font = `bold ${Math.round(sc * 0.32)}px Georgia, serif`;
+      g.font = `${Math.round(sc * 0.32)}px "Jersey 15", sans-serif`;
       g.textAlign = 'center';
       g.fillStyle = e.questId ? '#ffd36b' : '#e0c3ff';
       g.fillText(e.questId ? (e.label ?? 'Chamado') : 'Elite', p.x, p.y - size - 9);

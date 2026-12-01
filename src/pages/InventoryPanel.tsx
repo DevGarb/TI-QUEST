@@ -100,7 +100,7 @@ export default function InventoryPanel({ characterId }: { characterId: string })
             </button>
             <Slot slot="anel" />
             <div className="px-slot grid h-16 w-16 place-items-center" title="Moedas">
-              <span className="font-tome text-[11px] font-bold leading-tight text-[#ffd36b]">{wallet.gold}</span>
+              <span className="font-tome text-xs font-bold leading-tight text-[#ffd36b]">{wallet.gold}</span>
             </div>
           </div>
         </div>
@@ -138,8 +138,8 @@ export default function InventoryPanel({ characterId }: { characterId: string })
                 {e.kind === 'weapon' && <WeaponIcon weapon={e.id} rarity={armory.rarity[e.id] ?? 'comum'} size={36} />}
                 {e.kind === 'gear' && <GearIcon gear={e.id} size={36} />}
                 {e.kind === 'potion' && <ItemIcon item={e.id} size={34} />}
-                {e.kind === 'potion' && <span className="absolute bottom-0 right-0.5 font-tome text-[11px] font-bold text-white [text-shadow:0_1px_0_#000]">{e.count}</span>}
-                {on && <span className="absolute left-0 top-0 font-tome text-[10px] font-bold text-[#8affc1] [text-shadow:0_1px_0_#000]" aria-label="equipado">E</span>}
+                {e.kind === 'potion' && <span className="absolute bottom-0 right-0.5 font-tome text-xs font-bold text-white [text-shadow:0_1px_0_#000]">{e.count}</span>}
+                {on && <span className="absolute left-0 top-0 font-tome text-xs font-bold text-[#8affc1] [text-shadow:0_1px_0_#000]" aria-label="equipado">E</span>}
               </button>
             );
           })}
@@ -148,7 +148,7 @@ export default function InventoryPanel({ characterId }: { characterId: string })
         {/* Detalhe do item escolhido */}
         <div className="hud-frame mt-3 min-h-[5.5rem] p-1">
           {!sel ? (
-            <p className="text-sm italic text-parchment/70">Escolha um item da mochila (clique duas vezes para equipar).</p>
+            <p className="text-sm text-parchment/70">Escolha um item da mochila (clique duas vezes para equipar).</p>
           ) : sel.kind === 'weapon' ? (
             (() => {
               const w = weaponStats(character.classId, sel.id, armory.rarity[sel.id] ?? 'comum');
@@ -167,7 +167,7 @@ export default function InventoryPanel({ characterId }: { characterId: string })
               <div className="min-w-0">
                 <p className="font-tome text-sm font-bold" style={{ color: RARITY_COLOR[GEAR[sel.id].rarity] }}>{GEAR[sel.id].name} <span className="text-xs text-parchment/60">· {GEAR_SLOT_LABEL[GEAR[sel.id].slot]} {RARITY_LABEL[GEAR[sel.id].rarity]}</span></p>
                 <p className="text-sm text-parchment/80">{describeBonus(GEAR[sel.id].bonus).join(' · ')}</p>
-                <p className="text-xs italic text-parchment/60">{GEAR[sel.id].lore}</p>
+                <p className="text-xs text-parchment/60">{GEAR[sel.id].lore}</p>
               </div>
               <button type="button" onClick={() => equip(sel)} className="px-btn px-3 py-1 text-xs">{set.equipped[GEAR[sel.id].slot] === sel.id ? 'Tirar' : 'Equipar'}</button>
             </div>
@@ -178,7 +178,7 @@ export default function InventoryPanel({ characterId }: { characterId: string })
             </div>
           )}
         </div>
-        <p className="mt-2 text-xs italic text-parchment/55">Novas peças: Ferreiro (F). Poções: Botica (B). Itens são do jogo: não viram XP.</p>
+        <p className="mt-2 text-xs text-parchment/55">Novas peças: Ferreiro (F). Poções: Botica (B). Itens são do jogo: não viram XP.</p>
       </section>
     </div>
   );

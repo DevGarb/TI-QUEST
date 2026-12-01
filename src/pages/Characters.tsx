@@ -47,7 +47,7 @@ export default function Characters() {
                 </div>
               </div>
               <div className="mt-3"><ClassBadge classId={c.classId} /></div>
-              {c.title && <p className="mt-2 text-xs italic text-slate-500">“{c.title}”</p>}
+              {c.title && <p className="mt-2 text-xs text-slate-500">“{c.title}”</p>}
               <div className="mt-auto flex gap-2 pt-4">
                 <button
                   className="btn-primary flex-1"

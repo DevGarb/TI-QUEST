@@ -87,7 +87,7 @@ export function XpBar({ progress, showNumbers = true }: { progress: LevelProgres
         />
       </div>
       {showNumbers && (
-        <p className="mt-1 text-[11px] text-slate-400">
+        <p className="mt-1 text-xs text-slate-400">
           {progress.xp.toLocaleString('pt-BR')} XP · faltam {(progress.nextLevelXp - progress.xp).toLocaleString('pt-BR')} para o nível {progress.level + 1}
         </p>
       )}

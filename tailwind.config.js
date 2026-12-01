@@ -1,3 +1,5 @@
+const PIXEL = ['"Jersey 15"', 'system-ui', 'sans-serif'];
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
@@ -14,15 +16,16 @@ export default {
         gilt: '#c9a24a',
         neon: { cyan: '#22d3ee', purple: '#a855f7', amber: '#f59e0b', green: '#34d399', red: '#f43f5e' },
       },
+      // Padrão único de fonte (T71): Jersey 15 (src/index.css), pixel art com números e acentos bem legíveis.
+      // Os nomes antigos continuam valendo e apontam todos para ela.
       fontFamily: {
-        display: ['Orbitron', 'system-ui', 'sans-serif'],
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        // Rótulos, botões e números do jogo: pixel art legível
-        tome: ['"Pixelify Sans"', '"Cinzel Decorative"', 'Georgia', 'serif'],
-        // Títulos: gótica pixelada (manuscrito medieval em pixel)
-        gothic: ['"Jacquarda Bastarda 9"', '"Cinzel Decorative"', 'Georgia', 'serif'],
-        fell: ['"IM Fell English"', 'Georgia', 'serif'],
-        signature: ['"Pinyon Script"', 'cursive'],
+        sans: PIXEL,
+        display: PIXEL,
+        tome: PIXEL,
+        gothic: PIXEL,
+        fell: PIXEL,
+        signature: PIXEL,
+        mono: PIXEL,
       },
       boxShadow: {
         'glow-cyan': '0 0 0 1px rgba(34,211,238,.35), 0 0 18px rgba(34,211,238,.18)',

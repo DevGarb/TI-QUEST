@@ -20,7 +20,7 @@ function QuestRow({ q, showAssignees }: { q: Quest; showAssignees?: boolean }) {
     <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <p className="truncate font-medium text-slate-100">{q.title}</p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
           <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{q.region}</span>
           <span className="flex items-center gap-1"><CalendarClock className="h-3 w-3" />{fmtDue(q.dueAt)}</span>
           {showAssignees && <span>{q.assignedCharacterIds.map((id) => characters.find((c) => c.id === id)?.employeeDisplayName ?? id).join(', ')}</span>}
@@ -105,7 +105,7 @@ function GmDashboard() {
           ) : (
             <ul className="divide-y divide-line">{awaiting.map((q) => <QuestRow key={q.id} q={q} showAssignees />)}</ul>
           )}
-          <p className="mt-3 text-[11px] text-slate-500">Aprovação/rejeição com justificativa: Fase 2 (Console GM).</p>
+          <p className="mt-3 text-xs text-slate-500">Aprovação/rejeição com justificativa: Fase 2 (Console GM).</p>
         </Panel>
       </div>
     </div>
@@ -116,7 +116,7 @@ function Stat({ label, value, accent }: { label: string; value: number; accent?:
   return (
     <div>
       <p className={`font-display text-2xl font-extrabold ${accent ? 'text-neon-amber' : 'text-white'}`}>{value}</p>
-      <p className="text-[11px] uppercase tracking-wider text-slate-500">{label}</p>
+      <p className="text-xs uppercase tracking-wider text-slate-500">{label}</p>
     </div>
   );
 }
