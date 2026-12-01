@@ -30,6 +30,8 @@ type Entry =
   | { kind: 'potion'; id: ItemId; count: number };
 
 const keyOf = (e: Entry) => `${e.kind}:${e.id}`;
+/** Espaços que entram na aba Armaduras; capa, amuleto e anel ficam em Acessórios. */
+const ARMOR_SLOTS = new Set<GearSlot>(['elmo', 'armadura', 'luvas', 'botas']);
 
 /** Inventário: o herói ao vivo com o que veste, espaços de equipamento em volta e a mochila por categoria. */
 export default function InventoryPanel({ characterId }: { characterId: string }) {
@@ -50,7 +52,7 @@ export default function InventoryPanel({ characterId }: { characterId: string })
 
   const entries: (Entry & { cat: Exclude<Category, 'tudo'> })[] = [
     ...CLASS_WEAPONS[character.classId].map((id) => ({ kind: 'weapon' as const, id, cat: 'armas' as const })),
-    ...set.owned.map((id) => ({ kind: 'gear' as const, id, cat: GEAR[id].slot === 'elmo' || GEAR[id].slot === 'armadura' ? ('armaduras' as const) : ('acessorios' as const) })),
+    ...set.owned.map((id) => ({ kind: 'gear' as const, id, cat: ARMOR_SLOTS.has(GEAR[id].slot) ? ('armaduras' as const) : ('acessorios' as const) })),
     ...ITEM_LIST.filter((it) => wallet.items[it.id] > 0).map((it) => ({ kind: 'potion' as const, id: it.id, count: wallet.items[it.id], cat: 'pocoes' as const })),
   ];
   const shown = entries.filter((e) => cat === 'tudo' || e.cat === cat);
@@ -89,19 +91,19 @@ export default function InventoryPanel({ characterId }: { characterId: string })
           <div className="flex flex-col gap-2">
             <Slot slot="elmo" />
             <Slot slot="armadura" />
-            <Slot slot="amuleto" />
+            <Slot slot="luvas" />
+            <Slot slot="botas" />
           </div>
           <div className="px-slot grid place-items-center p-1" style={{ background: 'radial-gradient(circle at 50% 60%, #3b4a3a, #1d2420)' }}>
-            <HeroPreview appearance={appearance} weapon={weapon} rarity={rarity} size={208} />
+            <HeroPreview appearance={appearance} weapon={weapon} rarity={rarity} size={240} />
           </div>
           <div className="flex flex-col gap-2">
             <button type="button" title={`${weaponStats(character.classId, weapon, rarity).name} (arma equipada)`} className="px-slot grid h-16 w-16 place-items-center">
               <WeaponIcon weapon={weapon} rarity={rarity} size={42} />
             </button>
+            <Slot slot="capa" />
+            <Slot slot="amuleto" />
             <Slot slot="anel" />
-            <div className="px-slot grid h-16 w-16 place-items-center" title="Moedas">
-              <span className="font-tome text-xs font-bold leading-tight text-[#ffd36b]">{wallet.gold}</span>
-            </div>
           </div>
         </div>
         <p className="mt-2 font-gothic text-2xl leading-none text-gilt">{character.employeeDisplayName}</p>
@@ -111,6 +113,9 @@ export default function InventoryPanel({ characterId }: { characterId: string })
 
       {/* Mochila por categoria */}
       <section aria-label="Mochila" className="min-w-0">
+        <p className="mb-2 flex items-center gap-1.5 font-tome text-sm text-[#ffd36b]" title="Moedas">
+          <img src={ui('icon_moeda')} alt="" className="px-icon h-5 w-5" /> {wallet.gold} moedas
+        </p>
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Categorias">
           {CATEGORIES.map((c) => (
             <button key={c.id} type="button" role="tab" aria-selected={cat === c.id} aria-pressed={cat === c.id} onClick={() => { setCat(c.id); sound.play('ui', { vol: 0.3 }); }} className="px-btn px-3 py-1 text-xs">

@@ -1,19 +1,24 @@
 /**
- * Equipamentos do herói (além da arma): elmo, armadura, amuleto e anel, na pegada "medieval da TI".
- * Comprados com moedas no Ferreiro e equipados um por espaço. Bônus pequenos e só na arena/caça:
+ * Equipamentos do herói (além da arma): elmo, armadura, botas, luvas, capa, amuleto e anel, na pegada
+ * "medieval da TI". Comprados com moedas no Ferreiro (a loja) e equipados no Inventário, um por espaço. Bônus pequenos e só na arena/caça:
  * como moedas e itens, são recreativos e nunca viram XP nem avaliação (D06).
  */
 import type { Rarity } from './weapons';
 
-export type GearSlot = 'elmo' | 'armadura' | 'amuleto' | 'anel';
-export const GEAR_SLOTS: GearSlot[] = ['elmo', 'armadura', 'amuleto', 'anel'];
-export const GEAR_SLOT_LABEL: Record<GearSlot, string> = { elmo: 'Elmo', armadura: 'Armadura', amuleto: 'Amuleto', anel: 'Anel' };
+export type GearSlot = 'elmo' | 'armadura' | 'luvas' | 'botas' | 'capa' | 'amuleto' | 'anel';
+export const GEAR_SLOTS: GearSlot[] = ['elmo', 'armadura', 'luvas', 'botas', 'capa', 'amuleto', 'anel'];
+export const GEAR_SLOT_LABEL: Record<GearSlot, string> = {
+  elmo: 'Elmo', armadura: 'Armadura', luvas: 'Luvas', botas: 'Botas', capa: 'Capa', amuleto: 'Amuleto', anel: 'Anel',
+};
 
 export type GearId =
-  | 'capuz_plantao' | 'elmo_headset' | 'coroa_sysadmin'
-  | 'gibao_cabo' | 'cota_rj45' | 'couraca_rack'
-  | 'amuleto_pendrive' | 'talisma_cadeado' | 'relicario_backup'
-  | 'anel_cobre' | 'anel_token' | 'sinete_root';
+  | 'capuz_plantao' | 'elmo_nasal' | 'elmo_headset' | 'elmo_deploy_sexta' | 'coroa_sysadmin' | 'grande_elmo_datacenter'
+  | 'gibao_cabo' | 'brigantina_patch' | 'cota_rj45' | 'loriga_legiao' | 'couraca_rack'
+  | 'luvas_antiestaticas' | 'bracadeiras_velcro' | 'manoplas_overclock'
+  | 'sandalias_homeoffice' | 'botas_campo' | 'botas_cano_alto' | 'grevas_rack'
+  | 'capa_plantao' | 'capa_legado' | 'manto_mudancas' | 'manto_cio'
+  | 'amuleto_pendrive' | 'cruz_ping' | 'talisma_cadeado' | 'estrela_uptime' | 'relicario_backup' | 'amuleto_crawler'
+  | 'anel_cobre' | 'anel_fibra' | 'anel_token' | 'sinete_root';
 
 /** Bônus de um equipamento (frações: 0.05 = +5%). */
 export type GearBonus = {
@@ -46,7 +51,7 @@ export type GearDef = {
   bonus: GearBonus;
 };
 
-/** Catálogo [PROPOSTO — balancear no piloto]. Três peças por espaço, uma de cada raridade. */
+/** Catálogo [PROPOSTO — balancear no piloto]. Cada espaço tem peças de todas as raridades; a comum tem 1 bônus, a rara 2 e a épica 3. */
 export const GEAR: Record<GearId, GearDef> = {
   capuz_plantao: {
     id: 'capuz_plantao', slot: 'elmo', rarity: 'comum', name: 'Capuz do Plantão', price: 40,
@@ -107,6 +112,106 @@ export const GEAR: Record<GearId, GearDef> = {
     id: 'sinete_root', slot: 'anel', rarity: 'epica', name: 'Sinete do Root', price: 320,
     lore: 'O selo de quem tem acesso total. Use com moderação e registre tudo no log.',
     bonus: { crit: 0.07, attackSpeed: 0.08, speed: 0.05 },
+  },
+  elmo_nasal: {
+    id: 'elmo_nasal', slot: 'elmo', rarity: 'comum', name: 'Elmo Nasal do N1', price: 70,
+    lore: 'Simples, de ferro e com protetor de nariz: aguenta o primeiro atendimento do dia, e o segundo também.',
+    bonus: { armor: 0.02 },
+  },
+  elmo_deploy_sexta: {
+    id: 'elmo_deploy_sexta', slot: 'elmo', rarity: 'rara', name: 'Elmo do Deploy de Sexta', price: 200,
+    lore: 'Os chifres crescem em quem sobe para produção na sexta às 17h. Dá coragem, não juízo.',
+    bonus: { hp: 20, power: 0.04 },
+  },
+  grande_elmo_datacenter: {
+    id: 'grande_elmo_datacenter', slot: 'elmo', rarity: 'epica', name: 'Grande Elmo do Data Center', price: 420,
+    lore: 'Fechado como uma sala-cofre: frio, silencioso e com controle de acesso na viseira.',
+    bonus: { hp: 30, armor: 0.05, mana: 15 },
+  },
+  brigantina_patch: {
+    id: 'brigantina_patch', slot: 'armadura', rarity: 'comum', name: 'Brigantina dos Patches', price: 80,
+    lore: 'Remendada a cada atualização de segurança. Ninguém lembra a cor original.',
+    bonus: { hp: 15 },
+  },
+  loriga_legiao: {
+    id: 'loriga_legiao', slot: 'armadura', rarity: 'rara', name: 'Loriga da Legião do Service Desk', price: 220,
+    lore: 'Placas em fila, como os chamados: uma cobre a outra e ninguém fica para trás.',
+    bonus: { armor: 0.05, attackSpeed: 0.03 },
+  },
+  luvas_antiestaticas: {
+    id: 'luvas_antiestaticas', slot: 'luvas', rarity: 'comum', name: 'Luvas Antiestáticas', price: 50,
+    lore: 'Regra número um da bancada: nunca toque na placa sem elas.',
+    bonus: { attackSpeed: 0.02 },
+  },
+  bracadeiras_velcro: {
+    id: 'bracadeiras_velcro', slot: 'luvas', rarity: 'rara', name: 'Braçadeiras de Velcro', price: 150,
+    lore: 'Feitas das fitas que organizam o rack. Prendem o braço e os cabos soltos.',
+    bonus: { attackSpeed: 0.03, crit: 0.02 },
+  },
+  manoplas_overclock: {
+    id: 'manoplas_overclock', slot: 'luvas', rarity: 'epica', name: 'Manoplas do Overclock', price: 360,
+    lore: 'Placas de aço no braço inteiro. Esquentam, mas batem mais rápido que o clock de fábrica.',
+    bonus: { attackSpeed: 0.04, crit: 0.03, power: 0.03 },
+  },
+  sandalias_homeoffice: {
+    id: 'sandalias_homeoffice', slot: 'botas', rarity: 'comum', name: 'Sandálias do Home Office', price: 30,
+    lore: 'Da cama à reunião em trinta segundos. A câmera nunca mostra os pés.',
+    bonus: { speed: 0.03 },
+  },
+  botas_campo: {
+    id: 'botas_campo', slot: 'botas', rarity: 'comum', name: 'Botas do Técnico de Campo', price: 60,
+    lore: 'Couro gasto de tanto subir escada de prédio sem elevador.',
+    bonus: { hp: 10 },
+  },
+  botas_cano_alto: {
+    id: 'botas_cano_alto', slot: 'botas', rarity: 'rara', name: 'Botas de Cano Alto do Cabeamento', price: 160,
+    lore: 'Para andar no entreforro e no piso elevado sem tropeçar em cabo.',
+    bonus: { speed: 0.04, armor: 0.02 },
+  },
+  grevas_rack: {
+    id: 'grevas_rack', slot: 'botas', rarity: 'epica', name: 'Grevas do Rack', price: 360,
+    lore: 'Botas de placa no mesmo grafite da couraça, com LED lilás no tornozelo.',
+    bonus: { armor: 0.03, speed: 0.04, hp: 15 },
+  },
+  capa_plantao: {
+    id: 'capa_plantao', slot: 'capa', rarity: 'comum', name: 'Capa do Plantão', price: 60,
+    lore: 'Verde-escura e quente: a madrugada no NOC é fria.',
+    bonus: { hp: 10 },
+  },
+  capa_legado: {
+    id: 'capa_legado', slot: 'capa', rarity: 'rara', name: 'Capa do Sistema Legado', price: 170,
+    lore: 'Rasgada e remendada. Ninguém sabe quem fez, mas ninguém tem coragem de desligar.',
+    bonus: { armor: 0.03, mana: 10 },
+  },
+  manto_mudancas: {
+    id: 'manto_mudancas', slot: 'capa', rarity: 'rara', name: 'Manto do Comitê de Mudanças', price: 220,
+    lore: 'Só quem passou pelo comitê pode usar. A aprovação vem bordada na barra.',
+    bonus: { manaRegen: 0.4, power: 0.03 },
+  },
+  manto_cio: {
+    id: 'manto_cio', slot: 'capa', rarity: 'epica', name: 'Manto do CIO', price: 400,
+    lore: 'Roxo e dourado, com o orçamento do ano costurado no forro.',
+    bonus: { hp: 20, power: 0.05, manaRegen: 0.3 },
+  },
+  cruz_ping: {
+    id: 'cruz_ping', slot: 'amuleto', rarity: 'comum', name: 'Cruz do Ping', price: 60,
+    lore: 'Sempre responde, mesmo quando ninguém perguntou.',
+    bonus: { mana: 12 },
+  },
+  estrela_uptime: {
+    id: 'estrela_uptime', slot: 'amuleto', rarity: 'rara', name: 'Estrela do Uptime 99,9%', price: 200,
+    lore: 'Brilha 364 dias por ano. No outro, tem janela de manutenção.',
+    bonus: { manaRegen: 0.5, hp: 10 },
+  },
+  amuleto_crawler: {
+    id: 'amuleto_crawler', slot: 'amuleto', rarity: 'epica', name: 'Amuleto do Web Crawler', price: 380,
+    lore: 'Uma aranha de bronze que percorre cada link e acha o que ninguém achou.',
+    bonus: { crit: 0.03, power: 0.04, manaRegen: 0.3 },
+  },
+  anel_fibra: {
+    id: 'anel_fibra', slot: 'anel', rarity: 'comum', name: 'Anel de Fibra Óptica', price: 70,
+    lore: 'Um fio de luz em volta do dedo. Não dobre demais.',
+    bonus: { speed: 0.02 },
   },
 };
 

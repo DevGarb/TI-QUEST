@@ -3,26 +3,29 @@ import { buyGear, describeBonus, EMPTY_GEAR, equipGear, GEAR, GEAR_LIST, GEAR_SL
 import { RARITY_ORDER } from './weapons';
 
 describe('equipamentos', () => {
-  it('cada espaço tem uma peça de cada raridade, mais cara e mais forte conforme sobe', () => {
+  it('cada espaço tem todas as raridades; a raridade acima custa mais e dá pelo menos tantos bônus', () => {
     for (const slot of GEAR_SLOTS) {
       const list = gearOfSlot(slot);
-      expect(list.map((g) => g.rarity).sort()).toEqual([...RARITY_ORDER].sort());
-      const byTier = [...list].sort((a, b) => RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity));
-      for (let i = 1; i < byTier.length; i++) {
-        expect(byTier[i]!.price).toBeGreaterThan(byTier[i - 1]!.price);
-        expect(describeBonus(byTier[i]!.bonus).length).toBeGreaterThanOrEqual(describeBonus(byTier[i - 1]!.bonus).length);
+      expect(new Set(list.map((g) => g.rarity))).toEqual(new Set(RARITY_ORDER));
+      for (let i = 1; i < RARITY_ORDER.length; i++) {
+        const lower = list.filter((g) => g.rarity === RARITY_ORDER[i - 1]);
+        const upper = list.filter((g) => g.rarity === RARITY_ORDER[i]);
+        expect(Math.min(...upper.map((g) => g.price))).toBeGreaterThan(Math.max(...lower.map((g) => g.price)));
+        expect(Math.min(...upper.map((g) => describeBonus(g.bonus).length))).toBeGreaterThanOrEqual(Math.max(...lower.map((g) => describeBonus(g.bonus).length)));
       }
     }
     for (const g of GEAR_LIST) expect(GEAR[g.id]).toBe(g);
   });
 
-  it('bônus modestos: o conjunto épico inteiro não passa de limites seguros', () => {
-    const best = gearBonus({ elmo: 'coroa_sysadmin', armadura: 'couraca_rack', amuleto: 'relicario_backup', anel: 'sinete_root' });
-    expect(best.armor).toBeLessThanOrEqual(0.2);
-    expect(best.crit).toBeLessThanOrEqual(0.1);
-    expect(best.attackSpeed).toBeLessThanOrEqual(0.1);
-    expect(best.hp).toBeLessThanOrEqual(60);
-    expect(best.power).toBeLessThanOrEqual(0.15);
+  it('bônus modestos: o melhor de cada espaço somado não passa de limites seguros', () => {
+    const keys = ['hp', 'mana', 'manaRegen', 'armor', 'crit', 'attackSpeed', 'speed', 'power'] as const;
+    const best = Object.fromEntries(keys.map((k) => [k, GEAR_SLOTS.reduce((sum, slot) => sum + Math.max(0, ...gearOfSlot(slot).map((g) => g.bonus[k] ?? 0)), 0)])) as Record<(typeof keys)[number], number>;
+    expect(best.armor).toBeLessThanOrEqual(0.3 + 1e-9);
+    expect(best.crit).toBeLessThanOrEqual(0.15 + 1e-9);
+    expect(best.attackSpeed).toBeLessThanOrEqual(0.15 + 1e-9);
+    expect(best.speed).toBeLessThanOrEqual(0.15 + 1e-9);
+    expect(best.hp).toBeLessThanOrEqual(120 + 1e-9);
+    expect(best.power).toBeLessThanOrEqual(0.3 + 1e-9);
   });
 
   it('comprar exige moedas e não compra a mesma peça duas vezes', () => {

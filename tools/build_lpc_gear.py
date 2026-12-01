@@ -1,5 +1,5 @@
 """
-Prepara os equipamentos (elmo, armadura, amuleto, anel) como camadas LPC do herói, adaptadas ao TI QUEST.
+Prepara os equipamentos (elmo, armadura, luvas, botas, capa, amuleto, anel) como camadas LPC do herói, adaptadas ao TI QUEST.
 
 Uso:
   python3 -I tools/build_lpc_gear.py <repo_lpc> <saida: src/assets/lpc>
@@ -39,6 +39,11 @@ BLUE_PLASTIC = ['#0d1a2e', '#1f4f8f', '#2f6fb0', '#5ab0ff', '#cfe6ff']
 COPPER = ['#2a1206', '#6b3414', '#b87333', '#d98b4a', '#f6c08a']
 SILVER = ['#1d2029', '#545c6e', '#9aa3b5', '#cfd6e2', '#ffffff']
 GOLD = ['#2e1d05', '#7a5a10', '#c9a24a', '#ffd36b', '#fff1b0']
+RED_LEATHER = ['#1e0806', '#4a1410', '#7a2a1c', '#a8482c', '#d8784a']
+GREEN_CLOTH = ['#08140c', '#16301c', '#24482a', '#3a6a3c', '#6a9a5a']
+WORN = ['#141210', '#2e2a24', '#4a4238', '#6e6252', '#9a8a72']
+NAVY_GOLD = ['#0a0f24', '#16224a', '#24387a', '#3d5ab0', '#ffd36b']
+ROYAL = ['#14081e', '#3a1450', '#5e2480', '#8a3ab0', '#ffd36b']
 
 def S(path):
     return lambda body: path.format(s=body)
@@ -57,6 +62,30 @@ GEAR = {
     'anel_token': {'def': 'arms/arms_hands_ring_stud.json', 'path': lambda b: f"arms/hands/ring/stud/{'thin' if b == 'female' else 'male'}/", 'file': '{a}.png', 'ramp': SILVER, 'led': '#5bff8f'},
     'sinete_root': {'def': 'arms/arms_hands_ring_stud.json', 'path': lambda b: f"arms/hands/ring/stud/{'thin' if b == 'female' else 'male'}/", 'file': '{a}.png', 'ramp': GOLD, 'led': '#c77dff'},
 }
+THIN_ = lambda path: (lambda b: path.format(s='thin' if b == 'female' else 'male'))
+CAPE = lambda kind, side: (lambda b: f'cape/{kind}/{side}/')
+GEAR.update({
+    'elmo_nasal': {'def': 'headwear/helmets/helmets/hat_helmet_nasal.json', 'path': S('hat/helmet/nasal/adult/'), 'file': '{a}.png', 'ramp': STEEL},
+    'elmo_deploy_sexta': {'def': 'headwear/helmets/helmets/hat_helmet_horned.json', 'path': S('hat/helmet/horned/adult/'), 'file': '{a}.png', 'ramp': STEEL, 'led': '#ff6a3d'},
+    'grande_elmo_datacenter': {'def': 'headwear/helmets/helmets/hat_helmet_greathelm.json', 'path': S('hat/helmet/greathelm/{s}/'), 'file': '{a}.png', 'ramp': STEEL, 'led': '#7ef0ff'},
+    'brigantina_patch': {'def': 'torso/armour/torso_armour_leather.json', 'path': S('torso/armour/leather/{s}/'), 'file': '{a}.png', 'ramp': RED_LEATHER},
+    'loriga_legiao': {'def': 'torso/armour/torso_armour_legion.json', 'path': S('torso/armour/legion/{s}/'), 'file': '{a}.png', 'ramp': SILVER, 'led': '#7ef0ff'},
+    'luvas_antiestaticas': {'def': 'arms/arms_gloves.json', 'path': THIN_('arms/hands/gloves/{s}/'), 'file': '{a}.png', 'ramp': BLUE_PLASTIC},
+    'bracadeiras_velcro': {'def': 'arms/wrists/arms_bracers.json', 'path': THIN_('arms/bracers/{s}/'), 'file': '{a}.png', 'ramp': LEATHER},
+    'manoplas_overclock': {'def': 'arms/arms_armour.json', 'path': THIN_('arms/armour/plate/{s}/'), 'file': '{a}.png', 'ramp': STEEL, 'led': '#ff8a3d'},
+    'sandalias_homeoffice': {'def': 'feet/feet_sandals.json', 'path': THIN_('feet/sandals/{s}/'), 'file': '{a}.png', 'ramp': LEATHER},
+    'botas_campo': {'def': 'feet/boots/feet_boots_basic.json', 'path': THIN_('feet/boots/basic/{s}/'), 'file': '{a}.png', 'ramp': LEATHER},
+    'botas_cano_alto': {'def': 'feet/boots/feet_boots_rim.json', 'path': THIN_('feet/boots/rimmed/{s}/'), 'file': '{a}.png', 'ramp': CABLE},
+    'grevas_rack': {'def': 'feet/feet_armour.json', 'path': THIN_('feet/armour/plate/{s}/'), 'file': '{a}.png', 'ramp': GRAPHITE, 'led': '#e7c6ff'},
+    'capa_plantao': {'def': 'torso/cape/cape_solid.json', 'path': CAPE('solid', 'fg'), 'bg': CAPE('solid', 'bg'), 'file': '{a}.png', 'ramp': GREEN_CLOTH},
+    'capa_legado': {'def': 'torso/cape/cape_tattered.json', 'path': CAPE('tattered', 'fg'), 'bg': CAPE('tattered', 'bg'), 'file': '{a}.png', 'ramp': WORN},
+    'manto_mudancas': {'def': 'torso/cape/cape_solid.json', 'path': CAPE('solid', 'fg'), 'bg': CAPE('solid', 'bg'), 'file': '{a}.png', 'ramp': NAVY_GOLD[:4] + ['#5a7ad0']},
+    'manto_cio': {'def': 'torso/cape/cape_solid.json', 'path': CAPE('solid', 'fg'), 'bg': CAPE('solid', 'bg'), 'file': '{a}.png', 'ramp': ROYAL},
+    'cruz_ping': {'def': 'headwear/neck/charms/neck_amulet_cross.json', 'path': S('neck/amulet/cross/{s}/'), 'file': '{a}/brass_blue.png'},
+    'estrela_uptime': {'def': 'headwear/neck/charms/neck_amulet_star.json', 'path': S('neck/amulet/star/{s}/'), 'file': '{a}/brass_yellow.png'},
+    'amuleto_crawler': {'def': 'headwear/neck/charms/neck_amulet_spider.json', 'path': S('neck/amulet/spider/{s}/'), 'file': '{a}/bronze_green.png'},
+    'anel_fibra': {'def': 'arms/arms_hands_ring_stud.json', 'path': lambda b: f"arms/hands/ring/stud/{'thin' if b == 'female' else 'male'}/", 'file': '{a}.png', 'ramp': SILVER, 'led': '#ff8a3d'},
+})
 EARS = 'facial/earrings/stud/{s}/{a}.png'
 HEADSET = (42, 42, 51)
 
@@ -149,8 +178,12 @@ def headset(sheet_img, body):
 
 ICON_DIR = os.path.join(OUT, 'icons')
 # Região do quadro (de frente, andando, quadro 0) que vira o ícone de cada espaço; None = só a peça.
-HEAD_SLOTS = {'capuz_plantao', 'elmo_headset', 'coroa_sysadmin'}
-RINGS = {'anel_cobre', 'anel_token', 'sinete_root'}
+HEAD_SLOTS = {'capuz_plantao', 'elmo_headset', 'coroa_sysadmin', 'elmo_nasal', 'elmo_deploy_sexta', 'grande_elmo_datacenter'}
+RINGS = {'anel_cobre', 'anel_token', 'sinete_root', 'anel_fibra'}
+# Capas: ícone de costas (onde a capa aparece); botas de lado; luvas de frente, só uma mão de perto
+BACK_VIEW = {'capa_plantao', 'capa_legado', 'manto_mudancas', 'manto_cio'}
+SIDE_VIEW = {'botas_campo', 'botas_cano_alto', 'grevas_rack'}
+HAND_VIEW = {'luvas_antiestaticas', 'bracadeiras_velcro', 'manoplas_overclock'}
 
 
 def square(img, pad=1):
@@ -165,7 +198,13 @@ def square(img, pad=1):
 def icon(gid, sheet):
     """Ícone igual à peça vestida: o quadro de frente (andar, quadro 0) recortado."""
     y0 = 2 * FRAME  # linha "baixo" da animação de andar
+    if gid in BACK_VIEW:
+        return square(sheet.crop((0, 0, FRAME, FRAME)))
+    if gid in SIDE_VIEW:
+        return square(sheet.crop((0, 3 * FRAME, FRAME, 4 * FRAME)))
     piece = sheet.crop((0, y0, FRAME, y0 + FRAME))
+    if gid in HAND_VIEW:
+        return square(piece.crop((0, 0, FRAME // 2, FRAME)))
     if gid in HEAD_SLOTS:
         # Elmo, capuz e coroa sobre uma cabeça (sem ela, o rosto do elmo fica vazio)
         head = Image.open(os.path.join(SHEETS, 'head/heads/human/male/walk.png')).convert('RGBA').crop((0, y0, FRAME, y0 + FRAME))
@@ -213,6 +252,9 @@ EXTRAS = {
                      (THIN('feet/armour/plate/{s}/'), '{a}.png', GRAPHITE, None, True, 'feet/feet_armour.json'),
                      (THIN('arms/armour/plate/{s}/'), '{a}.png', GRAPHITE, '#e7c6ff', False, 'arms/arms_armour.json'),
                      (S('shoulders/legion/{s}/'), '{a}.png', GRAPHITE, '#e7c6ff', False, 'arms/shoulders/shoulders_legion.json')],
+    # Mantos: barra dourada bordada por cima da capa
+    'manto_mudancas': [(lambda b: 'cape/trim/', '{a}.png', GOLD, None, False, 'torso/cape/cape_trim.json')],
+    'manto_cio': [(lambda b: 'cape/trim/', '{a}.png', GOLD, '#fff1b0', False, 'torso/cape/cape_trim.json')],
     # Elmo-Headset: crista de LED azul em cima do elmo
     'elmo_headset': [(S('hat/accessory/crest/adult/'), '{a}.png', BLUE_PLASTIC, '#bff8ff', False, 'headwear/helmets/accessories/hat_accessory_crest.json')],
 }
@@ -248,6 +290,10 @@ def main():
             if cfg.get('headset'):
                 sheet = headset(sheet, body)
             sheet.save(os.path.join(OUT, f'gear__{gid}__{body}.png'), optimize=True)
+            if cfg.get('bg'):
+                # Parte de trás da capa (fica atrás do corpo)
+                back, _m = piece_sheet(cfg['bg'], cfg['file'], body)
+                recolor(back, cfg).save(os.path.join(OUT, f'gear__{gid}__bg__{body}.png'), optimize=True)
             if body == 'male':
                 icon(gid, sheet).save(os.path.join(ICON_DIR, f'gear__{gid}.png'), optimize=True)
             if missing:

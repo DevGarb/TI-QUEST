@@ -160,17 +160,24 @@ com sombra no chão) e quebra em cacos, respingos e poça da cor do líquido. Po
 "RPG potions 16x16" (Bonsaiheldin e Borka223, CC-BY-SA 3.0): o mesmo desenho na Botica, nos botões da arena,
 no chão quando cai do monstro, na mão e no ar.
 
-## Equipamentos (T60)
-Além da arma, o herói usa **elmo, armadura, amuleto e anel**, comprados com moedas no **Ferreiro** (um por espaço).
+## Equipamentos (T60, T75)
+Além da arma, o herói usa **elmo, armadura, luvas, botas, capa, amuleto e anel** (32 peças). O **Ferreiro é a loja**:
+compra com moedas e a peça vai para a mochila. **Vestir, tirar e trocar de arma é no Inventário** (tecla I).
 São recreativos como as moedas: valem só na arena e na caça. Código em `src/domain/gear.ts`.
-As peças vestidas **aparecem no herói** (vila e arena), em todas as animações: são camadas LPC adaptadas (T64).
+As peças vestidas **aparecem no herói** (vila e arena), em todas as animações: são camadas LPC adaptadas (T64);
+capa e botas do Ferreiro substituem a capa e o calçado da criação.
 
-| Espaço | Comum (40 moedas) | Rara (140) | Épica (320) |
+| Espaço | Comum | Rara | Épica |
 |---|---|---|---|
-| Elmo | Capuz do Plantão: +12 vida | Elmo-Headset: +25 vida, 3% menos dano | Coroa do Sysadmin: +35 vida, 4% menos dano, +5% poderes |
-| Armadura | Gibão de Cabo Trançado: 4% menos dano | Cota de Malha RJ45: 7% menos dano, +10 vida | Couraça do Rack: 11% menos dano, +20 vida |
-| Amuleto | Amuleto do Pendrive: +15 mana | Talismã do Cadeado: +25 mana, +0,5 mana/s | Relicário do Backup: +40 mana, +1 mana/s, +8% poderes |
-| Anel | Anel de Cobre Crimpado: +3% vel. de ataque | Anel do Token 2FA: +4% crítico, +5% vel. de ataque | Sinete do Root: +7% crítico, +8% vel. de ataque, +5% velocidade |
+| Elmo | Capuz do Plantão, Elmo Nasal do N1 | Elmo-Headset, Elmo do Deploy de Sexta | Coroa do Sysadmin, Grande Elmo do Data Center |
+| Armadura | Gibão de Cabo Trançado, Brigantina dos Patches | Cota de Malha RJ45, Loriga da Legião do Service Desk | Couraça do Rack |
+| Luvas | Luvas Antiestáticas | Braçadeiras de Velcro | Manoplas do Overclock |
+| Botas | Sandálias do Home Office, Botas do Técnico de Campo | Botas de Cano Alto do Cabeamento | Grevas do Rack |
+| Capa | Capa do Plantão | Capa do Sistema Legado, Manto do Comitê de Mudanças | Manto do CIO |
+| Amuleto | Amuleto do Pendrive, Cruz do Ping | Talismã do Cadeado, Estrela do Uptime 99,9% | Relicário do Backup, Amuleto do Web Crawler |
+| Anel | Anel de Cobre Crimpado, Anel de Fibra Óptica | Anel do Token 2FA | Sinete do Root |
+
+Comum: 1 bônus pequeno (30–80 moedas); rara: 2 (140–220); épica: 3 (320–420). Bônus exatos no Ferreiro e em `gear.ts`.
 
 Cada raridade é um **modelo diferente** de arma (LPC): Espada curta → **espada longa** → **espada de luz**;
 Lança → **lança longa** → **lança-dragão**; Arco → **arco recurvo** → **arco grande**; Maça → **mangual**.

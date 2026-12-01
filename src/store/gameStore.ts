@@ -8,7 +8,7 @@ import { SEED_GRIMOIRE } from '../domain/grimoireSeed';
 import { LEGACY_CLASS } from '../domain/classes';
 import { addLoot, ITEMS, STARTER_WALLET, type ItemId, type Loot, type Wallet } from '../domain/items';
 import { CLASS_WEAPONS, canUpgrade, pendingWeaponRewards, type Rarity } from '../domain/weapons';
-import { buyGear as buyGearRule, EMPTY_GEAR, equipGear as equipGearRule, GEAR, type GearId, type GearSet, type GearSlot } from '../domain/gear';
+import { buyGear as buyGearRule, EMPTY_GEAR, equipGear as equipGearRule, type GearId, type GearSet, type GearSlot } from '../domain/gear';
 import type { WeaponId } from '../domain/types';
 
 import { COMBAT_ATTRS, PDI_MILESTONE_POINTS, monthPoints, respecCost, sumAttrs, type CombatAttrs } from '../domain/attributes';
@@ -371,10 +371,9 @@ export const useGame = create<GameState>()(
         const w = walletOf(st.wallets, characterId);
         const bought = buyGearRule(gearOf(st.gear, characterId), w.gold, gearId);
         if (!bought) return false;
-        const slot = GEAR[gearId].slot;
-        const owned = bought.set.equipped[slot] ? bought.set : { ...bought.set, equipped: { ...bought.set.equipped, [slot]: gearId } };
+        // Comprar só põe na mochila: vestir é no Inventário
         set((s) => ({
-          gear: { ...s.gear, [characterId]: owned },
+          gear: { ...s.gear, [characterId]: bought.set },
           wallets: { ...s.wallets, [characterId]: { ...w, gold: w.gold - bought.cost } },
         }));
         return true;

@@ -334,7 +334,7 @@ function WorldScreen() {
       })()}
       {panel && (
         <PanelWindow title={PANEL_TITLES[panel]} onClose={() => setPanel(null)} wide={panel === 'grimorio' || panel === 'ficha' || panel === 'academia' || panel === 'inventario'}>
-          <PanelContent id={panel} characterId={active.id} mobs={mobs} onFight={(id) => startBattle(id, false)} onExam={(id) => { setPanel(null); setExam(id); }} onHunt={() => { setPanel(null); setBattle({ questId: '', practice: false, hunt: true }); }} onField={openField} />
+          <PanelContent id={panel} characterId={active.id} mobs={mobs} onOpen={(id) => setPanel(id)} onFight={(id) => startBattle(id, false)} onExam={(id) => { setPanel(null); setExam(id); }} onHunt={() => { setPanel(null); setBattle({ questId: '', practice: false, hunt: true }); }} onField={openField} />
         </PanelWindow>
       )}
       {battle?.hunt && (
@@ -410,7 +410,7 @@ function PanelWindow({ title, onClose, wide, children }: { title: string; onClos
   );
 }
 
-function PanelContent({ id, characterId, mobs, onFight, onExam, onHunt, onField }: { id: PanelId; characterId: string; mobs: Quest[]; onFight: (questId: string) => void; onExam: (examId: string) => void; onHunt: () => void; onField: () => void }) {
+function PanelContent({ id, characterId, mobs, onOpen, onFight, onExam, onHunt, onField }: { id: PanelId; characterId: string; mobs: Quest[]; onOpen: (id: PanelId) => void; onFight: (questId: string) => void; onExam: (examId: string) => void; onHunt: () => void; onField: () => void }) {
   switch (id) {
     case 'ficha':
       return <div className="font-sans"><CharacterProfile id={characterId} embedded /></div>;
@@ -423,7 +423,7 @@ function PanelContent({ id, characterId, mobs, onFight, onExam, onHunt, onField 
     case 'loja':
       return <ShopPanel characterId={characterId} />;
     case 'ferreiro':
-      return <SmithPanel characterId={characterId} />;
+      return <SmithPanel characterId={characterId} onInventory={() => onOpen('inventario')} />;
     case 'inventario':
       return <InventoryPanel characterId={characterId} />;
     case 'academia':
@@ -588,11 +588,11 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: () =>
   );
 }
 
-function SmithPanel({ characterId }: { characterId: string }) {
+/** Ferreiro: a loja da guilda. Compra peças e mostra as armas; vestir e trocar é no Inventário. */
+function SmithPanel({ characterId, onInventory }: { characterId: string; onInventory: () => void }) {
   const character = useGame((s) => s.characters.find((c) => c.id === characterId))!;
   const quests = useGame((s) => s.quests);
   const stored = useGame((s) => s.armory[characterId]);
-  const updateCharacter = useGame((s) => s.updateCharacter);
   const applyWeaponReward = useGame((s) => s.applyWeaponReward);
   const setWeaponRarityTest = useGame((s) => s.setWeaponRarityTest);
   const armory = stored ?? armoryOf({}, characterId);
@@ -603,9 +603,12 @@ function SmithPanel({ characterId }: { characterId: string }) {
 
   return (
     <div className="space-y-5">
-      <p className="text-[17px] text-parchment/85">
-        Os poderes vêm da sua classe; a arma muda o ataque básico. Missões validadas pelo Mestre deixam suas armas mais raras.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 flex-1 text-[17px] text-parchment/85">
+          Aqui você compra e melhora. Para vestir ou trocar de arma, abra o Inventário. Missões validadas pelo Mestre deixam suas armas mais raras.
+        </p>
+        <button type="button" onClick={onInventory} className="px-btn shrink-0 px-3 py-1 text-sm">Abrir Inventário (I)</button>
+      </div>
       <section>
         <h3 className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">Suas armas</h3>
         <ul className="mt-2 space-y-2">
@@ -639,19 +642,13 @@ function SmithPanel({ characterId }: { characterId: string }) {
                     </div>
                   )}
                 </div>
-                {on ? (
-                  <span className="shrink-0 rounded border border-gilt/60 px-2 py-0.5 font-tome text-xs text-gilt">Equipada</span>
-                ) : (
-                  <button onClick={() => { updateCharacter(characterId, { weapon: wid }); sound.play('equip', { vol: 0.6 }); setMsg(`${WEAPON_TYPES[wid].type} equipada.`); }} className="shrink-0 rounded border border-gilt/60 px-2.5 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
-                    Equipar
-                  </button>
-                )}
+                {on && <span className="shrink-0 rounded border border-gilt/60 px-2 py-0.5 font-tome text-xs text-gilt">Na mão</span>}
               </li>
             );
           })}
         </ul>
       </section>
-      <GearSection characterId={characterId} />
+      <GearSection characterId={characterId} onInventory={onInventory} />
       <section>
         <h3 className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">Melhorias de missões validadas</h3>
         {rewards.length === 0 ? (

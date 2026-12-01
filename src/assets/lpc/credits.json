@@ -449,6 +449,54 @@
   ]
  },
  {
+  "file": "cape/tattered/bg",
+  "authors": [
+   "Nila122",
+   "JaidynReiman"
+  ],
+  "licenses": [
+   "OGA-BY 3.0",
+   "CC-BY-SA 3.0",
+   "GPL 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-curly-hair-elven-ears-white-cape-with-blue-trim-and-more",
+   "https://opengameart.org/content/lpc-roman-armor"
+  ]
+ },
+ {
+  "file": "cape/tattered/fg",
+  "authors": [
+   "Nila122",
+   "JaidynReiman"
+  ],
+  "licenses": [
+   "OGA-BY 3.0",
+   "CC-BY-SA 3.0",
+   "GPL 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-curly-hair-elven-ears-white-cape-with-blue-trim-and-more",
+   "https://opengameart.org/content/lpc-roman-armor"
+  ]
+ },
+ {
+  "file": "cape/trim",
+  "authors": [
+   "bluecarrot16",
+   "JaidynReiman"
+  ],
+  "licenses": [
+   "OGA-BY 3.0",
+   "CC-BY-SA 3.0",
+   "GPL 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-curly-hair-elven-ears-white-cape-with-blue-trim-and-more",
+   "http://opengameart.org/content/lpc-clothing-updates"
+  ]
+ },
+ {
   "file": "facial/earrings/stud",
   "authors": [
    "bluecarrot16"
@@ -539,6 +587,41 @@
   ],
   "urls": [
    "https://opengameart.org/content/lpc-clothes-and-hair",
+   "https://opengameart.org/content/lpc-expanded-socks-shoes"
+  ]
+ },
+ {
+  "file": "feet/boots/rimmed",
+  "authors": [
+   "JaidynReiman"
+  ],
+  "licenses": [
+   "OGA-BY 3.0+",
+   "CC-BY 3.0+",
+   "GPL 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-kimono-relm",
+   "https://opengameart.org/content/lpc-expanded-socks-shoes"
+  ]
+ },
+ {
+  "file": "feet/sandals",
+  "authors": [
+   "Nila122",
+   "JaidynReiman",
+   "Matthew Krohn (makrohn)",
+   "Johannes Sjölund (wulax)"
+  ],
+  "licenses": [
+   "OGA-BY 3.0",
+   "CC-BY-SA 3.0",
+   "GPL 2.0",
+   "GPL 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-roman-armor",
+   "http://opengameart.org/content/lpc-clothing-updates",
    "https://opengameart.org/content/lpc-expanded-socks-shoes"
   ]
  },
@@ -750,6 +833,61 @@
    "OGA-BY 3.0",
    "CC-BY 3.0",
    "CC-BY 4.0",
+   "GPL 2.0",
+   "GPL 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-helmets",
+   "https://opengameart.org/content/lpc-expanded-hats-facial-helmets"
+  ]
+ },
+ {
+  "file": "hat/helmet/greathelm",
+  "authors": [
+   "bluecarrot16"
+  ],
+  "licenses": [
+   "OGA-BY 3.0",
+   "CC-BY 3.0",
+   "CC-BY 4.0",
+   "GPL 2.0",
+   "GPL 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-helmets",
+   "https://opengameart.org/content/lpc-expanded-hats-facial-helmets"
+  ]
+ },
+ {
+  "file": "hat/helmet/horned",
+  "authors": [
+   "bluecarrot16",
+   "Shaun Williams",
+   "Matthew Krohn (makrohn)",
+   "Johannes Sjölund (wulax)",
+   "Sander Frenken (castelonia)"
+  ],
+  "licenses": [
+   "CC-BY-SA 3.0",
+   "GPL 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-medieval-fantasy-character-sprites",
+   "https://opengameart.org/content/lpc-full-plate-golden-armor",
+   "https://opengameart.org/content/lpc-full-plate-golden-armor-0",
+   "https://opengameart.org/content/lpc-helmets-mega-pack",
+   "https://opengameart.org/content/lpc-expanded-hats-facial-helmets"
+  ]
+ },
+ {
+  "file": "hat/helmet/nasal",
+  "authors": [
+   "bluecarrot16"
+  ],
+  "licenses": [
+   "CC-BY 3.0",
+   "CC-BY 4.0",
+   "OGA-BY 3.0",
    "GPL 2.0",
    "GPL 3.0"
   ],
@@ -1125,6 +1263,18 @@
   ]
  },
  {
+  "file": "neck/amulet/cross",
+  "authors": [
+   "bluecarrot16"
+  ],
+  "licenses": [
+   "CC0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-jewelry"
+  ]
+ },
+ {
   "file": "neck/amulet/dangle",
   "authors": [
    "bluecarrot16",
@@ -1135,6 +1285,34 @@
   ],
   "urls": [
    "https://opengameart.org/content/dungeon-crawl-32x32-tiles",
+   "https://opengameart.org/content/cc0-jewelry-icons",
+   "https://opengameart.org/content/lpc-jewelry"
+  ]
+ },
+ {
+  "file": "neck/amulet/spider",
+  "authors": [
+   "bluecarrot16"
+  ],
+  "licenses": [
+   "CC0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-jewelry"
+  ]
+ },
+ {
+  "file": "neck/amulet/star",
+  "authors": [
+   "bluecarrot16",
+   "AntumDeluge",
+   "7Soul"
+  ],
+  "licenses": [
+   "CC0"
+  ],
+  "urls": [
+   "https://www.deviantart.com/7soul1/art/129892453",
    "https://opengameart.org/content/cc0-jewelry-icons",
    "https://opengameart.org/content/lpc-jewelry"
   ]
@@ -1277,6 +1455,24 @@
    "https://opengameart.org/content/lpc-combat-armor-for-women",
    "https://opengameart.org/content/lpc-clothing-updates",
    "https://opengameart.org/content/lpc-expanded-armor"
+  ]
+ },
+ {
+  "file": "torso/armour/legion",
+  "authors": [
+   "Napsio (Vitruvian Studio)",
+   "JaidynReiman",
+   "bluecarrot16",
+   "Nila122"
+  ],
+  "licenses": [
+   "OGA-BY 3.0",
+   "CC-BY-SA 3.0",
+   "GPL 2.0",
+   "GPL 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/lpc-roman-armor"
   ]
  },
  {

@@ -57,13 +57,15 @@ describe('bolsa, Botica e recompensas', () => {
     expect(useGame.getState().buyItem('char_isabelle', 'elixir')).toBe(false);
   });
 
-  it('equipamentos: compra com moedas, equipa no espaço vazio, troca e não vira XP', () => {
+  it('equipamentos: compra com moedas (vai para a mochila), veste no inventário, tira e não vira XP', () => {
     const ledger = useGame.getState().ledger.length;
     expect(useGame.getState().buyGear('char_isabelle', 'elmo_headset')).toBe(false); // 140 moedas, só tem 50
     expect(useGame.getState().buyGear('char_isabelle', 'capuz_plantao')).toBe(true);
     expect(useGame.getState().wallets.char_isabelle!.gold).toBe(10);
-    expect(gearOf(useGame.getState().gear, 'char_isabelle').equipped.elmo).toBe('capuz_plantao');
+    expect(gearOf(useGame.getState().gear, 'char_isabelle').equipped.elmo).toBeUndefined(); // comprar não veste
     expect(useGame.getState().buyGear('char_isabelle', 'capuz_plantao')).toBe(false);
+    expect(useGame.getState().equipGear('char_isabelle', 'elmo', 'capuz_plantao')).toBe(true);
+    expect(gearOf(useGame.getState().gear, 'char_isabelle').equipped.elmo).toBe('capuz_plantao');
     expect(useGame.getState().equipGear('char_isabelle', 'elmo', null)).toBe(true);
     expect(gearOf(useGame.getState().gear, 'char_isabelle').equipped.elmo).toBeUndefined();
     expect(useGame.getState().equipGear('char_isabelle', 'anel', 'sinete_root')).toBe(false); // não tem
