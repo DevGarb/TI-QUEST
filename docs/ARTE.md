@@ -105,6 +105,17 @@ Cada criatura é uma folha completa (corpo, cabeça, cauda/asas, roupa recolorid
 vampiro que suga a banda, processo zumbi, *watchdogs*) estão em `docs/ARENA.md`. O desenho antigo de
 `monsterArt.ts` só aparece enquanto a imagem carrega.
 
+### Poções e frascos
+Vêm do pacote **"RPG potions 16x16"** do OpenGameArt (Bonsaiheldin; frascos com máscara de líquido por Borka223;
+CC-BY-SA 3.0, créditos no jogo). O líquido é pintado na máscara com sombra e brilho:
+
+```
+python3 -I tools/build_potions.py <potions_9.png> src/assets/items
+```
+
+Vida = frasco redondo vermelho, Mana = garrafa azul, Elixir do Sysadmin = frasco grande âmbar e Frascos do
+Alquimista = Erlenmeyer na cor da raridade, com 3 quadros de espuma.
+
 ### Animações de combate
 | Arquivo | O que tem |
 |---|---|

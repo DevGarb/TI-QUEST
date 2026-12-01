@@ -291,7 +291,7 @@ export type ArenaEvent =
   | { t: 'cast'; powerId: string; x: number; y: number; tx: number; ty: number; color: string }
   | { t: 'nova'; x: number; y: number; r: number; color: string }
   | { t: 'cone'; x: number; y: number; dir: Vec; range: number; angle: number; color: string }
-  | { t: 'explode'; x: number; y: number; r: number; color: string }
+  | { t: 'explode'; x: number; y: number; r: number; color: string; /** Projétil que explodiu (frasco: respingos e cacos). */ kind?: string }
   | { t: 'strike'; x: number; y: number; r: number; color: string }
   | { t: 'dash'; x: number; y: number; tx: number; ty: number; color: string }
   | { t: 'heal'; x: number; y: number; amount: number }
@@ -1739,7 +1739,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
 
 function explode(s: ArenaState, p: Projectile) {
   const r = p.explode ?? 1;
-  s.events.push({ t: 'explode', x: p.x, y: p.y, r, color: p.color });
+  s.events.push({ t: 'explode', x: p.x, y: p.y, r, color: p.color, kind: p.kind });
   for (const e of [...s.enemies]) {
     if (dist(p, e) > r + e.r) continue;
     damageEnemy(s, e, p.damage, p.element, p.crit ? { crit: true } : {});

@@ -9,7 +9,8 @@ import { LPC_ANIM, LPC_DIR_ROW, LPC_FRAME, composeSheet, type LpcAnim } from './
 import { makeMonsterSheet, MONSTER_FRAME } from './monsterArt';
 import { makeMobSheet } from './pixelArt';
 import { shieldOf } from './weaponArt';
-import { bonkSheet, bubbleSheet, crackSheet, flareSheet, glyphSheet, leafSheet, potionSprite, puffSheet, slashSheet, sparkSheet, thrustSheet, weaponFrames, type Sheet } from './combatSprites';
+import { bonkSheet, bubbleSheet, crackSheet, flareSheet, glyphSheet, leafSheet, puffSheet, slashSheet, splashSheet, sparkSheet, thrustSheet, weaponFrames, type Sheet } from './combatSprites';
+import { flaskName, itemImage } from './itemArt';
 import { ATTACK_MOTION, heldPose, seqIndex, STAFF_CAST, type AttackMotion, type HeldPose } from './weaponMotion';
 import { handAt, hasLpcWeapon, loadWeapon, type WeaponSheets } from './lpcWeapons';
 import { CREATURE_IDS, creatureOfEnemy, creatureOfSummon, loadCreature, type Creature, type CreatureId } from './lpcMonsters';
@@ -45,6 +46,7 @@ export class ArenaRenderer {
     this.g = canvas.getContext?.('2d') ?? null;
     composeSheet(appearance).then((s) => (this.heroSheet = s)).catch(() => undefined);
     for (const id of CREATURE_IDS) this.creature(id);
+    itemImage('pocao_vida'); // começa a carregar poções e frascos (primeiro arremesso já com o desenho certo)
     this.resize();
   }
 
@@ -208,6 +210,10 @@ export class ArenaRenderer {
         g.fillRect(q.x - sc * 0.12, q.y - sc * 0.1 + bob, sc * 0.24, sc * 0.24);
         g.fillStyle = '#fff1b0';
         g.fillRect(q.x - sc * 0.06, q.y - sc * 0.06 + bob, sc * 0.07, sc * 0.07);
+      } else if (itemImage(p.kind)) {
+        // Poção caída do monstro: o mesmo frasco da Botica, balançando no chão
+        const w = sc * 0.55;
+        g.drawImage(itemImage(p.kind)!, q.x - w / 2, q.y - w * 0.75 + bob, w, w);
       } else {
         const c = ITEMS[p.kind].color;
         g.fillStyle = '#160d1c';
@@ -233,7 +239,8 @@ export class ArenaRenderer {
     for (const d of list) d.draw();
 
     this.drawFx(s.t, false);
-    for (const p of s.projectiles) this.projectile(p, now);
+    for (const p of s.projectiles) this.projectile(p, now, s.hero.weapon.rarity);
+    if (this.projLife.size > 200) for (const id of [...this.projLife.keys()]) if (!s.projectiles.some((p) => p.id === id)) this.projLife.delete(id);
     this.offscreenArrow(s, now);
   }
 
@@ -505,12 +512,15 @@ export class ArenaRenderer {
   private held(id: 'livro' | 'frascos', pose: HeldPose, hand: { x: number; y: number }, left: number, top: number, size: number, aim: number, now: number) {
     if (pose.hidden) return;
     const g = this.g!;
-    const sheet = weaponFrames(id, this.weaponKey.endsWith('epica') ? 'epica' : this.weaponKey.endsWith('rara') ? 'rara' : 'comum');
-    if (!sheet) return;
+    const rarity: Rarity = this.weaponKey.endsWith('epica') ? 'epica' : this.weaponKey.endsWith('rara') ? 'rara' : 'comum';
+    // Frasco: o mesmo frasco de laboratório da loja, com a espuma subindo no preparo. Livro: desenho próprio.
+    const img = id === 'frascos' ? itemImage(flaskName(rarity, pose.frame)) : null;
+    const sheet = id === 'livro' ? weaponFrames('livro', rarity) : null;
+    if (!img && !sheet) return;
     const k = size / LPC_FRAME;
     let x = left + hand.x * k;
     let y = top + hand.y * k;
-    let w = size * (id === 'livro' ? 0.3 : 0.26) * pose.scale;
+    let w = size * (id === 'livro' ? 0.3 : 0.3) * pose.scale;
     if (pose.float) {
       // Livro aberto flutuando à frente do peito, entre as mãos erguidas
       x = left + 32 * k + Math.cos(aim) * size * 0.2;
@@ -521,7 +531,8 @@ export class ArenaRenderer {
     g.save();
     g.translate(x, y);
     g.rotate(pose.tilt);
-    g.drawImage(sheet.c, Math.min(sheet.n - 1, pose.frame) * 32, 0, 32, 32, -w / 2, -w / 2, w, w);
+    if (img) g.drawImage(img, -w / 2, -w / 2, w, w);
+    else if (sheet) g.drawImage(sheet.c, Math.min(sheet.n - 1, pose.frame) * 32, 0, 32, 32, -w / 2, -w / 2, w, w);
     g.restore();
   }
 
@@ -540,7 +551,7 @@ export class ArenaRenderer {
 
   /** Beber poção: o frasco sai da mão real, sobe até a boca e inclina. */
   private potion(id: ItemId, t: number, hand: { x: number; y: number }, left: number, top: number, size: number, dir: keyof typeof LPC_DIR_ROW) {
-    const spr = potionSprite(id);
+    const spr = itemImage(id);
     if (!spr) return;
     const g = this.g!;
     const k = size / LPC_FRAME;
@@ -614,6 +625,14 @@ export class ArenaRenderer {
       case 'frascos':
         break;
     }
+  }
+
+  /** Frasco quebrando no chão: respingos, cacos e poça da cor do líquido. */
+  splashFx(x: number, y: number, r: number, _color: string, t: number) {
+    void _color;
+    const rarity: Rarity = this.weaponKey.endsWith('epica') ? 'epica' : this.weaponKey.endsWith('rara') ? 'rara' : 'comum';
+    const liquid = rarity === 'epica' ? '#c77dff' : rarity === 'rara' ? '#5ab0ff' : '#3fd0c9';
+    this.addFx({ sheet: splashSheet(liquid), x, y: y + 0.1, angle: 0, start: t, dur: 0.55, w: Math.max(1.6, r * 2.2), ground: true });
   }
 
   /** Bolhas da poção subindo em volta do herói. */
@@ -910,12 +929,35 @@ export class ArenaRenderer {
     g.fillRect(p.x + s * 0.55, p.y - s * 0.92 + bob, s * 0.1, s * 0.1);
   }
 
-  private projectile(pr: Projectile, now: number) {
+  /** Vida inicial de cada projétil (para o arco do frasco). */
+  private projLife = new Map<number, number>();
+
+  private projectile(pr: Projectile, now: number, rarity: Rarity) {
     const g = this.g!;
     const sc = this.cam.scale;
     const p = this.toScreen(pr.x, pr.y);
     const ang = Math.atan2(pr.vy, pr.vx);
     const r = pr.r * sc;
+    if (pr.owner === 'hero' && (pr.kind === 'frasco' || pr.kind === 'frasco_volatil')) {
+      const img = itemImage(flaskName(rarity, 1));
+      if (img) {
+        // Arremesso em parábola: sai da altura da mão, sobe e cai onde explode; sombra no chão.
+        if (!this.projLife.has(pr.id)) this.projLife.set(pr.id, pr.life);
+        const k = Math.max(0, Math.min(1, 1 - pr.life / this.projLife.get(pr.id)!));
+        const lift = (0.35 * (1 - k) + 1.2 * Math.sin(k * Math.PI)) * sc;
+        g.fillStyle = 'rgba(0,0,0,.3)';
+        g.beginPath();
+        g.ellipse(p.x, p.y + sc * 0.3, sc * 0.18 * (1 - k * 0.3), sc * 0.07, 0, 0, Math.PI * 2);
+        g.fill();
+        const w = sc * (pr.kind === 'frasco_volatil' ? 0.7 : 0.55);
+        g.save();
+        g.translate(p.x, p.y - lift);
+        g.rotate(now / 70);
+        g.drawImage(img, -w / 2, -w / 2, w, w);
+        g.restore();
+        return;
+      }
+    }
     g.save();
     g.translate(p.x, p.y);
     if (pr.kind === 'flecha' || pr.kind === 'virote' || pr.kind === 'flecha_perfurante' || pr.kind === 'rastreio' || pr.kind === 'rajada') {

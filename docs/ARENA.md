@@ -154,6 +154,10 @@ preparo, contato e acompanhamento, e o quadro de contato cai no mesmo instante d
 Conjurar poder: cajados, livro e frascos erguem as mãos (cajado simples LPC); as outras armas golpeiam.
 De manto (sem estocada no LPC), os cajados atacam com o movimento de conjurar.
 Poções: o frasco sai da mão real, sobe até a boca e inclina; bolhas da cor da poção sobem em volta do herói.
+Frascos do Alquimista (T67): o Erlenmeyer fica na mão, espuma no preparo, é arremessado em **parábola** (girando,
+com sombra no chão) e quebra em cacos, respingos e poça da cor do líquido. Poções e frascos usam o pacote
+"RPG potions 16x16" (Bonsaiheldin e Borka223, CC-BY-SA 3.0): o mesmo desenho na Botica, nos botões da arena,
+no chão quando cai do monstro, na mão e no ar.
 
 ## Equipamentos (T60)
 Além da arma, o herói usa **elmo, armadura, amuleto e anel**, comprados com moedas no **Ferreiro** (um por espaço).

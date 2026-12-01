@@ -26,6 +26,7 @@ import { AttributesPanel, ExamsSection, MonthCheckin, RespecSection, SkillsPanel
 import { HUNT_RULES } from '../domain/skills';
 import { allExams } from '../store/gameStore';
 import WeaponIcon from '../components/WeaponIcon';
+import ItemIcon from '../components/ItemIcon';
 import GearSection from './GearPanel';
 import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponStats } from '../domain/weapons';
 
@@ -662,7 +663,7 @@ function ShopPanel({ characterId }: { characterId: string }) {
           <li key={it.id} className="flex items-center justify-between gap-3 py-3">
             <div className="flex min-w-0 items-center gap-3">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-gilt/40 bg-black/30">
-                <span className="h-5 w-4 rounded-b-md border-2 border-[#160d1c]" style={{ background: it.color }} />
+                <ItemIcon item={it.id} size={32} />
               </span>
               <div className="min-w-0">
                 <p className="font-tome text-sm font-bold text-parchment">{it.name} <span className="font-fell text-xs text-parchment/60">· na bolsa: {wallet.items[it.id]}</span></p>

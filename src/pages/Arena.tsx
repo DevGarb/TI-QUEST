@@ -12,6 +12,7 @@ import { isUnlocked, powerById, powersOf, type Power } from '../domain/powers';
 import type { Character, Quest } from '../domain/types';
 import PowerIcon from '../components/PowerIcon';
 import WeaponIcon from '../components/WeaponIcon';
+import ItemIcon from '../components/ItemIcon';
 import { RARITY_COLOR, RARITY_LABEL, equippedWeapon, weaponStats } from '../domain/weapons';
 import { ArenaRenderer } from '../game/arenaRenderer';
 import { BattleVfx } from '../game/battleVfx';
@@ -355,8 +356,14 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           break;
         }
         case 'explode':
-          fx.ringPx(at(e.x, e.y), e.color, e.r * sc, 400, 3);
-          fx.burst(at(e.x, e.y), e.color, 22, 240);
+          if (e.kind === 'frasco' || e.kind === 'frasco_volatil') {
+            // Frasco quebrando: cacos, respingos e poça do líquido (arenaRenderer.splashFx)
+            r.splashFx(e.x, e.y, e.r, e.color, s.t);
+            fx.burst(at(e.x, e.y - 0.2), e.color, 10, 160, 3);
+          } else {
+            fx.ringPx(at(e.x, e.y), e.color, e.r * sc, 400, 3);
+            fx.burst(at(e.x, e.y), e.color, 22, 240);
+          }
           break;
         case 'strike':
           if (e.color === '#ff3b3b') {
@@ -587,7 +594,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
             title={`${it.name}: ${it.effect} (tecla ${it.key})`}
             aria-label={`${it.name}, ${hud?.items[it.id] ?? 0} na bolsa`}
           >
-            <PotionGlyph color={it.color} />
+            <ItemIcon item={it.id} size={28} />
             <span className="absolute bottom-0 right-1 font-tome text-[11px] font-bold text-parchment">{hud?.items[it.id] ?? 0}</span>
             {!TOUCH && <span className="absolute left-1 top-0 font-tome text-[9px] text-parchment/50">{it.key}</span>}
           </button>
@@ -778,17 +785,6 @@ function SkillButton({ power, index, level, practice, hud, state, onCast }: { po
   );
 }
 
-function PotionGlyph({ color }: { color: string }) {
-  return (
-    <svg viewBox="0 0 16 16" className="h-7 w-7 [image-rendering:pixelated]" aria-hidden shapeRendering="crispEdges">
-      <rect x="6" y="1" width="4" height="2" fill="#9a6a36" />
-      <rect x="6" y="3" width="4" height="2" fill="#cfe6ff" />
-      <rect x="3" y="5" width="10" height="9" fill="#160d1c" />
-      <rect x="4" y="6" width="8" height="7" fill={color} />
-      <rect x="5" y="7" width="2" height="2" fill="#ffffff" opacity=".7" />
-    </svg>
-  );
-}
 
 function Overlay({ children }: { children: ReactNode }) {
   return (

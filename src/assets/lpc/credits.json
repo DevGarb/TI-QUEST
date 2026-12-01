@@ -823,6 +823,19 @@
   ]
  },
  {
+  "file": "items/potions",
+  "authors": [
+   "Bonsaiheldin",
+   "Borka223"
+  ],
+  "licenses": [
+   "CC-BY-SA 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/rpg-potions-16x16"
+  ]
+ },
+ {
   "file": "legs/pants/male",
   "authors": [
    "bluecarrot16",

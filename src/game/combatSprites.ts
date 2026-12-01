@@ -4,13 +4,12 @@
  * - Quadros do livro (folheando) e do frasco (borbulhando). As outras armas são camadas LPC (lpcWeapons.ts).
  * - Rastros dos golpes: arco da espada/maça, varrida pesada do martelo, estocada da lança.
  * - Impactos: faíscas, pancada, rachadura no chão, fumaça, glifos de código, folhas, clarão do orbe.
- * - Poções na mão e bolhas ao beber.
+ * - Frasco quebrando (respingos, cacos e poça) e bolhas ao beber. As poções vêm de itemArt.ts.
  *
  * Tudo em cache. Sem canvas 2D (testes), as funções devolvem null e o jogo segue sem desenhar.
  */
-import type { ItemId } from '../domain/items';
 import type { Rarity } from '../domain/weapons';
-import { bookPaint, disc, flaskPaint, makeCanvas, outline, px, type G } from './weaponArt';
+import { bookPaint, disc, makeCanvas, outline, px, type G } from './weaponArt';
 
 export type Sheet = { c: HTMLCanvasElement; fw: number; fh: number; n: number };
 
@@ -43,15 +42,15 @@ function rng(seed: number) {
 
 /* ───────────────────────── quadros das armas ───────────────────────── */
 
-/** Quadros dos objetos segurados (o resto das armas vem do LPC, ver lpcWeapons.ts). */
-export const HELD_FRAMES = { livro: 4, frascos: 3 } as const;
+/** Quadros dos objetos segurados (o resto das armas vem do LPC, ver lpcWeapons.ts; frascos em itemArt.ts). */
+export const HELD_FRAMES = { livro: 4 } as const;
 
 /**
- * Folha de quadros 32×32 do livro (0 aberto, 1–3 página virando) ou do frasco (0–2 espuma subindo).
+ * Folha de quadros 32×32 do livro (0 aberto, 1–3 página virando).
  */
 export function weaponFrames(id: keyof typeof HELD_FRAMES, rarity: Rarity): Sheet | null {
   const n = HELD_FRAMES[id];
-  return build(`w:${id}:${rarity}`, 32, 32, n, (g, i) => (id === 'livro' ? bookPaint(g, rarity, i) : flaskPaint(g, rarity, i)), true);
+  return build(`w:${id}:${rarity}`, 32, 32, n, (g, i) => bookPaint(g, rarity, i), true);
 }
 
 /* ───────────────────────── rastros dos golpes ───────────────────────── */
@@ -266,38 +265,44 @@ export function flareSheet(color: string): Sheet | null {
 
 /* ───────────────────────── poções ───────────────────────── */
 
-/** Frasco 16×16 de cada poção: Vida (redonda), Mana (alta) e Elixir do Sysadmin (âmbar com terminal). */
-export function potionSprite(id: ItemId): HTMLCanvasElement | null {
-  const s = build(`potion:${id}`, 16, 16, 1, (g) => {
-    if (id === 'pocao_vida') {
-      px(g, '#9a6a36', 6, 1, 4, 2);
-      px(g, '#dfeefa', 7, 3, 2, 2);
-      disc(g, '#dfeefa', 8, 10, 5);
-      disc(g, '#ff5a6e', 8, 11, 4);
-      px(g, '#ffd0d6', 6, 8, 1, 1);
-      px(g, '#ffd0d6', 9, 8, 1, 1);
-      px(g, '#ffd0d6', 6, 9, 4, 1);
-      px(g, '#ffd0d6', 7, 10, 2, 1);
-    } else if (id === 'pocao_mana') {
-      px(g, '#9a6a36', 6, 0, 4, 2);
-      px(g, '#dfeefa', 7, 2, 2, 3);
-      px(g, '#dfeefa', 5, 5, 6, 10);
-      px(g, '#5a9bff', 6, 7, 4, 7);
-      px(g, '#ffffff', 7, 9, 2, 1);
-      px(g, '#ffffff', 7, 8, 1, 3);
-    } else {
-      px(g, '#c9a24a', 5, 0, 6, 2);
-      px(g, '#dfeefa', 7, 2, 2, 2);
-      px(g, '#c9a24a', 4, 4, 8, 1);
-      px(g, '#ffd36b', 4, 5, 8, 10);
-      px(g, '#1c1c28', 5, 8, 6, 4);
-      px(g, '#5bff8f', 6, 9, 1, 1);
-      px(g, '#5bff8f', 7, 10, 1, 1);
-      px(g, '#5bff8f', 6, 11, 1, 1);
-      px(g, '#5bff8f', 8, 11, 2, 1);
-    }
-  }, true);
-  return s?.c ?? null;
+/**
+ * Frasco quebrando (48×32, 6 quadros): clarão, cacos de vidro voando, respingos do líquido em arco e uma
+ * poça que se espalha no chão e some.
+ */
+export function splashSheet(color: string): Sheet | null {
+  const rnd = rng(907);
+  const drops = Array.from({ length: 10 }, () => ({ a: rnd() * Math.PI * 2, v: 8 + rnd() * 12, up: 4 + rnd() * 7 }));
+  const shards = Array.from({ length: 7 }, () => ({ a: rnd() * Math.PI * 2, v: 12 + rnd() * 10, up: 6 + rnd() * 6 }));
+  return build(`splash:${color}`, 48, 32, 6, (g, i) => {
+    const t = (i + 1) / 6;
+    // Poça (achatada, no chão)
+    const rx = Math.round(4 + t * 14);
+    const ry = Math.max(2, Math.round(rx * 0.38));
+    g.globalAlpha = i < 4 ? 0.85 : 0.85 - (i - 3) * 0.3;
+    for (let y = -ry; y <= ry; y++)
+      for (let x = -rx; x <= rx; x++) {
+        const d = (x * x) / (rx * rx) + (y * y) / (ry * ry);
+        if (d > 1) continue;
+        px(g, d > 0.7 ? '#160d1c' : d < 0.25 ? '#ffffff' : color, 24 + x, 24 + y);
+      }
+    g.globalAlpha = 1;
+    if (i === 0) disc(g, '#ffffff', 24, 18, 4);
+    // Respingos subindo e caindo
+    if (i < 5)
+      for (const d of drops) {
+        const x = Math.round(24 + Math.cos(d.a) * d.v * t);
+        const y = Math.round(22 + Math.sin(d.a) * d.v * t * 0.4 - d.up * Math.sin(t * Math.PI));
+        px(g, color, x, y, 2, 2);
+        px(g, '#ffffff', x, y, 1, 1);
+      }
+    // Cacos de vidro (claros) voando mais longe
+    if (i < 5)
+      for (const sh of shards) {
+        const x = Math.round(24 + Math.cos(sh.a) * sh.v * t);
+        const y = Math.round(22 + Math.sin(sh.a) * sh.v * t * 0.4 - sh.up * Math.sin(t * Math.PI));
+        px(g, i % 2 ? '#cfe6ff' : '#ffffff', x, y, i % 2 ? 1 : 2, i % 2 ? 2 : 1);
+      }
+  });
 }
 
 /** Bolhas da poção subindo em volta do herói (16×24, 4 quadros). */

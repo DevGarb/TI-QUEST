@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { weaponSprite, WEAPON_SIZE, type WeaponArtId } from '../game/weaponArt';
 import { weaponIconUrl } from '../game/lpcIcons';
+import { flaskName, itemUrl } from '../game/itemArt';
 import type { Rarity } from '../domain/weapons';
 
 /** Ícone da arma: o próprio sprite LPC que aparece na mão do herói (livro e frascos: desenho próprio). */
 export default function WeaponIcon({ weapon, rarity = 'comum', size = 32, className = '' }: { weapon: WeaponArtId; rarity?: Rarity; size?: number; className?: string }) {
-  const url = weaponIconUrl(weapon, rarity);
+  // Frascos: o mesmo frasco de laboratório que vai na mão e é arremessado
+  const url = weapon === 'frascos' ? itemUrl(flaskName(rarity)) : weaponIconUrl(weapon, rarity);
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (url) return;
