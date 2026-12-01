@@ -64,6 +64,9 @@ https://claude.ai/artifact/VEq9x5AZvRmr6cBgiC6u6U (privado do usuário).
    com faísca de bloqueio.
 3. **Branch no repositório principal**: só quando o usuário pedir (precisa de acesso de escrita; nome sugerido
    `feat/equipamentos-e-combate-lpc`). Antes, `git fetch upstream main` e conferir conflitos com `X-Danilo`.
+   Em 01/12/2026 a junção simulada com `upstream/X-Danilo` (PDI e missões) dá **8 trechos em conflito** em 4 arquivos:
+   `World.tsx` (5), `CharacterProfile.tsx`, `Dashboard.tsx` e `gameStore.ts` (1 cada). São acréscimos dos dois lados
+   no mesmo lugar (ex.: modo teste aqui, `actorOf` da sessão lá): manter os dois. `upstream/main` não mudou.
 4. **Balanceamento** dos bônus com o conjunto completo de 7 peças (D22, no piloto). Os testes limitam a soma.
 5. Atualizar a descrição do PR #1 no fork quando houver mudanças grandes.
 
