@@ -460,5 +460,60 @@
   "ms": 1,
   "loop": false,
   "backForth": false
+ },
+ "arrow_hero": {
+  "fw": 20,
+  "fh": 7,
+  "ax": 10,
+  "ay": 3,
+  "n": 1,
+  "dirs": 1,
+  "ms": 1,
+  "loop": false,
+  "backForth": false
+ },
+ "arrow_paper": {
+  "fw": 20,
+  "fh": 7,
+  "ax": 10,
+  "ay": 3,
+  "n": 1,
+  "dirs": 1,
+  "ms": 1,
+  "loop": false,
+  "backForth": false
+ },
+ "bolt_hero": {
+  "fw": 15,
+  "fh": 7,
+  "ax": 7,
+  "ay": 3,
+  "n": 1,
+  "dirs": 1,
+  "ms": 1,
+  "loop": false,
+  "backForth": false
+ },
+ "bolt_red": {
+  "fw": 15,
+  "fh": 7,
+  "ax": 7,
+  "ay": 3,
+  "n": 1,
+  "dirs": 1,
+  "ms": 1,
+  "loop": false,
+  "backForth": false
+ },
+ "bolt_brass": {
+  "fw": 15,
+  "fh": 7,
+  "ax": 7,
+  "ay": 3,
+  "n": 1,
+  "dirs": 1,
+  "ms": 1,
+  "loop": false,
+  "backForth": false
  }
 }

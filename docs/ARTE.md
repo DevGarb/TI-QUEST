@@ -168,6 +168,7 @@ formas do aviso; `shieldHit` = escudo segurou/quebrou).
 | Zonas | runas girando (Loop, Base de Conhecimento), névoa (Consulta Lenta, Névoa da Latência), nuvem com raios (Tempestade de Pacotes), flechas caindo e cravando (Chuva de Flechas), vórtice (Singularidade) |
 | Ondas e golpes | terremoto com pedras (Merge Sísmico), corte em arco na cor do poder (cones), raios caindo (Grande Automação, Tempestade na Nuvem, Sobrecarga), cura e brilhos na conjuração |
 | Reforços | mãos em chamas (Forja), brilhos (Regressão, Elixir, Visão), faíscas (Sobrecarga), cura contínua (Mesh) |
+| Projéteis | flecha e virote em pixel (penas na cor do dono; a Impressora atira flechas com folha de papel), girados na direção do voo, na altura da mão e com sombra; magia de monstro vira orbe com rastro |
 | Chefes | o golpe sai do chão em onda, no formato do aviso: ossos, pedras com lava, gelo, pregos, espinhos de sangue, presas, faíscas de glitch |
 
 ### Licença e créditos (obrigatório)

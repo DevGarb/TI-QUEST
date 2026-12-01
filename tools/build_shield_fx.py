@@ -12,6 +12,7 @@ Peças (cada uma vira <nome>.png e uma entrada em fx.json, junto dos efeitos do 
   shards                     cacos do escudo quebrando (4 variações lado a lado, 1 linha)
   bone                       presas de osso brotando do chão (5 quadros) — golpes do esqueleto (Impressora Fantasma)
   rock_spike                 estalagmites de pedra com lava brotando do chão (5 quadros) — Colosso 503
+  arrow_*/bolt_*             flechas e virotes (apontando para a direita), com as penas na cor do dono
 """
 import json
 import math
@@ -286,7 +287,58 @@ def fang():
     return im, meta
 
 
+
+def missile(length, head, fletch, shaft='#8a5a2b', thick=False, paper=False):
+    """Flecha/virote em pixel, deitado apontando para a direita (âncora no meio)."""
+    H = 7
+    W = length
+    im = Image.new('RGBA', (W, H))
+    px = im.load()
+    out = hexc('#1a120c')
+    sh, sh_d = hexc(shaft), mix(hexc(shaft), hexc('#000000'), 0.35)
+    st, st_l = hexc(head), mix(hexc(head), (255, 255, 255, 255), 0.55)
+    fl, fl_d = hexc(fletch), mix(hexc(fletch), hexc('#000000'), 0.3)
+    cy = 3
+    # Haste (1 ou 2 px)
+    for x in range(3, W - 4):
+        px[x, cy] = sh
+        if thick:
+            px[x, cy + 1] = sh_d
+    # Ponta de aço (triângulo)
+    for i, x in enumerate(range(W - 5, W - 1)):
+        h = 1 if i < 2 else 0
+        for y in range(cy - h, cy + h + 1 + (1 if thick and i < 3 else 0)):
+            px[x, y] = st_l if y < cy else st
+    px[W - 1, cy] = st_l
+    # Penas em V
+    for i in range(4):
+        px[i + 1, cy - 1 - (i % 2 == 0)] = fl
+        px[i + 1, cy + 1 + (1 if thick else 0) + (i % 2 == 0)] = fl_d
+        px[i + 1, cy - 1] = fl
+        px[i + 1, cy + 1 + (1 if thick else 0)] = fl_d
+    if paper:
+        # Folha de papel presa na haste (a Impressora atira o que imprime)
+        for y in range(0, 6):
+            for x in range(W // 2 - 2, W // 2 + 2):
+                px[x, y] = hexc('#f4f1e8') if (x + y) % 5 else hexc('#c9c3b2')
+    # Contorno
+    base = im.copy()
+    bp = base.load()
+    for y in range(H):
+        for x in range(W):
+            if bp[x, y][3]:
+                continue
+            if any(0 <= x + dx < W and 0 <= y + dy < H and bp[x + dx, y + dy][3] for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                px[x, y] = (out[0], out[1], out[2], 170)
+    return im, {'fw': W, 'fh': H, 'ax': W // 2, 'ay': cy, 'n': 1, 'dirs': 1, 'ms': 1, 'loop': False, 'backForth': False}
+
+
 PIECES = {
+    'arrow_hero': lambda: missile(20, '#cfd6e0', '#9cc9ff'),
+    'arrow_paper': lambda: missile(20, '#cfd6e0', '#f4f1e8', paper=True),
+    'bolt_hero': lambda: missile(15, '#d8dee8', '#c6ff5e', shaft='#5a3a1e', thick=True),
+    'bolt_red': lambda: missile(15, '#b8bcc8', '#d12b4a', shaft='#4a2a18', thick=True),
+    'bolt_brass': lambda: missile(15, '#ffd36b', '#b066ff', shaft='#6a4a20', thick=True),
     'bone': bone,
     'rock_spike': rock,
     'thorn': thorn,

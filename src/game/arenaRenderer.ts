@@ -957,6 +957,8 @@ export class ArenaRenderer {
     const p = this.toScreen(pr.x, pr.y);
     const ang = Math.atan2(pr.vy, pr.vx);
     const r = pr.r * sc;
+    // Flechas, virotes e magias de monstro com sprite (spellFx.ts)
+    if (this.spells.projectile(this.view(), pr, now)) return;
     if (pr.owner === 'hero' && (pr.kind === 'frasco' || pr.kind === 'frasco_volatil')) {
       const img = itemImage(flaskName(rarity, 1));
       if (img) {

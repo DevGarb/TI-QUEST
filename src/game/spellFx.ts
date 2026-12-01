@@ -6,7 +6,7 @@
  * Densidade: 1 pixel do sprite = escala/32 na tela, a mesma dos heróis LPC.
  */
 import manifest from '../assets/fx/fx.json';
-import type { ArenaEvent, ArenaState, Shape, Zone } from '../domain/arena';
+import type { ArenaEvent, ArenaState, Projectile, Shape, Zone } from '../domain/arena';
 
 export type FxName = keyof typeof manifest;
 type Meta = { fw: number; fh: number; ax: number; ay: number; n: number; dirs: number; ms: number; loop: boolean; backForth: boolean };
@@ -81,6 +81,20 @@ const ERUPTION: Record<string, { name: FxName; spacing: number; size: number; li
 
 /** Espinhos que sobem e ficam (toca a subida uma vez e para no último quadro). */
 const SPIKES = new Set<FxName>(['bone', 'rock_spike', 'thorn', 'fang']);
+
+/** Projéteis com sprite: flechas e virotes seguem a arma de quem atira (arco, besta); magias viram orbe. */
+const MISSILE: Record<string, { name: FxName; scale: number; glow?: boolean }> = {
+  // Monstros (pelo tipo do chefe que atira)
+  'enemy:impressora': { name: 'arrow_paper', scale: 1.15 },
+  'enemy:esquecido': { name: 'bolt_red', scale: 1.2 },
+  // Herói e invocações
+  flecha: { name: 'arrow_hero', scale: 1.1 },
+  flecha_perfurante: { name: 'arrow_hero', scale: 1.35, glow: true },
+  virote: { name: 'bolt_hero', scale: 1.15 },
+  rastreio: { name: 'bolt_hero', scale: 1.25, glow: true },
+  rajada: { name: 'bolt_hero', scale: 1.05, glow: true },
+  automato: { name: 'bolt_brass', scale: 1.1 },
+};
 
 /** Visual do escudo de cada poder. */
 const SHIELD: Record<string, { dome: FxName; ring?: FxName; extra?: 'flames' | 'wall' | 'pcb' | 'halo'; spark: string }> = {
@@ -472,6 +486,59 @@ export class SpellFx {
       this.sprite(v, 'shards', p.x + p.vx * el, p.y + p.vy * el, p.frame, 1.4, { lift: z, alpha: 1 - el / p.life });
       void m;
     }
+  }
+
+  /* ───────────────────────── projéteis ───────────────────────── */
+
+  /** Desenha o quadro inteiro de um sprite centrado em (px, py) na tela, girado. */
+  private spun(v: View, name: FxName, px: number, py: number, frame: number, scale: number, angle: number, o: { tint?: string; alpha?: number; blend?: GlobalCompositeOperation } = {}) {
+    const m = META[name];
+    const src = this.source(name, o.tint);
+    if (!src) return;
+    const k = (v.scale / 32) * scale;
+    const g = v.g;
+    g.save();
+    g.globalAlpha *= o.alpha ?? 1;
+    if (o.blend) g.globalCompositeOperation = o.blend;
+    g.translate(px, py);
+    g.rotate(angle);
+    g.drawImage(src, frame * m.fw, 0, m.fw, m.fh, -(m.fw * k) / 2, -(m.fh * k) / 2, m.fw * k, m.fh * k);
+    g.restore();
+  }
+
+  /**
+   * Flechas, virotes e magias dos monstros com sprite, na altura da mão (o motor guarda o projétil 0,3 casa
+   * acima do chão) e com sombra no chão. Devolve false quando o tipo usa o desenho antigo do renderer.
+   */
+  projectile(v: View, pr: Projectile, now: number): boolean {
+    const key = pr.owner === 'enemy' ? `enemy:${pr.kind}` : pr.kind;
+    const spec = MISSILE[key];
+    const orb = !spec && pr.owner === 'enemy';
+    if (!spec && !orb) return false;
+    if (!this.ready(spec ? spec.name : 'orb')) return false;
+    const g = v.g;
+    const ground = v.toScreen(pr.x, pr.y + 0.32);
+    const p = v.toScreen(pr.x, pr.y - 0.22);
+    const ang = Math.atan2(pr.vy, pr.vx);
+    const speed = Math.hypot(pr.vx, pr.vy) || 1;
+    const back = { x: -pr.vx / speed, y: -pr.vy / speed };
+    // Sombra no chão
+    g.fillStyle = 'rgba(0,0,0,.28)';
+    g.beginPath();
+    g.ellipse(ground.x, ground.y, v.scale * 0.16, v.scale * 0.05, 0, 0, Math.PI * 2);
+    g.fill();
+    if (orb) {
+      // Orbe de magia na cor do monstro, com rastro
+      const f = Math.floor(now / 100) % META.orb.n;
+      for (let i = 3; i >= 1; i--) this.spun(v, 'orb', p.x + back.x * v.scale * 0.22 * i, p.y + back.y * v.scale * 0.22 * i, f, 0.9 - i * 0.15, 0, { tint: pr.color, alpha: 0.35 / i, blend: 'lighter' });
+      this.spun(v, 'orb', p.x, p.y, f, 1, now / 300, { tint: pr.color, blend: 'lighter' });
+      return true;
+    }
+    // Rastro curto de velocidade e brilho dos poderes
+    for (let i = 1; i <= 2; i++) this.spun(v, spec!.name, p.x + back.x * v.scale * 0.2 * i, p.y + back.y * v.scale * 0.2 * i, 0, spec!.scale, ang, { alpha: 0.22 / i });
+    if (spec!.glow) this.spun(v, 'orb', p.x - back.x * v.scale * 0.12, p.y - back.y * v.scale * 0.12, Math.floor(now / 100) % META.orb.n, 0.45, 0, { tint: pr.color, alpha: 0.3, blend: 'lighter' });
+    this.spun(v, spec!.name, p.x, p.y, 0, spec!.scale, ang);
+    return true;
   }
 
   /* ───────────────────────── zonas no chão ───────────────────────── */
