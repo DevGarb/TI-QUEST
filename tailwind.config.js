@@ -17,7 +17,10 @@ export default {
       fontFamily: {
         display: ['Orbitron', 'system-ui', 'sans-serif'],
         sans: ['Inter', 'system-ui', 'sans-serif'],
-        tome: ['"Cinzel Decorative"', 'Georgia', 'serif'],
+        // Rótulos, botões e números do jogo: pixel art legível
+        tome: ['"Pixelify Sans"', '"Cinzel Decorative"', 'Georgia', 'serif'],
+        // Títulos: gótica pixelada (manuscrito medieval em pixel)
+        gothic: ['"Jacquarda Bastarda 9"', '"Cinzel Decorative"', 'Georgia', 'serif'],
         fell: ['"IM Fell English"', 'Georgia', 'serif'],
         signature: ['"Pinyon Script"', 'cursive'],
       },

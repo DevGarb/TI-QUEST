@@ -24,12 +24,20 @@ const SCENES: Record<Exclude<Ambience, null>, [string, number][]> = {
 
 type Opts = { vol?: number; rate?: number; delay?: number };
 
+function dataUrlBytes(url: string): ArrayBuffer {
+  const b64 = url.slice(url.indexOf(',') + 1);
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+
 class SoundSystem {
-  private ctx: AudioContext | null = null;
+  ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private ambBus: GainNode | null = null;
-  private buffers = new Map<string, AudioBuffer | null>();
+  buffers = new Map<string, AudioBuffer | null>();
   private last = new Map<string, number>();
   private loops = new Map<string, { src: AudioBufferSourceNode; gain: GainNode }>();
   private scene: Ambience = null;
@@ -105,7 +113,9 @@ class SoundSystem {
     const url = URLS.get(name);
     if (!url || !this.ctx) return null;
     try {
-      const data = await (await fetch(url)).arrayBuffer();
+      // Versão num arquivo só: o som vem embutido (data:). Decodifica direto, sem fetch (a página publicada
+      // bloqueia fetch para esse tipo de endereço).
+      const data = url.startsWith('data:') ? dataUrlBytes(url) : await (await fetch(url)).arrayBuffer();
       const buf = await this.ctx.decodeAudioData(data);
       this.buffers.set(name, buf);
       return buf;
@@ -189,3 +199,6 @@ class SoundSystem {
 }
 
 export const sound = new SoundSystem();
+
+/** Diagnóstico (só no modo de teste): quantos sons carregaram e o estado do áudio do navegador. */
+if (import.meta.env.VITE_MODO_TESTE === '1' && typeof window !== 'undefined') (window as unknown as { __tiquestSom: unknown }).__tiquestSom = sound;

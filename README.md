@@ -34,6 +34,8 @@ npm run dev        # http://localhost:3000
   o arco puxa a corda, a besta dá coice, o livro folheia), com o dano saindo no instante do contato; beber poção tem animação.
 - **Monstros LPC animados com referência de TI**: bug = inseto alado, rato de almoxarifado, vampira que suga a banda,
   processo zumbi, minotauro do labirinto das integrações; invocações (golem, autômato, lobos) também animadas.
+- **Inventário** (tecla I): o herói ao vivo com tudo o que veste, espaços de equipamento e mochila por categoria
+  (armas, armaduras, acessórios, poções). Menus e janelas em pixel art medieval (Golden UI, ícones da Kyrise).
 - **Sons**: cada arma e cada criatura com som próprio, ambiente noturno na vila e de masmorra na arena, botão de som.
 - **Equipamentos na pegada medieval da TI**: elmo, armadura, amuleto e anel (Elmo-Headset, Cota de Malha RJ45,
   Relicário do Backup, Sinete do Root…) comprados com moedas no Ferreiro; armas com desenho próprio por raridade.
@@ -67,6 +69,7 @@ React 18 · TypeScript (strict) · Vite 6 · Tailwind 3 · Zustand 5 · three.js
 
 ## Créditos
 
+Interface: Golden UI (Michele "Buch" Bucelli, CC-BY-SA 3.0) e ícones da Kyrise (CC-BY 4.0).
 Poções e frascos do pacote "RPG potions 16x16" (Bonsaiheldin e Borka223, CC-BY-SA 3.0). Golem (William.Thompsonj),
 besouro (Redshrike) e morcego (Evert) do OpenGameArt. Sons de pacotes CC0 do OpenGameArt (rubberduck, artisticdude,
 Kenney, Wolfgang_, PagDev, JaggedStone).

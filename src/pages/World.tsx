@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Award, BookOpen, Coins, Dumbbell, Hammer, Compass, Lock, LogOut, Menu, Network, ScrollText, Swords, User, X } from 'lucide-react';
+import { Award, Backpack, BookOpen, Coins, Dumbbell, Hammer, Compass, Lock, Network, ScrollText, Swords, User, X } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { CLASSES } from '../domain/classes';
@@ -28,6 +28,7 @@ import { allExams } from '../store/gameStore';
 import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
 import GearSection from './GearPanel';
+import InventoryPanel from './InventoryPanel';
 import SoundToggle from '../components/SoundToggle';
 import TouchPad from '../components/TouchPad';
 import { sound } from '../game/audio';
@@ -38,7 +39,7 @@ const GameCanvas = lazy(() => import('../game/GameCanvas'));
 const ArenaScreen = lazy(() => import('./Arena'));
 const ExamScreen = lazy(() => import('./ExamScreen'));
 
-type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja' | 'ferreiro' | 'atributos';
+type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja' | 'ferreiro' | 'atributos' | 'inventario';
 type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }> };
 /** hunt = mapa aberto; field = Campo dos Chamados (os chamados prontos do herói, todos juntos). */
 type BattleSetup = { questId: string; practice: boolean; hunt?: boolean; field?: boolean };
@@ -48,7 +49,12 @@ const STATUS: Partial<Record<Quest['status'], string>> = {
   AVAILABLE: 'Disponível', ASSIGNED: 'Atribuída', IN_PROGRESS: 'Em andamento', AWAITING_VALIDATION: 'Aguardando o Mestre', APPROVED: 'Concluída',
 };
 
+/** Ícones do menu em pixel art (Kyrise, CC-BY 4.0; tools/build_ui.py). */
+const UI_ICONS = import.meta.glob<string>('../assets/ui/icon_*.png', { eager: true, query: '?url', import: 'default' });
+const MENU_ICON = (id: string): string | undefined => UI_ICONS[`../assets/ui/icon_${id}.png`];
+
 const MENU: Array<{ id: PanelId; label: string; key: string; icon: typeof User }> = [
+  { id: 'inventario', label: 'Inventário', key: 'I', icon: Backpack },
   { id: 'ficha', label: 'Ficha', key: 'C', icon: User },
   { id: 'missoes', label: 'Missões', key: 'M', icon: ScrollText },
   { id: 'grimorio', label: 'Grimório', key: 'G', icon: BookOpen },
@@ -286,23 +292,22 @@ function WorldScreen() {
       {/* Menu flutuante */}
       <nav className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 p-4 [&>*]:pointer-events-auto" style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }} aria-label="Menu do jogo">
         {menuOpen && (
-          <div className="hud-frame flex flex-wrap justify-center gap-1 p-2">
-            {MENU.map(({ id, label, key, icon: Icon }) => (
-              <button key={id} onClick={() => { setPanel(id); setMenuOpen(false); }} className="group flex w-20 flex-col items-center gap-1 rounded-md px-2 py-2 text-xs text-parchment transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
-                <Icon className="h-5 w-5 text-gilt" />
-                {label}
-                <span className="font-tome text-[10px] text-parchment/50">{key}</span>
+          <div className="hud-frame flex max-w-[95vw] flex-wrap justify-center gap-1.5">
+            {[...MENU, { id: 'creditos' as PanelId, label: 'Créditos', key: '·', icon: Award }].map(({ id, label, key, icon: Icon }) => (
+              <button key={id} onClick={() => { setPanel(id); setMenuOpen(false); }} className="group flex w-[4.6rem] flex-col items-center gap-0.5 focus:outline-none" title={`${label} (${key})`}>
+                <span className="px-slot grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
+                  {MENU_ICON(id) ? <img src={MENU_ICON(id)} alt="" className="px-icon h-9 w-9 transition group-hover:-translate-y-0.5" /> : <Icon className="h-6 w-6 text-gilt" />}
+                </span>
+                <span className="font-tome text-[11px] font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">{label}</span>
+                <span className="font-tome text-[10px] leading-none text-gilt/70">{key}</span>
               </button>
             ))}
-            <button onClick={() => { setPanel('creditos'); setMenuOpen(false); }} className="flex w-20 flex-col items-center gap-1 rounded-md px-2 py-2 text-xs text-parchment/80 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
-              <Award className="h-5 w-5 text-parchment/60" />
-              Créditos
-              <span className="font-tome text-[10px] text-parchment/50">arte</span>
-            </button>
-            <button onClick={() => { logout(); navigate('/characters'); }} className="flex w-20 flex-col items-center gap-1 rounded-md px-2 py-2 text-xs text-parchment/80 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
-              <LogOut className="h-5 w-5 text-parchment/60" />
-              Trocar
-              <span className="font-tome text-[10px] text-parchment/50">herói</span>
+            <button onClick={() => { logout(); navigate('/characters'); }} className="group flex w-[4.6rem] flex-col items-center gap-0.5 focus:outline-none" title="Trocar de herói">
+              <span className="px-slot grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
+                <img src={MENU_ICON('trocar')} alt="" className="px-icon h-9 w-9" />
+              </span>
+              <span className="font-tome text-[11px] font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">Trocar</span>
+              <span className="font-tome text-[10px] leading-none text-gilt/70">herói</span>
             </button>
           </div>
         )}
@@ -310,9 +315,10 @@ function WorldScreen() {
           onClick={() => setMenuOpen((v) => !v)}
           aria-expanded={menuOpen}
           aria-label={menuOpen ? 'Fechar menu' : 'Abrir menu'}
-          className="grid h-14 w-14 place-items-center rounded-full border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] text-gilt shadow-[0_6px_18px_rgba(0,0,0,.6)] transition hover:scale-105 focus:outline-none focus-visible:ring-4 focus-visible:ring-gilt/50"
+          className="px-slot grid h-16 w-16 place-items-center transition hover:brightness-125 focus:outline-none focus-visible:ring-4 focus-visible:ring-gilt/50"
         >
-          {menuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+          {menuOpen ? <X className="h-7 w-7 text-gilt" /> : <img src={MENU_ICON('menu')} alt="" className="px-icon h-10 w-10" />}
+          <span className="sr-only">Menu</span>
         </button>
       </nav>
 
@@ -327,7 +333,7 @@ function WorldScreen() {
         ) : null;
       })()}
       {panel && (
-        <PanelWindow title={PANEL_TITLES[panel]} onClose={() => setPanel(null)} wide={panel === 'grimorio' || panel === 'ficha' || panel === 'academia'}>
+        <PanelWindow title={PANEL_TITLES[panel]} onClose={() => setPanel(null)} wide={panel === 'grimorio' || panel === 'ficha' || panel === 'academia' || panel === 'inventario'}>
           <PanelContent id={panel} characterId={active.id} mobs={mobs} onFight={(id) => startBattle(id, false)} onExam={(id) => { setPanel(null); setExam(id); }} onHunt={() => { setPanel(null); setBattle({ questId: '', practice: false, hunt: true }); }} onField={openField} />
         </PanelWindow>
       )}
@@ -378,6 +384,7 @@ const PANEL_TITLES: Record<PanelId, string> = {
   masmorra: 'Masmorra · Campos de Caça',
   loja: 'Botica da Vila',
   ferreiro: 'Ferreiro da Guilda',
+  inventario: 'Inventário',
   atributos: 'Atributos de Combate',
 };
 
@@ -391,13 +398,13 @@ function PanelWindow({ title, onClose, wide, children }: { title: string; onClos
         onClick={(e) => e.stopPropagation()}
         className={`hud-frame flex max-h-full w-full flex-col ${wide ? 'max-w-6xl' : 'max-w-2xl'}`}
       >
-        <header className="flex items-center justify-between gap-3 border-b border-gilt/30 px-5 py-3">
-          <h2 className="font-tome text-lg font-bold text-gilt">{title}</h2>
-          <button onClick={onClose} className="rounded p-1 text-parchment/80 hover:text-parchment focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt" aria-label="Fechar (Esc)">
-            <X className="h-5 w-5" />
+        <header className="px-title -mx-2 -mt-2 flex items-center justify-between gap-3">
+          <h2 className="font-gothic text-2xl leading-none text-[#ffd36b] [text-shadow:0_2px_0_#000] sm:text-3xl">{title}</h2>
+          <button onClick={onClose} className="px-btn grid h-8 w-8 place-items-center !px-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt" aria-label="Fechar (Esc)">
+            <X className="h-4 w-4" />
           </button>
         </header>
-        <div className="min-h-0 overflow-y-auto p-4 sm:p-5">{children}</div>
+        <div className="min-h-0 overflow-y-auto p-2 sm:p-3">{children}</div>
       </section>
     </div>
   );
@@ -417,6 +424,8 @@ function PanelContent({ id, characterId, mobs, onFight, onExam, onHunt, onField 
       return <ShopPanel characterId={characterId} />;
     case 'ferreiro':
       return <SmithPanel characterId={characterId} />;
+    case 'inventario':
+      return <InventoryPanel characterId={characterId} />;
     case 'academia':
       return <AcademyPanel characterId={characterId} onExam={onExam} />;
     case 'creditos':

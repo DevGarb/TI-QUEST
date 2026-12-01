@@ -1398,6 +1398,30 @@
   ]
  },
  {
+  "file": "ui/golden-ui",
+  "authors": [
+   "Michele \"Buch\" Bucelli"
+  ],
+  "licenses": [
+   "CC-BY-SA 3.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/golden-ui-bigger-than-ever-edition"
+  ]
+ },
+ {
+  "file": "ui/icons",
+  "authors": [
+   "Kyrise"
+  ],
+  "licenses": [
+   "CC-BY 4.0"
+  ],
+  "urls": [
+   "https://opengameart.org/content/kyrises-free-16x16-rpg-icon-pack"
+  ]
+ },
+ {
   "file": "weapon/blunt/flail",
   "authors": [
    "Benjamin K. Smith (BenCreating)",

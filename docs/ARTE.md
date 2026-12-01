@@ -115,6 +115,13 @@ Rode depois de `build_lpc_monsters.py`.
 `tools/build_audio.py` escolhe, normaliza e converte para MP3 mono os efeitos e ambientes de pacotes CC0 do
 OpenGameArt (lista e links no topo do script). O estalo do arco é sintetizado em `src/game/audio.ts`.
 
+### Interface em pixel art
+`tools/build_ui.py` recorta o kit **Golden UI** (Michele "Buch" Bucelli, CC-BY-SA 3.0): moldura dos painéis e do HUD
+(`.hud-frame`), barra de título com parafusos (`.px-title`), botões (`.px-btn`), espaços de item (`.px-slot`) e as
+silhuetas dos espaços de equipamento; e os ícones do menu do pacote da **Kyrise** (CC-BY 4.0). As classes ficam em
+`src/index.css` (border-image em 9 partes, sem suavização). Fontes: **Pixelify Sans** (rótulos e números, `font-tome`)
+e **Jacquarda Bastarda 9** (títulos góticos pixelados, `font-gothic`), do Google Fonts.
+
 ### Poções e frascos
 Vêm do pacote **"RPG potions 16x16"** do OpenGameArt (Bonsaiheldin; frascos com máscara de líquido por Borka223;
 CC-BY-SA 3.0, créditos no jogo). O líquido é pintado na máscara com sombra e brilho:
