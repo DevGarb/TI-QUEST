@@ -306,6 +306,13 @@ function WorldScreen() {
                 <span className="font-tome text-xs leading-none text-gilt/70">{key}</span>
               </button>
             ))}
+            <button onClick={() => navigate('/missions')} className="group flex w-[4.6rem] flex-col items-center gap-0.5 focus:outline-none" title="Painel: Minhas missões e Meu PDI (continua com o mesmo herói)">
+              <span className="px-slot grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
+                <img src={MENU_ICON('missoes')} alt="" className="px-icon h-9 w-9" />
+              </span>
+              <span className="font-tome text-xs font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">Painel</span>
+              <span className="font-tome text-xs leading-none text-gilt/70">PDI</span>
+            </button>
             <button onClick={() => { logout(); navigate('/characters'); }} className="group flex w-[4.6rem] flex-col items-center gap-0.5 focus:outline-none" title="Trocar de herói">
               <span className="px-slot grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
                 <img src={MENU_ICON('trocar')} alt="" className="px-icon h-9 w-9" />

@@ -201,6 +201,27 @@ describe('jornada principal (Fase 1)', () => {
     expect(screen.queryByRole('button', { name: 'Iniciar missão' })).not.toBeInTheDocument();
   });
 
+  it('sem herói escolhido, Missões e Meu PDI pedem o herói ali mesmo (não voltam calados)', () => {
+    renderAt('/pdi');
+    expect(screen.getByText('Para ver o seu PDI, escolha com qual herói você está jogando.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Entrar como Danilo/ }));
+    expect(screen.getByRole('heading', { name: 'Meu PDI' })).toBeInTheDocument();
+    act(() => useGame.getState().logout());
+    renderAt('/missions');
+    fireEvent.click(screen.getAllByRole('button', { name: /Entrar como Isabelle/ })[0]!);
+    expect(screen.getAllByRole('heading', { name: 'Minhas missões' })[0]).toBeInTheDocument();
+  });
+
+  it('da vila, o menu leva ao Painel (Minhas missões) sem trocar de herói', async () => {
+    useGame.getState().loginAsPlayer('char_felipe');
+    renderAt('/mundo');
+    await screen.findByTestId('game-canvas');
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir menu' }));
+    fireEvent.click(screen.getByRole('button', { name: /Painel/ }));
+    expect(screen.getByRole('heading', { name: 'Minhas missões' })).toBeInTheDocument();
+    expect(useGame.getState().session.characterId).toBe('char_felipe');
+  });
+
   it('Meu PDI: o jogador vê a meta, o progresso e os passos (só leitura)', () => {
     useGame.getState().loginAsPlayer('char_danilo');
     renderAt('/missions');

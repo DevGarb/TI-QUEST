@@ -4,6 +4,7 @@ import { useGame } from '../store/gameStore';
 import { useActiveCharacter } from '../store/selectors';
 import type { Quest } from '../domain/types';
 import { Panel, QuestStatusChip } from '../components/ui';
+import { PickHero } from '../components/PickHero';
 import { PDI_STATUS_LABEL, milestonesOf, pdiPlanOf, pdiProgress, questsOfStep, stepWhen, type PdiStatus } from '../domain/pdi';
 
 /** Missões ligadas ao passo: o clique abre a missão na tela de Missões. */
@@ -43,7 +44,7 @@ export default function PdiPage() {
   const quests = useGame((s) => s.quests);
 
   if (session.role === 'GAME_MASTER') return <Navigate to="/gm?aba=pdi" replace />;
-  if (!character) return <Navigate to="/characters" replace />;
+  if (!character) return <PickHero what="o seu PDI" />;
 
   const plan = pdiPlanOf(plans, character.id);
   const steps = milestonesOf(allSteps, character.id);
