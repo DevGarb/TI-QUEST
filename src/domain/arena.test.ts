@@ -393,6 +393,48 @@ describe('arena em tempo real', () => {
   }, 60000);
 });
 
+describe('eventos para os efeitos visuais', () => {
+  it('poderes dizem a origem: nova, cone, golpes em área, escudo e reforço', () => {
+    const s = start('guardiao_firewall', { level: 10, practice: true });
+    s.hero.mana = 999;
+    const ev: ArenaEvent[] = [];
+    ev.push(...step(s, { ...IDLE_INPUT, cast: 'firewall' }, DT));
+    expect(ev.find((e) => e.t === 'shield')).toMatchObject({ src: 'firewall' });
+    expect(s.hero.shieldSrc).toBe('firewall');
+    expect(s.hero.shieldMax).toBe(s.hero.shield);
+    ev.push(...step(s, { ...IDLE_INPUT, cast: 'quarentena' }, DT));
+    expect(ev.find((e) => e.t === 'nova')).toMatchObject({ src: 'quarentena' });
+  });
+
+  it('escudo avisa quando segura um golpe e quando quebra', () => {
+    const s = start('guardiao_firewall', { level: 10, difficulty: 'HARD', practice: true });
+    s.hero.mana = 999;
+    step(s, { ...IDLE_INPUT, cast: 'firewall' }, DT);
+    s.hero.shield = 1;
+    const boss = s.enemies[0]!;
+    boss.x = s.hero.x + 1;
+    boss.y = s.hero.y;
+    const seen: ArenaEvent[] = [];
+    for (let t = 0; t < 6 && !seen.some((e) => e.t === 'shieldHit'); t += DT) seen.push(...step(s, IDLE_INPUT, DT));
+    const hit = seen.find((e) => e.t === 'shieldHit');
+    expect(hit).toMatchObject({ broken: true, src: 'firewall' });
+  });
+
+  it('golpe corpo a corpo do monstro solta a erupção com as formas do aviso', () => {
+    const s = start('guardiao_firewall', { difficulty: 'HARD', practice: true });
+    const boss = s.enemies[0]!;
+    boss.x = s.hero.x + 1;
+    boss.y = s.hero.y;
+    s.hero.hp = s.hero.maxHp = 1e6;
+    const seen: ArenaEvent[] = [];
+    for (let t = 0; t < 15 && !seen.some((e) => e.t === 'eruption'); t += DT) seen.push(...step(s, IDLE_INPUT, DT));
+    const er = seen.find((e) => e.t === 'eruption') as Extract<ArenaEvent, { t: 'eruption' }> | undefined;
+    expect(er).toBeDefined();
+    expect(er!.arch).toBe(boss.archetype.id);
+    expect(er!.shapes.length).toBeGreaterThan(0);
+  });
+});
+
 describe('Campo dos Chamados', () => {
   const field = () => createHunt({
     character: hero('arquimago'), level: 3, seed: 9, capLeft: 30, field: true,

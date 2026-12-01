@@ -94,7 +94,7 @@ export const ELEMENT_ATTRIBUTE: Record<Element, AttributeId> = {
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
 
-type Buff = { until: number; damage?: number; speed?: number; attackSpeed?: number; crit?: number; armor?: number };
+type Buff = { until: number; damage?: number; speed?: number; attackSpeed?: number; crit?: number; armor?: number; /** Poder que deu o reforço (visual). */ src?: string };
 
 export type HeroState = {
   id: string;
@@ -110,6 +110,9 @@ export type HeroState = {
   maxMana: number;
   shield: number;
   shieldUntil: number;
+  /** Quem deu o escudo (id do poder, 'espada' do golpe final épico) e o valor inicial: só para o visual. */
+  shieldSrc: string;
+  shieldMax: number;
   reflect: number;
   aim: Vec;
   dir: Dir;
@@ -273,7 +276,7 @@ export type Projectile = {
 };
 
 export type Zone = { id: number; x: number; y: number; r: number; until: number; start: number; dps: number; follow: boolean; slow?: { mult: number; secs: number }; pull?: number; heal?: number; color: string; kind: string };
-export type Strike = { at: number; x: number; y: number; r: number; damage: number; stun?: number; slow?: { mult: number; secs: number }; color: string };
+export type Strike = { at: number; x: number; y: number; r: number; damage: number; stun?: number; slow?: { mult: number; secs: number }; color: string; /** Poder que lançou (visual). */ src?: string };
 export type Summon = { id: number; kind: 'automato' | 'golem' | 'espirito'; x: number; y: number; until: number; damage: number; every: number; range: number; cd: number; color: string; dir: Dir };
 export type Pickup = { id: number; x: number; y: number; kind: 'gold' | ItemId; amount: number; born: number };
 
@@ -289,14 +292,18 @@ export type ArenaEvent =
   | { t: 'skillPoint'; x: number; y: number; amount: number; lucky: boolean }
   | { t: 'ticketXp'; x: number; y: number; amount: number; questId: string }
   | { t: 'cast'; powerId: string; x: number; y: number; tx: number; ty: number; color: string }
-  | { t: 'nova'; x: number; y: number; r: number; color: string }
-  | { t: 'cone'; x: number; y: number; dir: Vec; range: number; angle: number; color: string }
+  | { t: 'nova'; x: number; y: number; r: number; color: string; /** Poder ou monstro de origem (visual). */ src?: string }
+  | { t: 'cone'; x: number; y: number; dir: Vec; range: number; angle: number; color: string; src?: string }
   | { t: 'explode'; x: number; y: number; r: number; color: string; /** Projétil que explodiu (frasco: respingos e cacos). */ kind?: string }
-  | { t: 'strike'; x: number; y: number; r: number; color: string }
+  | { t: 'strike'; x: number; y: number; r: number; color: string; src?: string }
   | { t: 'dash'; x: number; y: number; tx: number; ty: number; color: string }
-  | { t: 'heal'; x: number; y: number; amount: number }
+  | { t: 'heal'; x: number; y: number; amount: number; src?: string }
   | { t: 'mana'; x: number; y: number; amount: number }
-  | { t: 'shield'; x: number; y: number; amount: number }
+  | { t: 'shield'; x: number; y: number; amount: number; src: string }
+  /** O escudo segurou um golpe (absorbed) ou acabou de quebrar (broken). */
+  | { t: 'shieldHit'; x: number; y: number; absorbed: number; broken: boolean; src: string }
+  /** Golpe corpo a corpo de monstro no instante do impacto, com as formas do aviso (ossos, pedras, gelo... no visual). */
+  | { t: 'eruption'; x: number; y: number; arch: string; boss: boolean; pattern: string; critical: boolean; shapes: Shape[] }
   | { t: 'summon'; x: number; y: number; kind: Summon['kind'] }
   | { t: 'death'; x: number; y: number; boss: boolean }
   | { t: 'spawn'; x: number; y: number }
@@ -439,6 +446,8 @@ export function createArena(opts: {
       maxMana,
       shield: 0,
       shieldUntil: 0,
+      shieldSrc: '',
+      shieldMax: 0,
       reflect: 0,
       aim: { x: 1, y: 0 },
       dir: 'right',
@@ -613,6 +622,7 @@ function damageHero(s: ArenaState, amount: number, from?: Vec & { kind?: EnemySt
     absorbed = Math.min(h.shield, a);
     h.shield -= absorbed;
     a -= absorbed;
+    if (absorbed > 0) s.events.push({ t: 'shieldHit', x: h.x, y: h.y, absorbed: Math.round(absorbed), broken: h.shield <= 0.5, src: h.shieldSrc });
     if (absorbed > 0 && h.reflect > 0 && attacker) damageEnemy(s, attacker, absorbed * h.reflect, null, { scale: false, crit: false });
   }
   const dealt = Math.round(a);
@@ -746,9 +756,12 @@ function releaseAttack(s: ArenaState) {
       gainMana(s, RULES.finisherMana);
       s.events.push({ t: 'hitstop', secs: 0.06, scale: 0.05 });
       if (w.epic && w.id === 'espada_escudo') {
-        h.shield = (h.shieldUntil > s.t ? h.shield : 0) + 15;
+        const had = h.shieldUntil > s.t && h.shield > 0;
+        h.shield = (had ? h.shield : 0) + 15;
+        h.shieldMax = (had ? h.shieldMax : 0) + 15;
+        if (!had) h.shieldSrc = 'espada';
         h.shieldUntil = Math.max(h.shieldUntil, s.t + 3);
-        s.events.push({ t: 'shield', x: h.x, y: h.y, amount: 15 });
+        s.events.push({ t: 'shield', x: h.x, y: h.y, amount: 15, src: 'espada' });
       }
     }
   } else {
@@ -840,7 +853,7 @@ function applyEffect(s: ArenaState, p: Power, fx: PowerEffect, d: Vec, target: V
       break;
     }
     case 'nova':
-      s.events.push({ t: 'nova', x: h.x, y: h.y, r: fx.radius, color: p.color });
+      s.events.push({ t: 'nova', x: h.x, y: h.y, r: fx.radius, color: p.color, src: p.id });
       for (const e of [...s.enemies]) {
         if (dist(h, e) > fx.radius + e.r) continue;
         if (fx.damage > 0) damageEnemy(s, e, fx.damage, p.element);
@@ -849,7 +862,7 @@ function applyEffect(s: ArenaState, p: Power, fx: PowerEffect, d: Vec, target: V
       }
       break;
     case 'cone':
-      s.events.push({ t: 'cone', x: h.x, y: h.y, dir: d, range: fx.range, angle: fx.angle, color: p.color });
+      s.events.push({ t: 'cone', x: h.x, y: h.y, dir: d, range: fx.range, angle: fx.angle, color: p.color, src: p.id });
       for (const e of [...s.enemies]) {
         if (!inCone(h, d, e, fx.range + e.r, fx.angle)) continue;
         const dealt = damageEnemy(s, e, fx.damage, p.element);
@@ -867,7 +880,7 @@ function applyEffect(s: ArenaState, p: Power, fx: PowerEffect, d: Vec, target: V
       for (let i = 0; i < fx.count; i++) {
         const a = rand(s) * Math.PI * 2;
         const r = Math.sqrt(rand(s)) * fx.spread;
-        s.strikes.push({ at: s.t + 0.35 + i * fx.every, x: target.x + Math.cos(a) * r, y: target.y + Math.sin(a) * r, r: fx.radius, damage: fx.damage, stun: fx.stun, slow: fx.slow, color: p.color });
+        s.strikes.push({ at: s.t + 0.35 + i * fx.every, x: target.x + Math.cos(a) * r, y: target.y + Math.sin(a) * r, r: fx.radius, damage: fx.damage, stun: fx.stun, slow: fx.slow, color: p.color, src: p.id });
       }
       break;
     case 'dash': {
@@ -880,16 +893,18 @@ function applyEffect(s: ArenaState, p: Power, fx: PowerEffect, d: Vec, target: V
       break;
     }
     case 'buff':
-      h.buffs.push({ until: s.t + fx.secs, damage: fx.damage, speed: fx.speed, attackSpeed: fx.attackSpeed, crit: fx.crit, armor: fx.armor });
+      h.buffs.push({ until: s.t + fx.secs, damage: fx.damage, speed: fx.speed, attackSpeed: fx.attackSpeed, crit: fx.crit, armor: fx.armor, src: p.id });
       break;
     case 'shield':
       h.shield = Math.max(h.shieldUntil > s.t ? h.shield : 0, 0) + fx.amount;
+      h.shieldMax = h.shield;
+      h.shieldSrc = p.id;
       h.shieldUntil = s.t + fx.secs;
       h.reflect = fx.reflect ?? 0;
-      s.events.push({ t: 'shield', x: h.x, y: h.y, amount: Math.round(fx.amount) });
+      s.events.push({ t: 'shield', x: h.x, y: h.y, amount: Math.round(fx.amount), src: p.id });
       break;
     case 'heal':
-      if (fx.amount > 0) healHero(s, h.maxHp * fx.amount);
+      if (fx.amount > 0) healHero(s, h.maxHp * fx.amount, p.id);
       if (fx.hot) h.hots.push({ perSec: fx.hot.perSec, until: s.t + fx.hot.secs });
       break;
     case 'mana':
@@ -921,12 +936,12 @@ function knock(e: EnemyState, from: Vec, power: number) {
   e.kb = { x: d.x * k * 6, y: d.y * k * 6 };
 }
 
-function healHero(s: ArenaState, amount: number) {
+function healHero(s: ArenaState, amount: number, src?: string) {
   const h = s.hero;
   const got = Math.min(Math.round(amount), h.maxHp - h.hp);
   if (got <= 0) return;
   h.hp += got;
-  s.events.push({ t: 'heal', x: h.x, y: h.y - 0.6, amount: got });
+  s.events.push({ t: 'heal', x: h.x, y: h.y - 0.6, amount: got, ...(src ? { src } : {}) });
 }
 
 function gainMana(s: ArenaState, amount: number) {
@@ -1214,6 +1229,7 @@ function resolveEnemyAttack(s: ArenaState, e: EnemyState) {
       e.y = clamp(e.y + sh.dir.y * sh.length, e.r, s.h - e.r);
     }
   }
+  s.events.push({ t: 'eruption', x: e.x, y: e.y, arch: e.archetype.id, boss: e.kind === 'boss' || e.kind === 'elite', pattern: atk.pattern, critical: atk.critical, shapes: atk.shapes });
   const hit = atk.shapes.some((sh) => inShape(sh, h, RULES.heroRadius * 0.6));
   if (hit) {
     const landed = damageHero(s, e.damage * atk.mult, e, e);
@@ -1222,7 +1238,7 @@ function resolveEnemyAttack(s: ArenaState, e: EnemyState) {
   if (atk.kind === 'heavy' || atk.kind === 'charge' || atk.pattern === 'beam') {
     for (const sh of atk.shapes) {
       if (sh.shape === 'circle') s.events.push({ t: 'strike', x: sh.x, y: sh.y, r: sh.r, color: atk.critical ? '#ff3b3b' : e.archetype.color });
-      else if (sh.shape === 'ring') s.events.push({ t: 'nova', x: sh.x, y: sh.y, r: sh.r1, color: e.archetype.color });
+      else if (sh.shape === 'ring') s.events.push({ t: 'nova', x: sh.x, y: sh.y, r: sh.r1, color: e.archetype.color, src: `monstro:${e.archetype.id}` });
       else if (sh.shape === 'safe') s.events.push({ t: 'strike', x: s.w / 2, y: s.h / 2, r: s.w, color: '#ff3b3b' });
       else if (sh.shape === 'line' && atk.pattern === 'beam') s.events.push({ t: 'dash', x: sh.x, y: sh.y, tx: sh.x + sh.dir.x * sh.length, ty: sh.y + sh.dir.y * sh.length, color: e.archetype.color });
     }
@@ -1468,6 +1484,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
   for (const x of h.hots) h.hp = Math.min(h.maxHp, h.hp + x.perSec * dt);
   h.buffs = h.buffs.filter((b) => b.until > s.t);
   if (h.shieldUntil <= s.t) h.shield = 0;
+  if (h.shield <= 0.5) h.shieldSrc = '';
   h.attackCd -= dt;
   if (h.roll && s.t - h.roll.start >= RULES.rollTime) h.roll = null;
 
@@ -1637,7 +1654,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
   // Golpes em área do herói (chuva de runas, raios…)
   for (const st of s.strikes) {
     if (st.at > s.t) continue;
-    s.events.push({ t: 'strike', x: st.x, y: st.y, r: st.r, color: st.color });
+    s.events.push({ t: 'strike', x: st.x, y: st.y, r: st.r, color: st.color, ...(st.src ? { src: st.src } : {}) });
     for (const e of [...s.enemies]) {
       if (dist(st, e) > st.r + e.r) continue;
       damageEnemy(s, e, st.damage, CLASSES[h.classId].element);

@@ -591,6 +591,20 @@
   ]
  },
  {
+  "file": "fx/flare",
+  "authors": [
+   "Clint Bellanger",
+   "Equipe de arte do Flare (flare-game)"
+  ],
+  "licenses": [
+   "CC-BY-SA 3.0"
+  ],
+  "urls": [
+   "https://github.com/flareteam/flare-game",
+   "https://flarerpg.org"
+  ]
+ },
+ {
   "file": "hair/bob",
   "authors": [
    "ElizaWy",

@@ -25,7 +25,7 @@ ataca à vontade gastando mana**, usa os poderes da classe (com tempo de recarga
 Código: motor em `src/domain/arena.ts` (puro e testado), classes em `src/domain/classes.ts`, poderes em
 `src/domain/powers.ts`, itens em `src/domain/items.ts`, monstros em `src/domain/monsters.ts`,
 tela em `src/pages/Arena.tsx`, desenho em `src/game/arenaRenderer.ts`, armas em `src/game/weaponArt.ts`,
-efeitos em `src/game/battleVfx.ts`.
+efeitos em `src/game/battleVfx.ts` (números, tremida) e `src/game/spellFx.ts` (sprites de poderes, escudos e golpes dos chefes, T72).
 
 ## Controles
 

@@ -16,6 +16,7 @@ import { handAt, hasLpcWeapon, loadWeapon, type WeaponSheets } from './lpcWeapon
 import { CREATURE_IDS, creatureOfEnemy, creatureOfSummon, loadCreature, type Creature, type CreatureId } from './lpcMonsters';
 import type { WeaponId } from '../domain/types';
 import type { Rarity } from '../domain/weapons';
+import { SpellFx, type View } from './spellFx';
 
 export type Camera = { scale: number; ox: number; oy: number };
 
@@ -41,6 +42,8 @@ export class ArenaRenderer {
   private h = 0;
   private dpr = 1;
   cam: Camera = { scale: 40, ox: 0, oy: 0 };
+  /** Sprites dos poderes, zonas, escudos e golpes dos chefes (spellFx.ts). */
+  private spells = new SpellFx();
 
   constructor(private canvas: HTMLCanvasElement, private appearance: Appearance) {
     this.g = canvas.getContext?.('2d') ?? null;
@@ -81,6 +84,15 @@ export class ArenaRenderer {
     }
     if (Math.abs(scale - this.cam.scale) > 0.01) this.floor = null;
     this.cam = { scale, ox: this.w / 2 - cx * scale, oy: this.h / 2 - cy * scale + (follow ? 0 : scale * 0.3) };
+  }
+
+  private view(): View {
+    return { g: this.g!, toScreen: (x, y) => this.toScreen(x, y), scale: this.cam.scale };
+  }
+
+  /** Evento do motor para os sprites de poderes, escudos e golpes de chefe. */
+  spellEvent(e: ArenaEvent, s: ArenaState) {
+    this.spells.event(e, s);
   }
 
   toScreen(x: number, y: number) {
@@ -181,8 +193,9 @@ export class ArenaRenderer {
     }
     if (this.floor) g.drawImage(this.floor, o.x, o.y);
 
-    // Zonas e avisos no chão
-    for (const z of s.zones) this.zone(z.x, z.y, z.r, z.color, now, (s.t - z.start) / (z.until - z.start));
+    // Zonas e avisos no chão (armadilha, runas, névoa, chuva de flechas...; sem sprite: círculo)
+    const view = this.view();
+    for (const z of s.zones) if (!this.spells.zone(view, z, s)) this.zone(z.x, z.y, z.r, z.color, now, (s.t - z.start) / (z.until - z.start));
     for (const st of s.strikes) {
       const p = this.toScreen(st.x, st.y);
       const k = Math.max(0, Math.min(1, 1 - (st.at - s.t) / 0.35));
@@ -226,6 +239,7 @@ export class ArenaRenderer {
     }
 
     this.drawFx(s.t, true);
+    this.spells.drawGround(view, s);
 
     this.updateCorpses(s);
     // Personagens em ordem de profundidade
@@ -239,6 +253,7 @@ export class ArenaRenderer {
     for (const d of list) d.draw();
 
     this.drawFx(s.t, false);
+    this.spells.drawTop(view, s);
     for (const p of s.projectiles) this.projectile(p, now, s.hero.weapon.rarity);
     if (this.projLife.size > 200) for (const id of [...this.projLife.keys()]) if (!s.projectiles.some((p) => p.id === id)) this.projLife.delete(id);
     this.offscreenArrow(s, now);
@@ -477,6 +492,7 @@ export class ArenaRenderer {
     if (h.roll) g.globalAlpha = 0.85;
     // Brilho da raridade em volta da mão da arma
     if (showWeapon && h.weapon.rarity !== 'comum') this.aura(left + hand.x * k, top + hand.y * k - size * 0.1, size * 0.34, h.weapon.rarity === 'epica' ? '#c77dff' : '#5ab0ff', now);
+    this.spells.heroBack(this.view(), s);
     if (showWeapon) this.layer(this.weaponSheets, anim, 'bg', col, dirRow, left, top, size);
     if (showWeapon && held && hand.hidden) this.held(wid as 'livro' | 'frascos', held, hand, left, top, size, aim, now);
     if (this.heroSheet) g.drawImage(this.heroSheet, col * LPC_FRAME, row * LPC_FRAME, LPC_FRAME, LPC_FRAME, left, top, size, size);
@@ -490,14 +506,9 @@ export class ArenaRenderer {
     g.globalAlpha = 1;
     if (drinking) this.potion(drinking.id, (s.t - drinking.start) / DRINK_TIME, hand, left, top, size, dir);
 
-    // Escudo mágico, lentidão e atordoamento
-    if (h.shield > 0 && h.shieldUntil > s.t) {
-      g.strokeStyle = h.reflect > 0 ? 'rgba(124,199,255,.8)' : 'rgba(207,216,227,.7)';
-      g.lineWidth = 2;
-      g.beginPath();
-      g.arc(base.x, base.y - sc * 0.7, sc * 0.75 + Math.sin(now / 150) * 1.5, 0, Math.PI * 2);
-      g.stroke();
-    }
+    // Escudo (cúpula, chamas, muralha ou placas), reforços, lentidão e atordoamento
+    g.globalAlpha = 1;
+    this.spells.heroFront(this.view(), s);
     if (h.stunUntil > s.t) this.stars(base.x, base.y - sc * 1.7, now);
     if (h.perfectUntil > s.t) {
       g.strokeStyle = `rgba(255,211,107,${0.6 + Math.sin(now / 70) * 0.3})`;

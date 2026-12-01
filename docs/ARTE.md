@@ -146,6 +146,30 @@ Alquimista = Erlenmeyer na cor da raridade, com 3 quadros de espuma.
 
 Retoques feitos no Pixelorama/LibreSprite devem manter essa grade.
 
+### Efeitos dos poderes, escudos e golpes dos chefes (T72)
+`src/game/spellFx.ts` desenha com sprites (nada de "círculo colorido") tudo o que os poderes e os chefes fazem; o
+motor (`domain/arena.ts`) só informa a origem de cada evento (`src` = id do poder; `eruption` = golpe do monstro com as
+formas do aviso; `shieldHit` = escudo segurou/quebrou).
+
+- **Efeitos do Flare** (`tools/build_flare_fx.py`, CC-BY-SA 3.0, flareteam/flare-game): armadilha de urso, gelo,
+  abrolhos, terremoto, runas, névoas, raios, faíscas, onda de energia, cura, brilhos, anel de partículas, corte em arco
+  (8 direções), flechas caindo/cravadas e orbe. São renders 3D: o script monta a tira com a âncora do Flare
+  (`tools/flare_anim.py`), recolore e **pixeliza na densidade do LPC** (32 px por casa, poucas cores, transparência
+  em degraus).
+- **Arte própria em pixel** (`tools/build_shield_fx.py`): cúpulas de escudo (favo de hexágonos e brilho correndo),
+  chamas do Firewall, placa de circuito da Placa-Mãe, ameia do Bastião, cacos do escudo e as erupções que brotam do
+  chão em 5 quadros: **ossos** (esqueleto/Impressora), **estalagmite com lava** (Colosso 503), **espinhos de
+  sangue** (Ticket Esquecido) e **presas** (Serpente).
+
+| Quem | O que aparece |
+|---|---|
+| Armadilha de Breakpoint | armadilha de urso abre no chão; quem pisa fica com a mandíbula fechada nos pés; fecha no fim |
+| Escudos | cúpula + extra por poder: anel de chamas (Firewall), muralha de ameias (Bastião), placas de circuito orbitando (Placa-Mãe), halo dourado (Juramento); barrinha do escudo, clarão ao segurar golpe, cacos ao quebrar, pisca no fim |
+| Zonas | runas girando (Loop, Base de Conhecimento), névoa (Consulta Lenta, Névoa da Latência), nuvem com raios (Tempestade de Pacotes), flechas caindo e cravando (Chuva de Flechas), vórtice (Singularidade) |
+| Ondas e golpes | terremoto com pedras (Merge Sísmico), corte em arco na cor do poder (cones), raios caindo (Grande Automação, Tempestade na Nuvem, Sobrecarga), cura e brilhos na conjuração |
+| Reforços | mãos em chamas (Forja), brilhos (Regressão, Elixir, Visão), faíscas (Sobrecarga), cura contínua (Mesh) |
+| Chefes | o golpe sai do chão em onda, no formato do aviso: ossos, pedras com lava, gelo, pregos, espinhos de sangue, presas, faíscas de glitch |
+
 ### Licença e créditos (obrigatório)
 A arte LPC é livre para uso, inclusive comercial, **com atribuição**: o jogo mostra os autores em
 **Menu → Créditos**, lidos de `src/assets/lpc/credits.json` (gerado pelo script). Algumas peças são CC-BY-SA/GPL:

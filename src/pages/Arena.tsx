@@ -344,6 +344,30 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
       case 'cast':
         sound.play('magic', { vol: 0.6 });
         break;
+      case 'shield':
+        sound.play(e.src === 'firewall' ? 'fire' : e.src === 'bastiao' ? 'slam' : 'bell', { vol: 0.55, rate: e.src === 'bastiao' ? 0.8 : 1.4 });
+        sound.play('magic', { vol: 0.4, rate: 0.8 });
+        break;
+      case 'shieldHit':
+        if (e.broken) sound.play('glass', { vol: 0.8, rate: 0.9 });
+        else sound.play('blade', { vol: 0.35, rate: 1.6 });
+        break;
+      case 'eruption':
+        // Ossos estalando, pedra quebrando, gelo, pregos: o som do material
+        if (!e.boss || e.pattern === 'bite') break;
+        if (e.arch === 'api503' || e.arch === 'inventario') sound.play('slam', { vol: 0.8, rate: 0.8 });
+        else if (e.arch === 'latencia') sound.play('glass', { vol: 0.6, rate: 0.7 });
+        else if (e.arch === 'impressora' || e.arch === 'esquecido') sound.play('blunt', { vol: 0.7, rate: 1.4 });
+        else sound.play('magic', { vol: 0.5, rate: 0.7 });
+        break;
+      case 'nova':
+        if (e.src === 'merge' || e.src === 'bastiao' || e.src === 'giro_lanca') sound.play('slam', { vol: 0.7 });
+        else if (e.src === 'sobrecarga' || e.src === 'quarentena') sound.play('magic', { vol: 0.6, rate: 1.5 });
+        break;
+      case 'strike':
+        if (e.src === 'tempestade_nuvem' || e.src === 'grande_automacao') sound.play('magic', { vol: 0.35, rate: 1.7 });
+        else if (e.src === 'transmutacao') sound.play('glass', { vol: 0.4 });
+        break;
       case 'summon':
         sound.play('summon', { vol: 0.7 });
         sound.play(e.kind === 'golem' ? 'giant' : e.kind === 'espirito' ? 'wolf' : 'crossbow', { vol: 0.6, delay: 0.15 });
@@ -393,6 +417,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
     }
     for (const e of merged) {
       playSound(e, s);
+      r.spellEvent(e, s);
       switch (e.t) {
         case 'hit':
           if (e.target === 'enemy') {
@@ -435,19 +460,24 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           const p = powerById(e.powerId);
           if (p) setBanner({ text: p.name, color: p.color });
           window.setTimeout(() => setBanner((b) => (b?.text === p?.name ? null : b)), 1200);
-          fx.ringPx(at(e.x, e.y - 0.6), e.color, sc * 1.1, 400);
           break;
         }
+        // Nova, cone, golpes em área, escudos e erupções dos chefes: sprites em r.spellEvent (spellFx.ts)
         case 'nova':
-          fx.ringPx(at(e.x, e.y), e.color, e.r * sc, 500, 4);
-          fx.burst(at(e.x, e.y - 0.4), e.color, 26, 260);
+          if (e.src === 'merge' || e.src === 'bastiao' || e.src === 'sobrecarga') fx.shake(6);
           break;
-        case 'cone': {
-          const p = at(e.x + e.dir.x * e.range * 0.5, e.y + e.dir.y * e.range * 0.5 - 0.4);
-          fx.slash(p, e.color, e.dir.x < 0, 0, Math.max(0.8, (e.range * sc) / 70));
-          fx.burst(p, e.color, 16, 200);
+        case 'cone':
+          if (e.src === 'martelada') fx.shake(4);
           break;
-        }
+        case 'eruption':
+          if (e.boss && e.pattern !== 'bite') fx.shake(e.critical ? 9 : e.arch === 'api503' ? 7 : 4);
+          break;
+        case 'shieldHit':
+          if (e.broken) {
+            fx.text('Escudo quebrou!', at(e.x, e.y - 1.2), '#cfe6ff', 18, 900);
+            fx.shake(4);
+          }
+          break;
         case 'explode':
           if (e.kind === 'frasco' || e.kind === 'frasco_volatil') {
             // Frasco quebrando: cacos, respingos e poça do líquido (arenaRenderer.splashFx)
@@ -461,29 +491,23 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
         case 'strike':
           if (e.color === '#ff3b3b') {
             fx.flash('#ff2a2a', 350, 0.3);
-            fx.ringPx(at(e.x, e.y), '#ff3b3b', e.r * sc, 500, 5);
             fx.shake(10);
-          } else {
-            fx.bolt(at(e.x, e.y), e.color);
-            fx.ringPx(at(e.x, e.y), e.color, e.r * sc, 350, 3);
-          }
+          } else if (e.src === 'tempestade_nuvem' || e.src === 'grande_automacao') fx.shake(2);
           break;
         case 'dash':
           fx.beam(at(e.x, e.y - 0.5), at(e.tx, e.ty - 0.5), e.color, 300, 10);
           break;
         case 'heal':
           if (e.amount >= 3) fx.text(`+${e.amount}`, at(e.x, e.y), '#8affc1', 20, 800);
-          fx.rise(at(s.hero.x, s.hero.y - 0.4), '#8affc1', 8, 'plus', 20);
           break;
         case 'mana':
           fx.text(`+${e.amount} mana`, at(e.x, e.y), '#7fb2ff', 16, 800);
           break;
         case 'shield':
-          fx.dome(at(e.x, e.y), '#7cc7ff', sc * 0.9, 800);
+          fx.text(`+${e.amount} escudo`, at(e.x, e.y - 1.4), '#9cc9ff', 16, 900);
           break;
         case 'summon':
-          fx.runeCircle(at(e.x, e.y), '#ffd36b', sc * 0.8, 700);
-          fx.burst(at(e.x, e.y - 0.4), '#ffd36b', 18, 200);
+          fx.burst(at(e.x, e.y - 0.4), '#ffd36b', 10, 160);
           break;
         case 'death':
           fx.burst(at(e.x, e.y - 0.4), e.boss ? '#ffe680' : '#b066ff', e.boss ? 60 : 14, e.boss ? 340 : 180);
