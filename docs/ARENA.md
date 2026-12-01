@@ -95,15 +95,16 @@ efeitos em `src/game/battleVfx.ts`.
 |---|---|---|---|---|
 | Impressora Fantasma | impressora, periférico, scanner, toner | Engenho | esqueleto "papel" com capuz de toner | arco (atira as folhas) |
 | Serpente do Loop | autenticação, GPO, login, senha, acesso | Luz | homem-lagarto com cauda (a serpente) | lança |
-| Bug Intermitente | bug, erro, exceção, painel, sistema | Sabedoria | goblin com asas de libélula (o inseto) | espada |
+| Bug Intermitente | bug, erro, exceção, painel, sistema | Sabedoria | **besouro** magenta (o bug de verdade) | mandíbulas |
 | Espectro da Latência | rede, latência, Wi-Fi, VPN, switch | Natureza | vampira translúcida que "suga a banda" | cajado de cristal |
 | Mímico do Almoxarifado | inventário, almoxarifado, estoque, patrimônio | Sabedoria | homem-rato: "rato de almoxarifado" (e mouse) | martelo |
-| Colosso 503 | API, 503, integração, webhook | Arcano | minotauro que guarda o labirinto das integrações | maça |
+| Colosso 503 | API, 503, integração, webhook | Arcano | **golem em brasa** (servidor superaquecido): ergue os braços e esmaga o chão | punhos |
 | Ticket Esquecido | qualquer outro assunto | Luz | zumbi com armadura vermelha ("processo zumbi") | besta |
 
-Comuns da caça: Pacote Corrompido (orc), Cookie Velho (troll cor de biscoito), Log Infinito (esqueleto verde),
-Spam Alado (goblin com asas de morcego) e Driver Fantasma (esqueleto azulado e translúcido). Lacaios: esqueletos.
-Invocações: **Golem de Compilação** (golem de pedra com brasas e martelo de LED), **Autômato** (esqueleto de latão
+Os chefes humanoides usam peças extras (capas, ombreiras, braçais de placa) para não parecerem básicos.
+Comuns da caça: Pacote Corrompido (besouro verde), Cookie Velho (troll cor de biscoito), Log Infinito (esqueleto verde),
+Spam Alado (morcego) e Driver Fantasma (esqueleto azulado e translúcido). Lacaios: esqueletos.
+Invocações: **Golem de Compilação** (golem de pedra e cristal que soca o chão), **Autômato** (esqueleto de latão
 com besta) e **Espírito da Rede** (lobos espectrais, os *watchdogs*). Todos animados (T66): andam, preparam o golpe
 enquanto o aviso cresce no chão, acertam no contato e caem ao morrer.
 
@@ -170,6 +171,18 @@ As peças vestidas **aparecem no herói** (vila e arena), em todas as animaçõe
 | Armadura | Gibão de Cabo Trançado: 4% menos dano | Cota de Malha RJ45: 7% menos dano, +10 vida | Couraça do Rack: 11% menos dano, +20 vida |
 | Amuleto | Amuleto do Pendrive: +15 mana | Talismã do Cadeado: +25 mana, +0,5 mana/s | Relicário do Backup: +40 mana, +1 mana/s, +8% poderes |
 | Anel | Anel de Cobre Crimpado: +3% vel. de ataque | Anel do Token 2FA: +4% crítico, +5% vel. de ataque | Sinete do Root: +7% crítico, +8% vel. de ataque, +5% velocidade |
+
+Cada raridade é um **modelo diferente** de arma (LPC): Espada curta → **espada longa** → **espada de luz**;
+Lança → **lança longa** → **lança-dragão**; Arco → **arco recurvo** → **arco grande**; Maça → **mangual**.
+
+## Sons (T68)
+Efeitos e ambientes de pacotes **CC0** do OpenGameArt (rubberduck, artisticdude, Kenney, Wolfgang_, PagDev,
+JaggedStone), preparados por `tools/build_audio.py` e tocados por `src/game/audio.ts` (Web Audio):
+- cada arma tem o próprio som (corte e lâmina, pancada, martelada no chão, estalo do arco, gatilho da besta,
+  magia, frasco quebrando); cada criatura tem voz (ogro, gigante, sombra, fera, inseto, gosma, lobo);
+- esquiva, poção (rolha e goles), moedas, sino da esquiva perfeita e do ponto, gongo da vitória e da derrota;
+- ambiente: **vila** à noite (grilos e lanternas) com passos do herói e **arena** (masmorra e tochas);
+- botão de som (liga/desliga) na vila e na arena; o som só começa depois do primeiro clique (regra do navegador).
 
 | Classe | Armas (★ favorita, +10%) |
 |---|---|

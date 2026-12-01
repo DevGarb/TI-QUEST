@@ -4,6 +4,7 @@ import { useGame, gearOf, walletOf } from '../store/gameStore';
 import GearIcon from '../components/GearIcon';
 import { describeBonus, GEAR, GEAR_SLOT_LABEL, GEAR_SLOTS, gearBonus, gearOfSlot, type GearSlot } from '../domain/gear';
 import { RARITY_COLOR, RARITY_LABEL } from '../domain/weapons';
+import { sound } from '../game/audio';
 
 /** Ferreiro → Equipamentos: elmo, armadura, amuleto e anel comprados com moedas. */
 export default function GearSection({ characterId }: { characterId: string }) {
@@ -66,17 +67,24 @@ export default function GearSection({ characterId }: { characterId: string }) {
                 <p className="text-xs italic text-parchment/55">{g.lore}</p>
               </div>
               {on ? (
-                <button onClick={() => { equipGear(characterId, slot, null); setMsg(`${g.name} guardado na mochila.`); }} className="shrink-0 rounded border border-gilt/60 px-2.5 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
+                <button onClick={() => { equipGear(characterId, slot, null); sound.play('dodge', { vol: 0.5 }); setMsg(`${g.name} guardado na mochila.`); }} className="shrink-0 rounded border border-gilt/60 px-2.5 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
                   Tirar
                 </button>
               ) : owned ? (
-                <button onClick={() => { equipGear(characterId, slot, g.id); setMsg(`${g.name} equipado.`); }} className="shrink-0 rounded border border-gilt/60 px-2.5 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
+                <button onClick={() => { equipGear(characterId, slot, g.id); sound.play('equip', { vol: 0.6 }); setMsg(`${g.name} equipado.`); }} className="shrink-0 rounded border border-gilt/60 px-2.5 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
                   Equipar
                 </button>
               ) : (
                 <button
                   disabled={wallet.gold < g.price}
-                  onClick={() => setMsg(buyGear(characterId, g.id) ? `${g.name} forjado!` : 'Moedas insuficientes.')}
+                  onClick={() => {
+                    const ok = buyGear(characterId, g.id);
+                    if (ok) {
+                      sound.play('coin', { vol: 0.6 });
+                      sound.play('equip', { vol: 0.6, delay: 0.2 });
+                    }
+                    setMsg(ok ? `${g.name} forjado!` : 'Moedas insuficientes.');
+                  }}
                   className="flex shrink-0 items-center gap-1 rounded border border-[#ffd36b]/70 px-2.5 py-1 font-tome text-xs text-[#ffd36b] hover:bg-white/10 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt"
                   title={wallet.gold < g.price ? `Faltam ${g.price - wallet.gold} moedas` : ''}
                 >

@@ -28,6 +28,8 @@ import { allExams } from '../store/gameStore';
 import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
 import GearSection from './GearPanel';
+import SoundToggle from '../components/SoundToggle';
+import { sound } from '../game/audio';
 import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponStats } from '../domain/weapons';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
@@ -74,6 +76,14 @@ function WorldScreen() {
   const navigate = useNavigate();
 
   const [panel, setPanel] = useState<PanelId | null>(null);
+  // Som de fundo da vila (noite com grilos e lanternas) e um toque ao abrir cada painel.
+  useEffect(() => {
+    sound.ambient('vila');
+    return () => sound.ambient(null);
+  }, []);
+  useEffect(() => {
+    if (panel) sound.play(panel === 'grimorio' ? 'book' : 'ui', { vol: 0.5 });
+  }, [panel]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -239,8 +249,9 @@ function WorldScreen() {
         </div>
       </div>
 
-      {/* HUD: temporada */}
-      <div className="pointer-events-none absolute right-0 top-0 p-3 sm:p-4" style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
+      {/* HUD: temporada e som */}
+      <div className="pointer-events-none absolute right-0 top-0 flex items-start gap-2 p-3 sm:p-4" style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
+        <SoundToggle className="pointer-events-auto" />
         <div className="hud-frame px-3 py-2 text-right">
           <p className="font-tome text-xs font-bold uppercase tracking-widest text-gilt">Season 1</p>
           <p className="text-xs italic text-parchment/80">A Era das Guildas</p>
@@ -601,7 +612,7 @@ function SmithPanel({ characterId }: { characterId: string }) {
                 {on ? (
                   <span className="shrink-0 rounded border border-gilt/60 px-2 py-0.5 font-tome text-xs text-gilt">Equipada</span>
                 ) : (
-                  <button onClick={() => { updateCharacter(characterId, { weapon: wid }); setMsg(`${WEAPON_TYPES[wid].type} equipada.`); }} className="shrink-0 rounded border border-gilt/60 px-2.5 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
+                  <button onClick={() => { updateCharacter(characterId, { weapon: wid }); sound.play('equip', { vol: 0.6 }); setMsg(`${WEAPON_TYPES[wid].type} equipada.`); }} className="shrink-0 rounded border border-gilt/60 px-2.5 py-1 font-tome text-xs text-gilt hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt">
                     Equipar
                   </button>
                 )}
@@ -671,7 +682,11 @@ function ShopPanel({ characterId }: { characterId: string }) {
               </div>
             </div>
             <button
-              onClick={() => setMsg(buyItem(characterId, it.id) ? `Comprou ${it.name}.` : 'Moedas insuficientes.')}
+              onClick={() => {
+                const ok = buyItem(characterId, it.id);
+                if (ok) sound.play('coin', { vol: 0.6 });
+                setMsg(ok ? `Comprou ${it.name}.` : 'Moedas insuficientes.');
+              }}
               disabled={wallet.gold < it.price}
               className="flex shrink-0 items-center gap-1 rounded border border-gilt/60 px-2.5 py-1 font-tome text-xs text-gilt hover:bg-white/10 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt"
             >

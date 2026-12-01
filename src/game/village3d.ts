@@ -1,11 +1,11 @@
 /**
  * Vila da Guilda em HD-2D: personagens em pixel art dentro de um diorama 3D
- * (three.js), com luz noturna, lanternas, vagalumes, bloom e desfoque de miniatura.
+ * (three.js), com luz noturna, lanternas, vagalumes e bloom.
  * A lógica de jogo fica no GridWorld; aqui só se desenha e se lê a entrada.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { BloomEffect, EffectComposer, EffectPass, KernelSize, RenderPass, TiltShiftEffect, VignetteEffect, type Effect } from 'postprocessing';
+import { BloomEffect, EffectComposer, EffectPass, RenderPass, VignetteEffect, type TiltShiftEffect, type Effect } from 'postprocessing';
 import { gameBus, type InteractTarget } from './bus';
 import { GridWorld, type Target } from './gridWorld';
 import { TILE, type FacingDir, type Pos, type Structure } from './villageMap';
@@ -13,6 +13,7 @@ import type { WorldData, WorldMob } from './types';
 import type { Appearance } from '../domain/appearance';
 import { LPC_COLS, LPC_H, LPC_ROWS, LPC_W, composeSheet } from './lpcComposer';
 import { creatureOfEnemy, creatureWalkSheet } from './lpcMonsters';
+import { sound } from './audio';
 import { ARCHETYPES } from '../domain/monsters';
 import { hdBanner, hdFacade, hdGround, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, type WallStyle } from './hdArt';
 import {
@@ -79,6 +80,7 @@ export class Village3D {
   private hiddenByOverlay = false;
   private frameDt = 0;
   private walkPhase = new Map<string, number>();
+  private stepT = 0;
   private tiltShift: TiltShiftEffect | null = null;
   private moon!: THREE.DirectionalLight;
   private fpsSamples: number[] = [];
@@ -101,10 +103,7 @@ export class Village3D {
       new BloomEffect({ luminanceThreshold: 0.62, luminanceSmoothing: 0.25, intensity: 1.5, mipmapBlur: true }),
       new VignetteEffect({ offset: 0.32, darkness: 0.62 }),
     ];
-    if (!this.lowPower) {
-      this.tiltShift = new TiltShiftEffect({ offset: 0.06, focusArea: 0.5, feather: 0.32, kernelSize: KernelSize.MEDIUM });
-      effects.splice(1, 0, this.tiltShift);
-    }
+    // Sem desfoque de miniatura (tilt-shift): o que está longe fica nítido, para não quebrar a imersão.
     this.qualityLocked = opts.lockQuality ?? false;
     this.composer.addPass(new EffectPass(this.camera, ...effects));
 
@@ -702,6 +701,14 @@ export class Village3D {
       v.mesh.position.set(x, size / 2 + v.lift + bob, z);
       v.shadow.position.set(x, 0.02, z + 0.05);
       const moving = a.progress < 1;
+      // Passos do herói na vila
+      if (id === PLAYER && moving) {
+        this.stepT -= this.frameDt;
+        if (this.stepT <= 0) {
+          sound.play('step', { vol: 0.22 });
+          this.stepT = 0.34;
+        }
+      }
       if (v.sheet === 'mob') {
         v.texture.offset.set(Math.floor(time * 2.2 + x) % 2 / 2, 0);
       } else if (v.sheet === 'lpc') {
@@ -914,7 +921,7 @@ export class Village3D {
     this.animated.push(fx);
   }
 
-  /** Começa em qualidade alta; se ficar lento de verdade, desliga sombras, miniatura e reduz a resolução. */
+  /** Começa em qualidade alta; se ficar lento de verdade, desliga sombras e reduz a resolução. */
   private adaptQuality(frame: number) {
     if (this.qualityLocked || this.lowPower || frame <= 0) return;
     this.fpsSamples.push(frame);

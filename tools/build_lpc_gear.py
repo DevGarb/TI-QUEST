@@ -186,6 +186,38 @@ def icon(gid, sheet):
     return square(piece)
 
 
+def piece_sheet(path_fn, file, body):
+    sheet = Image.new('RGBA', (COLS * FRAME, ROWS * FRAME))
+    row0, missing = 0, []
+    for anim, rows, cols in ANIMS:
+        p = os.path.join(SHEETS, path_fn(body) + file.format(a=anim))
+        if os.path.exists(p):
+            img = Image.open(p).convert('RGBA').crop((0, 0, cols * FRAME, rows * FRAME))
+            sheet.alpha_composite(img, (0, row0 * FRAME))
+        else:
+            missing.append(anim)
+        row0 += rows
+    return sheet, missing
+
+
+# Peças extras que completam o conjunto: (caminho, arquivo, rampa, led, por baixo da peça principal?, definição)
+THIN = lambda path: (lambda b: path.format(s='thin' if b == 'female' else 'male'))
+EXTRAS = {
+    # Gibão: braçadeiras de couro
+    'gibao_cabo': [(THIN('arms/bracers/{s}/'), '{a}.png', LEATHER, None, False, 'arms/wrists/arms_bracers.json')],
+    # Cota RJ45: manoplas e braçadeiras de aço com LED
+    'cota_rj45': [(THIN('arms/hands/gloves/{s}/'), '{a}.png', STEEL, None, False, 'arms/arms_gloves.json'),
+                  (THIN('arms/bracers/{s}/'), '{a}.png', STEEL, None, False, 'arms/wrists/arms_bracers.json')],
+    # Couraça do Rack: armadura completa (braços, ombreiras, grevas e botas de placa) em grafite com LED lilás
+    'couraca_rack': [(THIN('legs/armour/plate/{s}/'), '{a}.png', GRAPHITE, '#e7c6ff', True, 'legs/legs_armour.json'),
+                     (THIN('feet/armour/plate/{s}/'), '{a}.png', GRAPHITE, None, True, 'feet/feet_armour.json'),
+                     (THIN('arms/armour/plate/{s}/'), '{a}.png', GRAPHITE, '#e7c6ff', False, 'arms/arms_armour.json'),
+                     (S('shoulders/legion/{s}/'), '{a}.png', GRAPHITE, '#e7c6ff', False, 'arms/shoulders/shoulders_legion.json')],
+    # Elmo-Headset: crista de LED azul em cima do elmo
+    'elmo_headset': [(S('hat/accessory/crest/adult/'), '{a}.png', BLUE_PLASTIC, '#bff8ff', False, 'headwear/helmets/accessories/hat_accessory_crest.json')],
+}
+
+
 def main():
     credits = {}
     os.makedirs(ICON_DIR, exist_ok=True)
@@ -202,6 +234,15 @@ def main():
                     missing.append(anim)
                 row0 += rows
             sheet = recolor(sheet, cfg)
+            # Conjunto completo: peças extras por baixo ou por cima da principal, cada uma com a própria cor
+            for path_fn, file, ramp_, led, under, _d in EXTRAS.get(gid, []):
+                extra, _m = piece_sheet(path_fn, file, body)
+                extra = recolor(extra, {'ramp': ramp_, **({'led': led} if led else {})})
+                if under:
+                    extra.alpha_composite(sheet)
+                    sheet = extra
+                else:
+                    sheet.alpha_composite(extra)
             if cfg.get('gems'):
                 sheet = crown_leds(sheet, hex2rgb(cfg['gems']))
             if cfg.get('headset'):
@@ -211,7 +252,7 @@ def main():
                 icon(gid, sheet).save(os.path.join(ICON_DIR, f'gear__{gid}.png'), optimize=True)
             if missing:
                 print(f'aviso: {gid}/{body} sem {", ".join(missing)}')
-        defs = [cfg['def']] + (['headwear/accessories/earrings/facial_earrings_stud.json'] if cfg.get('headset') else [])
+        defs = [cfg['def']] + (['headwear/accessories/earrings/facial_earrings_stud.json'] if cfg.get('headset') else []) + [e[5] for e in EXTRAS.get(gid, [])]
         for d in defs:
             with open(os.path.join(DEFS, d)) as f:
                 for c in json.load(f).get('credits', []):

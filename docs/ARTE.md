@@ -105,6 +105,16 @@ Cada criatura é uma folha completa (corpo, cabeça, cauda/asas, roupa recolorid
 vampiro que suga a banda, processo zumbi, *watchdogs*) estão em `docs/ARENA.md`. O desenho antigo de
 `monsterArt.ts` só aparece enquanto a imagem carrega.
 
+### Criaturas de fora do gerador (OpenGameArt)
+`tools/build_extra_monsters.py` converte para a arena (quadros de 64×96, andar/golpe/queda) e recolore:
+**golem** (William.Thompsonj) para o Colosso 503 (em brasa) e o Golem de Compilação (pedra e cristal),
+**besouro** (Redshrike) para o Bug e o Pacote Corrompido, **morcego** (Evert) para o Spam Alado.
+Rode depois de `build_lpc_monsters.py`.
+
+### Sons
+`tools/build_audio.py` escolhe, normaliza e converte para MP3 mono os efeitos e ambientes de pacotes CC0 do
+OpenGameArt (lista e links no topo do script). O estalo do arco é sintetizado em `src/game/audio.ts`.
+
 ### Poções e frascos
 Vêm do pacote **"RPG potions 16x16"** do OpenGameArt (Bonsaiheldin; frascos com máscara de líquido por Borka223;
 CC-BY-SA 3.0, créditos no jogo). O líquido é pintado na máscara com sombra e brilho:

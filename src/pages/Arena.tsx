@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { Coins, Footprints, Lock, Pause, Play, Swords, Wind } from 'lucide-react';
-import { canCast, canRoll, createArena, createHunt, mergeExtra, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { canCast, canRoll, createArena, createHunt, mergeExtra, nearestEnemy, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { sound } from '../game/audio';
+import { CREATURE_VOICE, creatureOfEnemy } from '../game/lpcMonsters';
+import SoundToggle from '../components/SoundToggle';
 import { gearExtra } from '../domain/gear';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK } from '../domain/appearance';
@@ -102,6 +105,11 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
   const [warn, setWarn] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ text: string; color: string } | null>(null);
   const [paused, setPaused] = useState(false);
+  // Som de fundo da arena (masmorra e tochas); ao sair volta o da vila.
+  useEffect(() => {
+    sound.ambient('arena');
+    return () => sound.ambient('vila');
+  }, []);
   const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none'; xp?: number; hunt?: { earned: number; kills: number; elites: number; tickets: number; total?: number } } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -278,6 +286,90 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
     };
   }
 
+  /** Som de cada evento: golpe próprio de cada arma, voz de cada criatura, vidro, poção, moedas… */
+  const lastVoice = useRef(new Map<string, number>());
+  function playSound(e: ArenaEvent, s: ArenaState) {
+    switch (e.t) {
+      case 'attack': {
+        const fin = e.step === 3;
+        const w = e.weapon;
+        if (w === 'espada_escudo') {
+          sound.play('swing', { vol: 0.55, rate: fin ? 0.9 : 1.05 });
+          if (e.hit) sound.play('blade', { vol: 0.7 });
+        } else if (w === 'maca_escudo') {
+          sound.play('swing', { vol: 0.45, rate: 0.85 });
+          if (e.hit) sound.play('blunt', { vol: 0.8 });
+        } else if (w === 'martelo') {
+          sound.play('slam', { vol: fin ? 1 : 0.8, rate: fin ? 0.85 : 1 });
+          if (e.hit) sound.play('blunt', { vol: 0.6, rate: 0.8 });
+        } else if (w === 'lanca') {
+          sound.play('swing', { vol: 0.5, rate: 1.35 });
+          if (e.hit) sound.play('blade', { vol: 0.55, rate: 1.2 });
+        } else if (w === 'besta') sound.play('crossbow', { vol: 0.7 });
+        else if (w === 'arco_longo') sound.play('bow', { vol: 0.8 });
+        else if (w === 'frascos') sound.play('swing', { vol: 0.35, rate: 1.5 });
+        else sound.play('magic', { vol: 0.35, rate: w === 'livro' ? 1.25 : 1 });
+        break;
+      }
+      case 'explode':
+        if (e.kind === 'frasco' || e.kind === 'frasco_volatil') {
+          sound.play('glass', { vol: 0.8 });
+          sound.play('splash', { vol: 0.6, delay: 0.03 });
+        } else sound.play('explosion', { vol: 0.5 });
+        break;
+      case 'hit':
+        if (e.target === 'hero' && e.amount > 0) sound.play('hurt', { vol: 0.7 });
+        else if (e.target === 'enemy' && !e.dot) {
+          // Voz do monstro atingido (no máximo a cada 0,7 s por monstro)
+          const foe = nearestEnemy(s, { x: e.x, y: e.y }, 2);
+          if (!foe) break;
+          const last = lastVoice.current.get(foe.id) ?? -9;
+          if (s.t - last < 0.7) break;
+          lastVoice.current.set(foe.id, s.t);
+          sound.play(CREATURE_VOICE[creatureOfEnemy(foe)], { vol: foe.kind === 'boss' ? 0.6 : 0.35, rate: foe.kind === 'boss' ? 0.85 : 1.1 });
+        }
+        break;
+      case 'telegraph':
+        if (e.critical) sound.play('roar', { vol: 0.8 });
+        break;
+      case 'death':
+        sound.play('die', { vol: e.boss ? 0.9 : 0.45, rate: e.boss ? 0.8 : 1.1 });
+        break;
+      case 'roll':
+        sound.play('dodge', { vol: 0.5 });
+        break;
+      case 'perfect':
+        sound.play('bell', { vol: 0.6, rate: 1.3 });
+        break;
+      case 'cast':
+        sound.play('magic', { vol: 0.6 });
+        break;
+      case 'summon':
+        sound.play('summon', { vol: 0.7 });
+        sound.play(e.kind === 'golem' ? 'giant' : e.kind === 'espirito' ? 'wolf' : 'crossbow', { vol: 0.6, delay: 0.15 });
+        break;
+      case 'spawn':
+        sound.play('beast', { vol: 0.25, rate: 1.3 });
+        break;
+      case 'pickup':
+        sound.play(e.kind === 'gold' ? 'coin' : 'uncork', { vol: 0.5 });
+        break;
+      case 'item':
+        sound.play('uncork', { vol: 0.6 });
+        sound.play('drink', { vol: 0.7, delay: 0.18 });
+        break;
+      case 'skillPoint':
+      case 'ticketXp':
+        sound.play('bell', { vol: 0.6 });
+        break;
+      case 'end':
+        sound.play(e.result === 'won' ? 'victory' : 'defeat', { vol: 0.8 });
+        break;
+      default:
+        break;
+    }
+  }
+
   function handleEvents(events: ArenaEvent[], s: ArenaState, r: ArenaRenderer, fx: BattleVfx) {
     const sc = r.cam.scale;
     const at = (x: number, y: number) => r.toScreen(x, y);
@@ -300,6 +392,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
       } else merged.push(e);
     }
     for (const e of merged) {
+      playSound(e, s);
       switch (e.t) {
         case 'hit':
           if (e.target === 'enemy') {
@@ -602,6 +695,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
         <button onClick={() => setPaused(true)} className="hud-frame mt-1 grid h-11 w-11 place-items-center !rounded-md sm:h-12 sm:w-12" aria-label="Pausar">
           <Pause className="h-5 w-5 text-gilt" />
         </button>
+        <SoundToggle className="mt-1 !h-11 !w-11 sm:!h-12 sm:!w-12" />
       </div>
 
       {banner && (

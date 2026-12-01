@@ -65,6 +65,11 @@ BRASS = ramp('#1d1205', '#5c3d0f', '#a3772a', '#e0b04a', '#fff1b0')
 STONE = ramp('#0e0e10', '#2a2a2f', '#4a4a52', '#75757e', '#a8a8b0')
 
 # Camadas: (caminho, z, recolor). O arquivo é <caminho><animação>.png ou <caminho><animação>/<variante>.png.
+CAPE = lambda color, z=(5, 85): [('cape/solid/bg/', z[0], cloth(color)), ('cape/solid/fg/', z[1], cloth(color))]
+BRACERS = ('arms/bracers/male/', 70, ramp('#16171d', '#3a3f4b', '#6b7385', '#a5adbd', '#dfe6f0'))
+PLATE_ARMS = ('arms/armour/plate/male/', 61, ramp('#16171d', '#3a3f4b', '#6b7385', '#a5adbd', '#dfe6f0'))
+SHOULDERS = ('shoulders/legion/male/', 62, ramp('#16171d', '#3a3f4b', '#6b7385', '#a5adbd', '#dfe6f0'))
+
 BODY = {'male': 'body/bodies/male/', 'female': 'body/bodies/female/', 'muscular': 'body/bodies/muscular/',
         'skeleton': 'body/bodies/skeleton/', 'zombie': 'body/bodies/zombie/'}
 PANTS = {'male': 'legs/pants/male/', 'muscular': 'legs/pants/muscular/'}
@@ -78,23 +83,24 @@ def head(name, sex='adult'):
 CREATURES = {
     # Monstros dos chamados (o tipo sai do assunto do chamado)
     'impressora': {'body': 'skeleton', 'layers': [(BODY['skeleton'], 10, cloth('white')), (head('skeleton'), 100, cloth('white')),
-                   (LEATHER['male'], 60, ramp('#c9c3b2', '#e8e2d0', '#f4f1e8', '#ffffff', '#ffffff')), ('hat/cloth/hood/adult/', 130, TONER)],
+                   (LEATHER['male'], 60, ramp('#c9c3b2', '#e8e2d0', '#f4f1e8', '#ffffff', '#ffffff')), ('hat/cloth/hood/adult/', 130, TONER),
+                   *CAPE('black')],
                    'weapon': ('arco_longo', 'comum'), 'variant': 'zombie'},
     'autenticacao': {'body': 'male', 'layers': [(BODY['male'], 10, skin('light', 'green')), (head('lizard', 'male'), 100, skin('green', 'green')),
                      ('body/tail/lizard/adult/bg/', 5, skin('light', 'green')), ('body/tail/lizard/adult/fg/', 85, skin('light', 'green')),
-                     (PANTS['male'], 20, cloth('charcoal')), (LEATHER['male'], 60, TEAL)], 'weapon': ('lanca', 'rara')},
+                     (PANTS['male'], 20, cloth('charcoal')), (LEATHER['male'], 60, TEAL), BRACERS, SHOULDERS], 'weapon': ('lanca', 'rara')},
     # Bug = inseto: goblin com asas de libélula
     'bug': {'body': 'male', 'layers': [(BODY['male'], 10, skin('light', 'bright_green')), (head('goblin'), 100, skin('green', 'bright_green')),
             ('body/wings/dragonfly/solid/bg/', 5, None), ('body/wings/dragonfly/solid/fg/', 105, None),
             (PANTS['male'], 20, cloth('black')), (LEATHER['male'], 60, MAGENTA)], 'variant': 'bright_green', 'weapon': ('espada_escudo', 'comum')},
     'latencia': {'body': 'female', 'layers': [(BODY['female'], 10, skin('light', 'blue')), (head('vampire'), 100, skin('light', 'blue')),
-                 ('torso/clothes/robe/female/', 35, None)], 'robe': 'blue', 'weapon': ('cajado', 'rara'), 'ghost': True},
+                 ('torso/clothes/robe/female/', 35, None), *CAPE('maroon')], 'robe': 'blue', 'weapon': ('cajado', 'rara'), 'ghost': True},
     # "Rato de almoxarifado" (e rato = mouse)
     'inventario': {'body': 'male', 'layers': [(BODY['male'], 10, None), (head('rat'), 100, None),
-                   (PANTS['male'], 20, cloth('walnut')), (LEATHER['male'], 60, GOLDBROWN)], 'weapon': ('martelo', 'comum')},
+                   (PANTS['male'], 20, cloth('walnut')), (LEATHER['male'], 60, GOLDBROWN), BRACERS, *CAPE('brown')], 'weapon': ('martelo', 'comum')},
     'api503': {'body': 'muscular', 'layers': [(BODY['muscular'], 10, skin('light', 'fur_tan')), (head('minotaur', 'male'), 100, skin('fur_tan', 'fur_tan')),
                (PANTS['muscular'], 20, cloth('orange'))], 'weapon': ('maca_escudo', 'comum')},
-    'esquecido': {'body': 'zombie', 'layers': [(BODY['zombie'], 10, None), (head('zombie'), 100, None), (LEATHER['male'], 60, TICKET)],
+    'esquecido': {'body': 'zombie', 'layers': [(BODY['zombie'], 10, None), (head('zombie'), 100, None), (LEATHER['male'], 60, TICKET), PLATE_ARMS, *CAPE('red')],
                   'variant': 'zombie', 'weapon': ('besta', 'comum')},
     # Monstros comuns da caça
     'pacote': {'body': 'male', 'layers': [(BODY['male'], 10, skin('light', 'green')), (head('orc', 'male'), 100, skin('green', 'green')),
@@ -124,7 +130,8 @@ DEFS_USED = ['body/body.json', 'body/special/body_skeleton.json', 'body/special/
              'head/heads/beast/heads_boarman.json', 'head/heads/beast/heads_wolf_male.json', 'head/heads/reptile/heads_lizard_male.json',
              'body/lizard/tail_lizard.json', 'legs/pants/legs_pants.json', 'torso/armour/torso_armour_leather.json',
              'torso/shirts/torso_clothes_robe.json', 'headwear/coverings/hoods/hat_hood_cloth.json',
-             'head/heads/farm/heads_rat.json', 'body/wings/dragonfly/wings_dragonfly.json', 'body/lizard/wings_lizard_bat.json']
+             'head/heads/farm/heads_rat.json', 'body/wings/dragonfly/wings_dragonfly.json', 'body/lizard/wings_lizard_bat.json',
+             'torso/cape/cape_solid.json', 'arms/wrists/arms_bracers.json', 'arms/arms_armour.json', 'arms/shoulders/shoulders_legion.json']
 
 
 def hex2rgb(h):

@@ -23,7 +23,7 @@ npm run dev        # http://localhost:3000
 ## O que já funciona
 
 - **Criar Herói**: aparência em pixel art (corpo, pele, cabelo, roupas, capa, chapéu, óculos) montada a partir da arte LPC, com prévia animada.
-- **Vila da Guilda em HD-2D**: personagens em pixel art num cenário 3D (three.js) com luz noturna, lanternas, vagalumes e efeito miniatura. Andar por teclado ou clique.
+- **Vila da Guilda em HD-2D**: personagens em pixel art num cenário 3D (three.js) com luz noturna, lanternas e vagalumes, nítido de perto e de longe. Andar por teclado ou clique.
 - **Lugares**: Taverna (quadro de missões), Biblioteca (Grimório de P.O.P.s), Torre do Arauto (chamados abertos viram monstros para enfrentar), Academia Arcana (trilha de PDI 30/60/90 e aulas), Arena e Masmorra (em breve).
 - **10 classes da TI** com 4 poderes cada (liberados por nível) e **armas escolhidas pelo jogador** (2–3 tipos por classe: livro, cajado, espada e escudo, arco, besta, lança…), com raridade Comum/Rara/Épica liberada por missões validadas no **Ferreiro**.
 - **Arena em tempo real contra os chamados**: cada chamado aberto vira um monstro (7 tipos, pelo assunto). O herói anda,
@@ -33,6 +33,7 @@ npm run dev        # http://localhost:3000
   o arco puxa a corda, a besta dá coice, o livro folheia), com o dano saindo no instante do contato; beber poção tem animação.
 - **Monstros LPC animados com referência de TI**: bug = inseto alado, rato de almoxarifado, vampira que suga a banda,
   processo zumbi, minotauro do labirinto das integrações; invocações (golem, autômato, lobos) também animadas.
+- **Sons**: cada arma e cada criatura com som próprio, ambiente noturno na vila e de masmorra na arena, botão de som.
 - **Equipamentos na pegada medieval da TI**: elmo, armadura, amuleto e anel (Elmo-Headset, Cota de Malha RJ45,
   Relicário do Backup, Sinete do Root…) comprados com moedas no Ferreiro; armas com desenho próprio por raridade.
 - **Moedas, poções e Botica**: moedas caem dos monstros; poções compradas na Botica da vila.
@@ -65,7 +66,9 @@ React 18 · TypeScript (strict) · Vite 6 · Tailwind 3 · Zustand 5 · three.js
 
 ## Créditos
 
-Poções e frascos do pacote "RPG potions 16x16" (Bonsaiheldin e Borka223, CC-BY-SA 3.0).
+Poções e frascos do pacote "RPG potions 16x16" (Bonsaiheldin e Borka223, CC-BY-SA 3.0). Golem (William.Thompsonj),
+besouro (Redshrike) e morcego (Evert) do OpenGameArt. Sons de pacotes CC0 do OpenGameArt (rubberduck, artisticdude,
+Kenney, Wolfgang_, PagDev, JaggedStone).
 Personagens, armas e escudos da arena com arte do projeto **Liberated Pixel Cup (LPC)** — autores e licenças em `src/assets/lpc/credits.json`
 e na tela Menu → Créditos do jogo. Cenário, monstros (pixel art 32px) e efeitos gerados por código para o TI QUEST.
 

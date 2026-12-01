@@ -12,7 +12,7 @@ import type { LpcAnim } from './lpcComposer';
 
 export type LpcWeaponId = keyof typeof manifest.weapons;
 type AnimInfo = { fs: number; layers: string[]; bodies: boolean };
-type Manifest = { weapons: Record<string, { anims: Record<string, AnimInfo> }>; hands: Record<BodyType, Record<string, ([number, number] | null)[][]>> };
+type Manifest = { weapons: Record<string, { anims: Record<string, AnimInfo>; byRarity?: Record<string, Record<string, AnimInfo>> }>; hands: Record<BodyType, Record<string, ([number, number] | null)[][]>> };
 const M = manifest as unknown as Manifest;
 
 const FILES = import.meta.glob<string>('../assets/lpc/weapons/*.png', { eager: true, query: '?url', import: 'default' });
@@ -52,7 +52,8 @@ export function loadWeapon(id: LpcWeaponId, rarity: Rarity, body: BodyType): Pro
   if (!p) {
     p = (async () => {
       const out: WeaponSheets = {};
-      const anims = M.weapons[id]!.anims;
+      // Cada raridade pode ter um modelo próprio (espada longa, espada de luz, lança-dragão, arco grande…)
+      const anims = M.weapons[id]!.byRarity?.[rarity] ?? M.weapons[id]!.anims;
       await Promise.all(
         Object.entries(anims).map(async ([anim, info]) => {
           const name = (layer: string) => `${id}__${rarity}__${layer}__${anim}${info.bodies ? `__${body}` : ''}`;

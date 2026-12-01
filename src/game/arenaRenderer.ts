@@ -702,9 +702,17 @@ export class ArenaRenderer {
     const top = p.y - size * 0.86;
     g.filter = filter;
     g.globalAlpha = alpha;
-    this.layer(c.weapon, anim, 'bg', col, dirRow, left, top, size);
-    g.drawImage(c.sheet, col * LPC_FRAME, (LPC_ANIM[anim].row + dirRow) * LPC_FRAME, LPC_FRAME, LPC_FRAME, left, top, size, size);
-    this.layer(c.weapon, anim, 'fg', col, dirRow, left, top, size);
+    if (c.layout) {
+      // Folha compacta: quadro cw×ch com o corpo de 64 px embaixo (o resto é espaço para o golpe)
+      const { cw, ch, rows } = c.layout;
+      const row = rows[anim as 'walk' | 'slash' | 'hurt'] ?? rows.walk ?? 0;
+      const k = size / 64;
+      g.drawImage(c.sheet, col * cw, (row + (anim === 'hurt' ? 0 : dirRow)) * ch, cw, ch, left - ((cw - 64) / 2) * k, top - (ch - 64) * k, cw * k, ch * k);
+    } else {
+      this.layer(c.weapon, anim, 'bg', col, dirRow, left, top, size);
+      g.drawImage(c.sheet, col * LPC_FRAME, (LPC_ANIM[anim].row + dirRow) * LPC_FRAME, LPC_FRAME, LPC_FRAME, left, top, size, size);
+      this.layer(c.weapon, anim, 'fg', col, dirRow, left, top, size);
+    }
     g.filter = 'none';
     g.globalAlpha = 1;
   }
@@ -736,7 +744,7 @@ export class ArenaRenderer {
     const c = this.creature(cid);
     if (!c) return this.enemyFallback(e, t, now);
     // Tamanho: chefe da Torre bem maior que o herói; elites um pouco maiores; comuns e lacaios do tamanho do herói.
-    const size = sc * 2 * (e.kind === 'boss' ? 1.55 : e.kind === 'elite' ? 1.25 : 0.95);
+    const size = sc * 2 * (e.kind === 'boss' ? 1.55 : e.kind === 'elite' ? 1.25 : 0.95) * (e.kind === 'boss' ? Math.min(1.15, c.scale) : c.scale);
     this.shadow(e.x, e.y, e.kind === 'boss' ? 1.4 : e.kind === 'elite' ? 1.1 : 0.7);
     const tr = this.track(e.id, e.x, e.y, e.state, t, cid, size);
     // Olha para o herói
@@ -845,7 +853,7 @@ export class ArenaRenderer {
     if (left < 1.5 && Math.floor(now / 100) % 2 === 0) return;
     const cid = creatureOfSummon(m.kind);
     const c = this.creature(cid);
-    const size = sc * 2 * (m.kind === 'golem' ? 1.35 : 0.95);
+    const size = sc * 2 * 0.95 * (c ? c.scale : m.kind === 'golem' ? 1.4 : 1);
     this.shadow(m.x, m.y, m.kind === 'golem' ? 1.1 : 0.6);
     if (!c) return this.summonFallback(m.kind, m.x, m.y, m.color, now);
     const tr = this.track(`s${m.id}`, m.x, m.y, 'summon', s.t, cid, size);

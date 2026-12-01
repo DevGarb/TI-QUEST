@@ -46,6 +46,21 @@ WEAPONS = {
             ('bg', 'slash', 128, 'weapon/sword/arming/attack_slash/bg/{v}.png'),
             ('fg', 'slash', 128, 'weapon/sword/arming/attack_slash/fg/{v}.png'),
         ],
+        'tiers': {
+            # Rara: espada longa · Épica: espada de luz (lâmina acesa, o "LED" da TI)
+            'rara': {'variant': 'longsword', 'defs': ['weapons/sword/weapon_sword_longsword.json'], 'parts': [
+                ('bg', 'walk', 64, 'weapon/sword/longsword/universal_behind/walk/{v}.png'),
+                ('fg', 'walk', 64, 'weapon/sword/longsword/walk/{v}.png'),
+                ('bg', 'slash', 192, 'weapon/sword/longsword/attack_slash/behind/{v}.png'),
+                ('fg', 'slash', 192, 'weapon/sword/longsword/attack_slash/{v}.png'),
+            ]},
+            'epica': {'variant': 'blue', 'defs': ['weapons/sword/weapon_sword_glowsword.json'], 'parts': [
+                ('bg', 'walk', 64, 'weapon/sword/glowsword/universal_behind/walk/{v}.png'),
+                ('fg', 'walk', 64, 'weapon/sword/glowsword/walk/{v}.png'),
+                ('bg', 'slash', 192, 'weapon/sword/glowsword/attack_slash/behind/{v}.png'),
+                ('fg', 'slash', 192, 'weapon/sword/glowsword/attack_slash/{v}.png'),
+            ]},
+        },
     },
     'maca_escudo': {
         'defs': ['weapons/blunt/weapon_blunt_mace.json'],
@@ -55,6 +70,15 @@ WEAPONS = {
             ('bg', 'slash', 192, 'weapon/blunt/mace/attack_slash/behind/mace.png'),
             ('fg', 'slash', 192, 'weapon/blunt/mace/attack_slash/mace.png'),
         ],
+        'tiers': {
+            # Rara e Épica: mangual (a Épica com o metal lilás de LED)
+            **{r: {'variant': 'flail', 'recolor': True, 'defs': ['weapons/blunt/weapon_blunt_flail.json'], 'parts': [
+                ('bg', 'walk', 64, 'weapon/blunt/flail/behind/walk/{v}.png'),
+                ('fg', 'walk', 64, 'weapon/blunt/flail/walk/{v}.png'),
+                ('bg', 'slash', 192, 'weapon/blunt/flail/attack_slash/behind/{v}.png'),
+                ('fg', 'slash', 192, 'weapon/blunt/flail/attack_slash/{v}.png'),
+            ]} for r in ('rara', 'epica')},
+        },
     },
     'martelo': {
         'defs': ['tools/tool_hammer.json'],
@@ -74,6 +98,21 @@ WEAPONS = {
             ('bg', 'thrust', 64, 'weapon/polearm/spear/background/thrust/{v}.png'),
             ('fg', 'thrust', 64, 'weapon/polearm/spear/foreground/thrust/{v}.png'),
         ],
+        'tiers': {
+            # Rara: lança longa de prata · Épica: lança-dragão dourada
+            'rara': {'variant': 'silver', 'defs': ['weapons/polearm/weapon_polearm_longspear.json'], 'parts': [
+                ('bg', 'walk', 128, 'weapon/polearm/longspear/background/walk/{v}.png'),
+                ('fg', 'walk', 128, 'weapon/polearm/longspear/foreground/walk/{v}.png'),
+                ('bg', 'thrust', 192, 'weapon/polearm/longspear/background/thrust/{v}.png'),
+                ('fg', 'thrust', 192, 'weapon/polearm/longspear/foreground/thrust/{v}.png'),
+            ]},
+            'epica': {'variant': 'gold', 'defs': ['weapons/polearm/weapon_polearm_dragonspear.json'], 'parts': [
+                ('bg', 'walk', 128, 'weapon/polearm/dragonspear/background/walk/{v}.png'),
+                ('fg', 'walk', 128, 'weapon/polearm/dragonspear/foreground/walk/{v}.png'),
+                ('bg', 'thrust', 192, 'weapon/polearm/dragonspear/background/thrust/{v}.png'),
+                ('fg', 'thrust', 192, 'weapon/polearm/dragonspear/foreground/thrust/{v}.png'),
+            ]},
+        },
     },
     'besta': {
         'defs': ['weapons/ranged/weapon_ranged_crossbow.json'],
@@ -94,6 +133,17 @@ WEAPONS = {
             ('fg', 'shoot', 64, 'weapon/ranged/bow/normal/universal/foreground/shoot/{v}.png'),
             ('fg', 'shoot', 64, 'weapon/ranged/bow/arrow/shoot/arrow.png'),
         ],
+        'tiers': {
+            # Rara: arco recurvo de aço · Épica: arco grande dourado
+            **{r: {'variant': v, 'defs': [d, 'weapons/ranged/bow/weapon_ranged_bow_arrow.json'], 'parts': [
+                ('bg', 'walk', 128, f'weapon/ranged/bow/{m}/walk/background/{{v}}.png'),
+                ('fg', 'walk', 128, f'weapon/ranged/bow/{m}/walk/foreground/{{v}}.png'),
+                ('bg', 'shoot', 64, f'weapon/ranged/bow/{m}/universal/background/shoot/{{v}}.png'),
+                ('fg', 'shoot', 64, f'weapon/ranged/bow/{m}/universal/foreground/shoot/{{v}}.png'),
+                ('fg', 'shoot', 64, 'weapon/ranged/bow/arrow/shoot/arrow.png'),
+            ]} for r, m, v, d in (('rara', 'recurve', 'steel', 'weapons/ranged/bow/weapon_ranged_bow_recurve.json'),
+                                  ('epica', 'great', 'gold', 'weapons/ranged/bow/weapon_ranged_bow_great.json'))},
+        },
     },
     'cajado': {
         # Cajado diamante com o cristal encaixado (no LPC o cristal é um enfeite do cajado)
@@ -168,7 +218,7 @@ def make_icons(wid):
         return
     anim, row, col = ICONS[wid]
     for rarity in RARITIES:
-        info = WEAPON_ANIMS[wid][anim]
+        info = WEAPON_ANIMS[wid][rarity][anim]
         fs = info['fs']
         cell = Image.new('RGBA', (fs, fs))
         for layer in ('bg', 'fg'):
@@ -240,19 +290,25 @@ def main():
     credits = {}
     for wid, cfg in WEAPONS.items():
         bodies = cfg.get('bodies')
-        anims = {}
+        by_rarity = {}
         for rarity in RARITIES:
-            v = cfg.get('variants', {}).get(rarity)
+            # Raridade com modelo próprio (ex.: espada longa na Rara, espada de luz na Épica)
+            tier = cfg.get('tiers', {}).get(rarity)
+            anims = by_rarity.setdefault(rarity, {})
+            v = tier['variant'] if tier else cfg.get('variants', {}).get(rarity)
             v, v2 = v if isinstance(v, tuple) else (v, None)
             written = set()
-            for layer, anim, fs, tpl in cfg['parts']:
+            for layer, anim, fs, tpl in (tier['parts'] if tier else cfg['parts']):
                 sexed = bool(bodies) and '{s}' in tpl
                 for body, folder in (bodies if sexed else {None: None}).items():
                     src = os.path.join(SHEETS, tpl.format(v=v, v2=v2, s=folder))
+                    if not os.path.exists(src):
+                        continue  # alguns modelos não têm a camada de trás em todas as animações
                     img = Image.open(src).convert('RGBA')
                     w = FRAMES[anim] * fs
                     img = img.crop((0, 0, w, 4 * fs))
-                    img = adapt(img, rarity, recolor_metal='variants' not in cfg, wood=cfg.get('wood') if 'simple' in tpl else None)
+                    img = adapt(img, rarity, recolor_metal=('variants' not in cfg and not (tier and tier.get('variant'))) or bool(tier and tier.get('recolor')),
+                                wood=cfg.get('wood') if 'simple' in tpl else None)
                     name = f'{wid}__{rarity}__{layer}__{anim}' + (f'__{body}' if body else '')
                     dst = os.path.join(OUT, f'{name}.png')
                     # Várias peças na mesma camada (flecha no arco, cristal no cajado) se empilham.
@@ -265,11 +321,11 @@ def main():
                     a = anims.setdefault(anim, {'fs': fs, 'layers': [], 'bodies': sexed})
                     if layer not in a['layers']:
                         a['layers'].append(layer)
-        manifest['weapons'][wid] = {'anims': anims}
-        WEAPON_ANIMS[wid] = anims
+        manifest['weapons'][wid] = {'anims': by_rarity['comum'], 'byRarity': by_rarity}
+        WEAPON_ANIMS[wid] = by_rarity
         os.makedirs(ICON_DIR, exist_ok=True)
         make_icons(wid)
-        for d in cfg['defs']:
+        for d in cfg['defs'] + [d for t in cfg.get('tiers', {}).values() for d in t.get('defs', [])]:
             with open(os.path.join(DEFS, d)) as f:
                 for c in json.load(f).get('credits', []):
                     credits[c['file']] = {k: c.get(k) for k in ('file', 'authors', 'licenses', 'urls')}
