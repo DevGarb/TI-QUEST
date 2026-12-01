@@ -125,6 +125,12 @@ silhuetas dos espaços de equipamento; e os ícones do menu do pacote da **Kyris
 também. `size-adjust: 125%` deixa a fonte nítida em 12px (cada pixel dela cai num pixel da tela); sem negrito nem itálico
 falsos (borram os pixels) e nada menor que 12px. Ela foi escolhida por distinguir 5/S, 2/Z e 0/O: a Pixelify confundia.
 
+### Madeira velha nas janelas (T74)
+Fundo das janelas, barra de título e espaços de item em **madeira escura** desenhada por código
+(`tools/build_wood_ui.py`): tábuas com veio, nós, juntas e pregos; borda com faixa de ferro, cantoneiras rebitadas
+e losangos entalhados; título em viga com friso dourado; espaço de item com aro de ferro (dourado quando escolhido).
+O miolo das tábuas se repete (`border-image ... round`), sem esticar. Botões dourados continuam do Golden UI.
+
 ### Poções e frascos
 Vêm do pacote **"RPG potions 16x16"** do OpenGameArt (Bonsaiheldin; frascos com máscara de líquido por Borka223;
 CC-BY-SA 3.0, créditos no jogo). O líquido é pintado na máscara com sombra e brilho:

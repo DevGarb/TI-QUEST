@@ -91,22 +91,23 @@ body {
 
 /* ── HUD do mundo (Season 1) ─────────────────────────────── */
 @layer components {
-  /* Moldura em pixel art (Golden UI, Buch, CC-BY-SA 3.0): pedra escura com borda dourada */
+  /* Moldura de madeira velha (tools/build_wood_ui.py): tábuas escuras, faixa de ferro, cantoneiras e entalhes.
+     Desenhada em dobro (2 px de tela por pixel) e com o miolo de tábuas repetido, sem esticar. */
   .hud-frame {
     @apply text-parchment;
     border-style: solid;
-    border-width: 14px;
-    border-image: url('./assets/ui/panel.png') 10 fill / 20px / 0 stretch;
+    border-width: 22px;
+    border-image: url('./assets/ui/wood_panel.png') 14 fill / 28px / 0 round;
     border-radius: 0 !important;
     image-rendering: pixelated;
     background: none;
     filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.6));
   }
-  /* Barra de título com parafusos */
+  /* Barra de título: viga escura com friso dourado e cravos */
   .px-title {
     border-style: solid;
-    border-width: 18px 26px;
-    border-image: url('./assets/ui/title.png') 24 30 fill / 24px 30px / 0 stretch;
+    border-width: 14px 26px;
+    border-image: url('./assets/ui/wood_title.png') 20 30 fill / 20px 30px / 0 round;
     image-rendering: pixelated;
   }
   /* Botão dourado */
@@ -124,11 +125,11 @@ body {
   /* Espaço de item (inventário, menu) */
   .px-slot {
     border-style: solid;
-    border-width: 7px;
-    border-image: url('./assets/ui/slot.png') 7 fill / 7px / 0 stretch;
+    border-width: 8px;
+    border-image: url('./assets/ui/wood_slot.png') 7 fill / 10px / 0 stretch;
     image-rendering: pixelated;
   }
-  .px-slot-sel { border-image-source: url('./assets/ui/slot_sel.png'); }
+  .px-slot-sel { border-image-source: url('./assets/ui/wood_slot_sel.png'); }
   .px-icon { image-rendering: pixelated; }
 }
 
