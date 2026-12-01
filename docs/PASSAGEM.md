@@ -53,6 +53,13 @@ https://claude.ai/artifact/VEq9x5AZvRmr6cBgiC6u6U (privado do usuário).
 | Sons (CC0), ambiente de vila e arena; poções e frascos em pixel | `tools/build_audio.py`, `tools/build_potions.py` |
 | Vila: só WASD (sem clique para andar), sem desfoque | `src/game/village3d.ts` |
 
+## Arte do ChatGPT
+
+O usuário gera no ChatGPT e entrega aqui. Regras dos prompts: pixel art nítida de 16 bits (como LPC), contorno
+escuro, **fundo verde #00FF00 liso**, **sem texto**, peças separadas em grade; nunca "no estilo de" jogos/artistas.
+Originais em `tools/art_src/gpt`; importar com `python3 -I tools/import_gpt_art.py tools/art_src/gpt src/assets/ui`
+(ajustar a ordem dos ícones em `ICON_ORDER` se a grade mudar).
+
 ## Pendente
 
 1. **Skins de arma** (pedido do usuário, ainda não começado): modelos alternativos do LPC para cada arma, vendidos

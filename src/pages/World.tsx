@@ -865,7 +865,7 @@ function PowerBar({ classId, level }: { classId: Parameters<typeof powersOf>[0];
               className={`px-slot relative grid h-12 w-12 place-items-center transition sm:h-14 sm:w-14 ${open ? 'hover:brightness-125' : 'opacity-55'} ${cooldown === p.id ? 'scale-95' : ''}`}
               style={open ? { boxShadow: `inset 0 0 14px ${p.color}44` } : undefined}
             >
-              {open ? <PowerIcon power={p} className="h-8 w-8" /> : <Lock className="h-4 w-4 text-parchment/50" />}
+              {open ? <PowerIcon power={p} className="h-10 w-10" /> : <Lock className="h-4 w-4 text-parchment/50" />}
               <span className="absolute left-1 top-0.5 font-tome text-xs text-parchment/60">{i + 1}</span>
               {!open && <span className="absolute bottom-0.5 right-1 font-tome text-xs text-gilt/80">Nv{p.unlockLevel}</span>}
             </button>

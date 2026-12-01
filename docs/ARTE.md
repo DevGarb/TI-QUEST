@@ -149,6 +149,14 @@ O miolo das tábuas se repete (`border-image ... round`), sem esticar. Botões d
   placa lisa e escura com aro de ferro, para o texto não se misturar com o veio da madeira; aro dourado no destaque.
   O fundo das janelas ficou mais calmo (sem pregos, veio suave).
 
+### Arte do time feita no ChatGPT (T78)
+O time gera arte no ChatGPT com fundo verde #00FF00 e sem texto (prompts em `docs/PASSAGEM.md`) e o
+`tools/import_gpt_art.py` encaixa: tira o verde ligado à borda e os vãos de verde puro presos na arte, separa as
+peças, e reduz cada bloco de pixel da imagem para 1 pixel do jogo (mediana só dos pixels da arte). Em uso: moldura
+das janelas (`gpt_panel`), título, botões (normal/cursor/pressionado), placas de leitura, espaços de item, os 41
+ícones de habilidade (`ui/powers`, 40×40) e a capa da tela inicial. Crédito: "Time TI QUEST (arte gerada com
+ChatGPT)". Os scripts antigos (`build_wood_ui.py`, `build_power_icons.py`) ficam como reserva.
+
 ### Poções e frascos
 Vêm do pacote **"RPG potions 16x16"** do OpenGameArt (Bonsaiheldin; frascos com máscara de líquido por Borka223;
 CC-BY-SA 3.0, créditos no jogo). O líquido é pintado na máscara com sombra e brilho:

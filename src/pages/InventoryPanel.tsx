@@ -151,7 +151,7 @@ export default function InventoryPanel({ characterId }: { characterId: string })
         </div>
 
         {/* Detalhe do item escolhido */}
-        <div className="hud-frame mt-3 min-h-[5.5rem] p-1">
+        <div className="px-card mt-3 min-h-[5.5rem] p-2">
           {!sel ? (
             <p className="text-sm text-parchment/70">Escolha um item da mochila (clique duas vezes para equipar).</p>
           ) : sel.kind === 'weapon' ? (

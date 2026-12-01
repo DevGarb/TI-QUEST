@@ -7,6 +7,7 @@ import SpritePreview from '../components/SpritePreview';
 import { levelFromXp, totalXp } from '../domain/progression';
 import { ClassBadge, Panel, classColor } from '../components/ui';
 import { GM_USER } from '../domain/seed';
+import capa from '../assets/ui/gpt_capa.png';
 
 export default function Characters() {
   const characters = useGame((s) => s.characters);
@@ -19,12 +20,14 @@ export default function Characters() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-extrabold text-white">Seleção de Personagem</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Perfis de demonstração. Em produção, a entrada virá do login corporativo (pendência D08).
-        </p>
-      </div>
+      {/* Capa: vila da guilda à noite (arte do time feita no ChatGPT, tools/import_gpt_art.py) */}
+      <header className="hud-frame relative overflow-hidden !p-0">
+        <img src={capa} alt="Vila da guilda à noite, com o servidor-rack como altar na praça" className="block h-48 w-full object-cover [image-rendering:pixelated] sm:h-64" />
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-4 pb-3 pt-10">
+          <h1 className="font-display text-4xl text-[#ffd36b] [text-shadow:0_3px_0_#000] sm:text-5xl">TI QUEST</h1>
+          <p className="text-sm text-parchment/85">Escolha seu herói. Perfis de demonstração: em produção a entrada virá do login corporativo (D08).</p>
+        </div>
+      </header>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {characters.map((c) => {
@@ -34,7 +37,7 @@ export default function Characters() {
           return (
             <article
               key={c.id}
-              className={`hud-panel flex flex-col p-5 transition ${selected ? 'shadow-glow-cyan' : 'hover:border-neon-cyan/40'}`}
+              className={`px-card flex flex-col p-3 transition ${selected ? 'px-card-sel' : 'hover:brightness-110'}`}
             >
               <div className="flex items-start gap-4">
                 <div className={`grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-black/40 ring-2 ${classColor.ring[cls.color]}`}>
@@ -50,7 +53,7 @@ export default function Characters() {
               {c.title && <p className="mt-2 text-xs text-slate-500">“{c.title}”</p>}
               <div className="mt-auto flex gap-2 pt-4">
                 <button
-                  className="btn-primary flex-1"
+                  className="px-btn flex-1 px-3 py-1 text-sm"
                   onClick={() => {
                     loginAsPlayer(c.id);
                     navigate('/mundo');
@@ -58,7 +61,7 @@ export default function Characters() {
                 >
                   Jogar
                 </button>
-                <button className="btn-ghost" onClick={() => navigate(`/character/${c.id}`)} aria-label={`Ver perfil de ${c.employeeDisplayName}`}>
+                <button className="px-btn px-2 py-1" onClick={() => navigate(`/character/${c.id}`)} aria-label={`Ver perfil de ${c.employeeDisplayName}`}>
                   <UserCircle2 className="h-4 w-4" />
                 </button>
               </div>
@@ -68,7 +71,7 @@ export default function Characters() {
 
         <button
           onClick={() => navigate('/criar')}
-          className="hud-panel grid min-h-[220px] place-items-center border-dashed p-5 text-slate-500 transition hover:text-neon-cyan"
+          className="px-card grid min-h-[220px] place-items-center p-5 text-parchment/60 transition hover:text-[#ffd36b]"
         >
           <span className="flex flex-col items-center gap-2"><Plus className="h-8 w-8" /> Novo personagem</span>
         </button>
