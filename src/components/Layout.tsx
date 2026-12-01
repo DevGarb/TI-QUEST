@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { BarChart3, BookOpen, CalendarCheck, Crown, Gamepad2, Gift, Home, ListChecks, LogOut, Network, RotateCcw, Swords, Trophy, Users } from 'lucide-react';
+import { BarChart3, BookOpen, CalendarCheck, Crown, Gamepad2, Gift, GraduationCap, Home, ListChecks, LogOut, Network, RotateCcw, Swords, Trophy, Users } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { Avatar, LevelBadge, classColor } from './ui';
 import { CLASSES } from '../domain/classes';
 
-type NavItem = { to: string; label: string; icon: typeof Home; end?: boolean };
+type NavItem = { to: string; label: string; icon: typeof Home; end?: boolean; playerOnly?: boolean };
 
 const NAV: NavItem[] = [
   { to: '/', label: 'Central GR', icon: Home, end: true },
   { to: '/characters', label: 'Personagens', icon: Users },
   { to: '/missions', label: 'Missões', icon: ListChecks },
+  { to: '/pdi', label: 'Meu PDI', icon: GraduationCap, playerOnly: true },
   { to: '/skills', label: 'Árvore de Skills', icon: Network },
   { to: '/grimorio', label: 'Grimório', icon: BookOpen },
   { to: '/battle/pve', label: 'Batalha PvE', icon: Gamepad2 },
@@ -40,7 +41,8 @@ export default function Layout() {
     return () => clearTimeout(t);
   }, [resetArmed]);
 
-  const items = isGM ? [...NAV, ...GM_NAV] : NAV;
+  // O GM cuida do PDI de todos pela aba PDI do Console.
+  const items = isGM ? [...NAV.filter((i) => !i.playerOnly), ...GM_NAV] : NAV;
 
   return (
     <div className="flex min-h-screen">

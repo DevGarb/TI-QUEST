@@ -44,7 +44,7 @@ Dicas:
 ```
 src/
   domain/      Regras puras, sem React (testáveis):
-               classes, progressão de XP, ledger, PDI, poderes, arena (Torre e caça), monstros, itens, armas,
+               classes, progressão de XP, ledger, missões, checklist, árvore de skills, PDI, poderes, arena (Torre e caça), monstros, itens, armas,
                atributos, habilidades, provas, eventos do GRTI, aparência, Grimório, seed
   store/       Estado global (Zustand) com persistência no localStorage
   game/        O mundo do jogo:
@@ -53,7 +53,8 @@ src/
                hdArt / pixelArt (texturas geradas por código) · bus (eventos jogo ⇄ interface)
                arenaRenderer (desenho da arena) · weaponArt (armas) · monsterArt (monstros) · battleVfx (efeitos)
   pages/       Telas: World (o jogo), Arena (combate), ProgressPanels (atributos, skills, provas), ExamScreen,
-               Guild/GuildExams (Console da Guilda do GM), CharacterCreator, Characters, CharacterProfile, Grimoire, Dashboard
+               Guild/GuildExams (Console da Guilda do GM), Missions, GmConsole
+               (validação de missões e checklist semanal), SkillTree, CharacterCreator, Characters, CharacterProfile, Grimoire, Dashboard
   components/  Peças de interface reutilizáveis
   assets/      Camadas de arte LPC (lpc/) e modelos 3D opcionais (models/)
 tools/         Scripts de preparação de arte (Python)
@@ -112,7 +113,7 @@ Boas práticas:
 
 Boas primeiras tarefas (combine no PR ou com o gestor antes de começar):
 
-- **Árvore de skills**: tela com os nós de cada classe (`skillTrack` em `domain/classes.ts`).
+- **Efeito das skills na arena**: a árvore (`domain/skills.ts`) já descreve o `combatEffect` de cada nó, citando os poderes da arena; falta aplicar no motor (`domain/arena.ts`).
 - **Aulas da Academia**: abrir uma lição de `domain/pdi.ts`, concluir e enviar para validação do GM.
 - **Ficha do Herói**: radar de atributos, origem do XP e mapa de atividade (inspirado no HackerDNA).
 - **Missões e checklist (Fase 2)**: quadro de missões com filtros, evidência e validação do GM (em andamento com o Danilo).

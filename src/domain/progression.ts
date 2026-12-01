@@ -1,5 +1,6 @@
 import type { Attributes, Character, XpLedgerEntry } from './types';
 import { CLASSES } from './classes';
+import { skillAttributeBonus } from './skillTree';
 
 /**
  * Curva de XP [PROPOSTO — pendência D01].
@@ -53,13 +54,17 @@ export function totalXp(ledger: XpLedgerEntry[], characterId: string): number {
   return ledger.filter((e) => e.characterId === characterId).reduce((sum, e) => sum + e.amount, 0);
 }
 
-/** Atributos = base da classe + 1 ponto por nível acima do 1 (cap 100) [PROPOSTO]. */
+/**
+ * Atributos = base da classe + 1 ponto por nível acima do 1 + bônus das skills (cap 100) [PROPOSTO].
+ * Bônus de skill: ver `skillTree.ts` (T50).
+ */
 export function computeAttributes(character: Character, level: number): Attributes {
   const base = CLASSES[character.classId].baseAttributes;
   const bonus = Math.max(0, level - 1);
+  const skill = skillAttributeBonus(character);
   const out = {} as Attributes;
   for (const [k, v] of Object.entries(base) as [keyof Attributes, number][]) {
-    out[k] = Math.min(100, v + bonus);
+    out[k] = Math.min(100, v + bonus + (skill[k] ?? 0));
   }
   return out;
 }

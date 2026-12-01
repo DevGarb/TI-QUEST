@@ -45,7 +45,8 @@ export function AttributesPanel({ characterId }: { characterId: string }) {
   const monthGrants = useGame((s) => s.monthGrants);
   const quests = useGame((s) => s.quests);
   const progress = useGame((s) => s.progress);
-  const st = useMemo(() => ({ monthGrants, quests, progress }), [monthGrants, quests, progress]);
+  const pdiMilestones = useGame((s) => s.pdiMilestones);
+  const st = useMemo(() => ({ monthGrants, quests, progress, pdiMilestones }), [monthGrants, quests, progress, pdiMilestones]);
   const allocateAttrs = useGame((s) => s.allocateAttrs);
   const pr = progressOf(st.progress, characterId);
   const free = attrPointsFree(st, characterId);
