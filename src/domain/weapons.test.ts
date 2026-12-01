@@ -69,7 +69,7 @@ describe('armas', () => {
   it('épicas: flechas atravessam e o livro ricocheteia', () => {
     const shoot = (classId: 'arqueiro_nuvem' | 'arquimago', weapon: 'arco_longo' | 'livro') => {
       const s = createArena({ character: { ...SEED_CHARACTERS[0]!, classId, weapon }, level: 1, monster: monsterFromQuest(SEED_QUESTS[4]!), weaponRarity: { [weapon]: 'epica' } });
-      step(s, { ...IDLE_INPUT, attack: true, aim: { x: s.hero.x + 5, y: s.hero.y } }, 1 / 60);
+      for (let i = 0; i < 30 && !s.projectiles.length; i++) step(s, { ...IDLE_INPUT, attack: true, aim: { x: s.hero.x + 5, y: s.hero.y } }, 1 / 60);
       return s.projectiles[0]!;
     };
     expect(shoot('arqueiro_nuvem', 'arco_longo').pierce).toBe(true);

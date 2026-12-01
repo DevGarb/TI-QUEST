@@ -25,7 +25,7 @@ ataca à vontade gastando mana**, usa os poderes da classe (com tempo de recarga
 Código: motor em `src/domain/arena.ts` (puro e testado), classes em `src/domain/classes.ts`, poderes em
 `src/domain/powers.ts`, itens em `src/domain/items.ts`, monstros em `src/domain/monsters.ts`,
 tela em `src/pages/Arena.tsx`, desenho em `src/game/arenaRenderer.ts`, armas em `src/game/weaponArt.ts`,
-efeitos em `src/game/battleVfx.ts`.
+efeitos em `src/game/battleVfx.ts` (números, tremida) e `src/game/spellFx.ts` (sprites de poderes, escudos e golpes dos chefes, T72).
 
 ## Controles
 
@@ -46,6 +46,10 @@ efeitos em `src/game/battleVfx.ts`.
 - **Esquiva (rolamento):** 0,3 s, bem mais rápida que correr, com recarga de 0,85 s. Fica invulnerável no
   meio do rolamento. Se um golpe teria acertado nesse instante, é **esquiva perfeita**: câmera lenta,
   +8 de mana, recarga quase zerada e o próximo ataque básico é crítico garantido (aro dourado no chão).
+- **Preparo da arma (T61):** a mana sai no clique, mas o golpe só encosta (ou o projétil só sai) depois do
+  preparo de cada arma: livro 0,08 s; espada 0,10 s; cajados 0,11 s; lança, besta e frascos 0,12 s; maça 0,13 s;
+  martelo 0,17 s; arco 0,18 s (mais rápido com velocidade de ataque). Esquivar no preparo cancela o golpe.
+  O corpo a corpo tem 0,25 casa de folga de alcance para o alvo que se mexeu nesse instante.
 - **Comandos guardados:** poder ou esquiva apertados durante um golpe ficam guardados por 0,15 s e saem
   assim que possível.
 - **Ao apanhar:** 0,45 s de invulnerabilidade e um empurrão para longe do golpe (o herói pisca).
@@ -87,15 +91,22 @@ efeitos em `src/game/battleVfx.ts`.
 | Perigoso | 2000 | 19 |
 | Chefe | 3600 | 24 |
 
-| Monstro | Assunto do chamado | Fraqueza |
-|---|---|---|
-| Impressora Fantasma | impressora, periférico, scanner, toner | Engenho |
-| Serpente do Loop | autenticação, GPO, login, senha, acesso | Luz |
-| Bug Intermitente | bug, erro, exceção, painel, sistema | Sabedoria |
-| Espectro da Latência | rede, latência, Wi-Fi, VPN, switch | Natureza |
-| Mímico do Almoxarifado | inventário, almoxarifado, estoque, patrimônio | Sabedoria |
-| Colosso 503 | API, 503, integração, webhook | Arcano |
-| Ticket Esquecido | qualquer outro assunto | Luz |
+| Monstro | Assunto do chamado | Fraqueza | Criatura (LPC) e a referência de TI | Arma |
+|---|---|---|---|---|
+| Impressora Fantasma | impressora, periférico, scanner, toner | Engenho | esqueleto "papel" com capuz de toner | arco (atira as folhas) |
+| Serpente do Loop | autenticação, GPO, login, senha, acesso | Luz | homem-lagarto com cauda (a serpente) | lança |
+| Bug Intermitente | bug, erro, exceção, painel, sistema | Sabedoria | **besouro** magenta (o bug de verdade) | mandíbulas |
+| Espectro da Latência | rede, latência, Wi-Fi, VPN, switch | Natureza | vampira translúcida que "suga a banda" | cajado de cristal |
+| Mímico do Almoxarifado | inventário, almoxarifado, estoque, patrimônio | Sabedoria | homem-rato: "rato de almoxarifado" (e mouse) | martelo |
+| Colosso 503 | API, 503, integração, webhook | Arcano | **golem em brasa** (servidor superaquecido): ergue os braços e esmaga o chão | punhos |
+| Ticket Esquecido | qualquer outro assunto | Luz | zumbi com armadura vermelha ("processo zumbi") | besta |
+
+Os chefes humanoides usam peças extras (capas, ombreiras, braçais de placa) para não parecerem básicos.
+Comuns da caça: Pacote Corrompido (besouro verde), Cookie Velho (troll cor de biscoito), Log Infinito (esqueleto verde),
+Spam Alado (morcego) e Driver Fantasma (esqueleto azulado e translúcido). Lacaios: esqueletos.
+Invocações: **Golem de Compilação** (golem de pedra e cristal que soca o chão), **Autômato** (esqueleto de latão
+com besta) e **Espírito da Rede** (lobos espectrais, os *watchdogs*). Todos animados (T66): andam, preparam o golpe
+enquanto o aviso cresce no chão, acertam no contato e caem ao morrer.
 
 Dano no ponto fraco: ×1,5. Inimigo **marcado**: +25% de dano. Crítico: 5% de chance, dano ×2.
 O dano cresce com o atributo do elemento da classe e com o nível.
@@ -123,6 +134,62 @@ O dano cresce com o atributo do elemento da classe e com o nível.
 | Besta | À distância | 13 | 1.7 | Besta Leve → Besta de Depuração → Besta do Breakpoint | Os virotes atravessam os inimigos. |
 | Arco Longo | À distância | 13 | 1.7 | Arco Curto → Arco Longo do Céu → Arco da Tempestade | As flechas atravessam os inimigos. |
 | Frascos | À distância | 13 | 1.4 | Frascos de Ensaio → Frascos de Consulta → Frascos de Transmutação | Explosão maior que deixa os inimigos lentos. |
+
+### Como cada arma se mexe (T62, T63)
+As armas são camadas LPC desenhadas quadro a quadro sobre o corpo: ficam sempre na mão. Cada golpe tem
+preparo, contato e acompanhamento, e o quadro de contato cai no mesmo instante do dano.
+
+| Arma | Sprite (LPC) | Movimento | Impacto |
+|---|---|---|---|
+| Espada e Escudo | espada *arming* + escudo *kite* | corte de baixo para cima, com o rastro da própria espada; o escudo acompanha o braço | faíscas; o 3º golpe ganha um segundo corte |
+| Maça e Escudo | maça + escudo redondo | ergue por cima da cabeça e esmaga à frente | poeira no chão e estrela de impacto |
+| Martelo | martelo (ferramenta) | ergue e esmaga, fica um instante no chão | rachadura, poeira e pedrinhas |
+| Lança | lança | recolhe e estoca em linha | linhas de velocidade e faísca na ponta |
+| Besta | besta | mira, dispara (o virote sai) e baixa | fumaça na boca |
+| Arco Longo | arco + flecha | puxa a corda até a orelha e solta | estalo de luz na mão |
+| Cajado | cajado diamante com cristal | ergue e aponta para o alvo | clarão do orbe |
+| Cajado Nodoso | cajado nodoso | ergue e aponta para o alvo | folhas voando |
+| Livro de Magia | desenho próprio (não há no LPC) | na mão ao andar; ao atacar abre, folheia e flutua à frente | glifos de código subindo |
+| Frascos | desenho próprio | na mão real do herói; agita, arremessa por cima e um novo aparece | (o próprio frasco explode) |
+
+Conjurar poder: cajados, livro e frascos erguem as mãos (cajado simples LPC); as outras armas golpeiam.
+De manto (sem estocada no LPC), os cajados atacam com o movimento de conjurar.
+Poções: o frasco sai da mão real, sobe até a boca e inclina; bolhas da cor da poção sobem em volta do herói.
+Frascos do Alquimista (T67): o Erlenmeyer fica na mão, espuma no preparo, é arremessado em **parábola** (girando,
+com sombra no chão) e quebra em cacos, respingos e poça da cor do líquido. Poções e frascos usam o pacote
+"RPG potions 16x16" (Bonsaiheldin e Borka223, CC-BY-SA 3.0): o mesmo desenho na Botica, nos botões da arena,
+no chão quando cai do monstro, na mão e no ar.
+
+## Equipamentos (T60, T75)
+Além da arma, o herói usa **elmo, armadura, luvas, botas, capa, amuleto e anel** (32 peças). O **Ferreiro é a loja**:
+compra com moedas e a peça vai para a mochila. **Vestir, tirar e trocar de arma é no Inventário** (tecla I).
+São recreativos como as moedas: valem só na arena e na caça. Código em `src/domain/gear.ts`.
+As peças vestidas **aparecem no herói** (vila e arena), em todas as animações: são camadas LPC adaptadas (T64);
+capa e botas do Ferreiro substituem a capa e o calçado da criação.
+
+| Espaço | Comum | Rara | Épica |
+|---|---|---|---|
+| Elmo | Capuz do Plantão, Elmo Nasal do N1 | Elmo-Headset, Elmo do Deploy de Sexta | Coroa do Sysadmin, Grande Elmo do Data Center |
+| Armadura | Gibão de Cabo Trançado, Brigantina dos Patches | Cota de Malha RJ45, Loriga da Legião do Service Desk | Couraça do Rack |
+| Luvas | Luvas Antiestáticas | Braçadeiras de Velcro | Manoplas do Overclock |
+| Botas | Sandálias do Home Office, Botas do Técnico de Campo | Botas de Cano Alto do Cabeamento | Grevas do Rack |
+| Capa | Capa do Plantão | Capa do Sistema Legado, Manto do Comitê de Mudanças | Manto do CIO |
+| Amuleto | Amuleto do Pendrive, Cruz do Ping | Talismã do Cadeado, Estrela do Uptime 99,9% | Relicário do Backup, Amuleto do Web Crawler |
+| Anel | Anel de Cobre Crimpado, Anel de Fibra Óptica | Anel do Token 2FA | Sinete do Root |
+
+Comum: 1 bônus pequeno (30–80 moedas); rara: 2 (140–220); épica: 3 (320–420). Bônus exatos no Ferreiro e em `gear.ts`.
+
+Cada raridade é um **modelo diferente** de arma (LPC): Espada curta → **espada longa** → **espada de luz**;
+Lança → **lança longa** → **lança-dragão**; Arco → **arco recurvo** → **arco grande**; Maça → **mangual**.
+
+## Sons (T68)
+Efeitos e ambientes de pacotes **CC0** do OpenGameArt (rubberduck, artisticdude, Kenney, Wolfgang_, PagDev,
+JaggedStone), preparados por `tools/build_audio.py` e tocados por `src/game/audio.ts` (Web Audio):
+- cada arma tem o próprio som (corte e lâmina, pancada, martelada no chão, estalo do arco, gatilho da besta,
+  magia, frasco quebrando); cada criatura tem voz (ogro, gigante, sombra, fera, inseto, gosma, lobo);
+- esquiva, poção (rolha e goles), moedas, sino da esquiva perfeita e do ponto, gongo da vitória e da derrota;
+- ambiente: **vila** à noite (grilos e lanternas) com passos do herói e **arena** (masmorra e tochas);
+- botão de som (liga/desliga) na vila e na arena; o som só começa depois do primeiro clique (regra do navegador).
 
 | Classe | Armas (★ favorita, +10%) |
 |---|---|
@@ -233,6 +300,12 @@ Os números são **proposta** (pendência D22). Para ajustar, mude `RULES` (`are
 
 ## Arte
 - Heróis: camadas LPC com as animações de andar, conjurar, golpear, estocar e disparar (`docs/ARTE.md`).
-- Armas e escudos: pixel art original desenhada por código (`weaponArt.ts`), presa à mão do herói e
-  girada para animar o golpe, a estocada ou o disparo.
-- Monstros, lacaios, invocações, projéteis e arena: gerados por código.
+- Armas e escudos na arena: camadas LPC adaptadas (`tools/build_lpc_weapons.py` → `src/assets/lpc/weapons/`,
+  carregadas por `lpcWeapons.ts`), desenhadas atrás e na frente do corpo no mesmo quadro.
+- Ícones das armas (Ferreiro, criação, HUD): pixel art própria por raridade, com detalhes de TI (`weaponArt.ts`).
+- Animações de combate: sequência de quadros e contato de cada arma em `weaponMotion.ts`; livro, frasco,
+  rastros e impactos em `combatSprites.ts`.
+- Ícones do Ferreiro: recortados dos próprios sprites LPC (`lpcIcons.ts`), iguais ao que o herói usa.
+- Monstros, lacaios e invocações: criaturas LPC com a arma na mão (`tools/build_lpc_monsters.py` →
+  `src/assets/lpc/monsters/`, carregadas por `lpcMonsters.ts`), também na ponte da Torre na vila.
+- Projéteis e arena: gerados por código.

@@ -1,0 +1,41 @@
+{
+ "sfx": {
+  "swing": 3,
+  "blade": 3,
+  "blunt": 4,
+  "slam": 3,
+  "crossbow": 2,
+  "magic": 4,
+  "fire": 3,
+  "glass": 4,
+  "splash": 2,
+  "explosion": 1,
+  "drink": 3,
+  "uncork": 1,
+  "coin": 3,
+  "hurt": 2,
+  "dodge": 4,
+  "step": 10,
+  "equip": 3,
+  "ui": 2,
+  "book": 3,
+  "bell": 2,
+  "victory": 1,
+  "defeat": 1,
+  "summon": 2,
+  "ogre": 5,
+  "giant": 5,
+  "shade": 6,
+  "beast": 6,
+  "beetle": 3,
+  "slime": 4,
+  "wolf": 1,
+  "roar": 3,
+  "die": 3
+ },
+ "ambient": [
+  "vila",
+  "fogo",
+  "masmorra"
+ ]
+}

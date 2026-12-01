@@ -44,6 +44,8 @@ export type Weapon = {
   /** Segundos entre ataques básicos. */
   interval: number;
   damage: number;
+  /** Segundos entre apertar o ataque e a arma acertar (ou soltar o projétil): preparo do golpe. */
+  windup: number;
 };
 
 export type ClassDefinition = {

@@ -51,7 +51,7 @@ export default function Layout() {
           <p className="font-display text-xl font-extrabold tracking-wider text-white">
             TI <span className="text-neon-cyan">QUEST</span>
           </p>
-          <p className="text-[10px] uppercase tracking-[0.3em] text-slate-500">Grupo Ramos · T&amp;I</p>
+          <p className="text-xs uppercase tracking-[0.3em] text-slate-500">Grupo Ramos · T&amp;I</p>
         </div>
         <nav className="flex-1 space-y-1 px-3" aria-label="Navegação principal">
           {items.map(({ to, label, icon: Icon, end }) => (
@@ -83,7 +83,7 @@ export default function Layout() {
           >
             <RotateCcw className="h-3.5 w-3.5" /> {resetArmed ? 'Clique de novo para apagar' : 'Resetar demo'}
           </button>
-          <p className="px-1 text-center text-[10px] text-slate-600">MVP local · dados fictícios</p>
+          <p className="px-1 text-center text-xs text-slate-600">MVP local · dados fictícios</p>
         </div>
       </aside>
 

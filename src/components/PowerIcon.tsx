@@ -14,7 +14,12 @@ const ICONS: Record<PowerIconId, LucideIcon> = {
   armor: ShieldPlus, zap: Zap,
 };
 
+/** Ícones em pixel art de cada habilidade (tools/build_power_icons.py: recortados do próprio efeito da arena). */
+const PIXEL = import.meta.glob<string>('../assets/ui/powers/*.png', { eager: true, query: '?url', import: 'default' });
+
 export default function PowerIcon({ power, className = 'h-5 w-5' }: { power: Power; className?: string }) {
+  const src = PIXEL[`../assets/ui/powers/${power.id}.png`];
+  if (src) return <img src={src} alt="" aria-hidden className={`${className} object-contain [image-rendering:pixelated]`} draggable={false} />;
   const Icon = ICONS[power.icon];
   return <Icon className={className} style={{ color: power.color }} aria-hidden />;
 }

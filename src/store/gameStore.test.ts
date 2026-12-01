@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { STORAGE_KEY, attrPointsFree, useGame } from './gameStore';
+import { STORAGE_KEY, attrPointsFree, gearOf, useGame } from './gameStore';
 
 describe('gameStore', () => {
   beforeEach(() => {
@@ -116,6 +116,27 @@ describe('bolsa, Botica e recompensas', () => {
     expect(w.gold).toBe(50 - 15);
     expect(w.items.pocao_vida).toBe(4);
     expect(useGame.getState().buyItem('char_isabelle', 'elixir')).toBe(false);
+  });
+
+  it('equipamentos: compra com moedas (vai para a mochila), veste no inventário, tira e não vira XP', () => {
+    const ledger = useGame.getState().ledger.length;
+    expect(useGame.getState().buyGear('char_isabelle', 'elmo_headset')).toBe(false); // 140 moedas, só tem 50
+    expect(useGame.getState().buyGear('char_isabelle', 'capuz_plantao')).toBe(true);
+    expect(useGame.getState().wallets.char_isabelle!.gold).toBe(10);
+    expect(gearOf(useGame.getState().gear, 'char_isabelle').equipped.elmo).toBeUndefined(); // comprar não veste
+    expect(useGame.getState().buyGear('char_isabelle', 'capuz_plantao')).toBe(false);
+    expect(useGame.getState().equipGear('char_isabelle', 'elmo', 'capuz_plantao')).toBe(true);
+    expect(gearOf(useGame.getState().gear, 'char_isabelle').equipped.elmo).toBe('capuz_plantao');
+    expect(useGame.getState().equipGear('char_isabelle', 'elmo', null)).toBe(true);
+    expect(gearOf(useGame.getState().gear, 'char_isabelle').equipped.elmo).toBeUndefined();
+    expect(useGame.getState().equipGear('char_isabelle', 'anel', 'sinete_root')).toBe(false); // não tem
+    expect(useGame.getState().ledger).toHaveLength(ledger);
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
+    expect(saved.state.gear.char_isabelle.owned).toEqual(['capuz_plantao']);
+  });
+
+  it('dado salvo de antes dos equipamentos continua valendo (sem equipamentos)', () => {
+    expect(gearOf(undefined, 'char_felipe')).toEqual({ owned: [], equipped: {} });
   });
 
   it('saque soma moedas e itens e desconta as poções usadas', () => {

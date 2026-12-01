@@ -1,0 +1,256 @@
+"""
+Importa a arte que o time gerou no ChatGPT (fundo verde #00FF00) para o jogo, em pixel art de verdade.
+
+Uso:
+  python3 -I tools/import_gpt_art.py <pasta: tools/art_src/gpt> <saida: src/assets/ui>
+
+Originais em tools/art_src/gpt (prompts em docs/PASSAGEM.md):
+  ui_kit.webp     painel de madeira, barra de título, placas (ferro/ouro), espaços de item (ferro/ouro)
+  botoes.webp     botão normal, com o mouse por cima e pressionado
+  icones_1..3     41 ícones de habilidade em grade (4×4, 4×4, 3×3)
+  capa.webp       ilustração da tela inicial
+
+Passos:
+  1. Fundo: só sai o verde ligado à borda (preenchimento a partir da borda), para não apagar ícones verdes.
+  2. Separa as peças (regiões não verdes) e recorta cada uma.
+  3. Reduz para a grade do jogo: cada pixel novo é a média só dos pixels da arte (sem o fundo), com
+     transparência em degrau. Assim não sobra franja verde nem borrão.
+"""
+import os
+import sys
+from collections import deque
+
+import numpy as np
+from PIL import Image
+
+SRC, OUT = sys.argv[1], sys.argv[2]
+
+
+def background(rgb):
+    """Máscara do fundo: verde forte ligado à borda da imagem."""
+    r, g, b = rgb[..., 0].astype(int), rgb[..., 1].astype(int), rgb[..., 2].astype(int)
+    green = (g > 170) & (r < 110) & (b < 110) & (g - np.maximum(r, b) > 110)
+    h, w = green.shape
+    bg = np.zeros_like(green)
+    q = deque()
+    for x in range(w):
+        for y in (0, h - 1):
+            if green[y, x] and not bg[y, x]:
+                bg[y, x] = True
+                q.append((y, x))
+    for y in range(h):
+        for x in (0, w - 1):
+            if green[y, x] and not bg[y, x]:
+                bg[y, x] = True
+                q.append((y, x))
+    while q:
+        y, x = q.popleft()
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            ny, nx = y + dy, x + dx
+            if 0 <= ny < h and 0 <= nx < w and green[ny, nx] and not bg[ny, nx]:
+                bg[ny, nx] = True
+                q.append((ny, nx))
+    # Buracos: verde-chroma puro preso dentro da arte (meio do anel de fogo, vãos da malha, entre os dentes da
+    # armadilha). Só manchas grandes (>= 30 px): as cores dos ícones verdes não chegam a esse verde puro.
+    pure = (g > 225) & (r < 45) & (b < 45) & ~bg
+    seen = np.zeros_like(pure)
+    for y0, x0 in zip(*np.nonzero(pure)):
+        if seen[y0, x0]:
+            continue
+        comp = [(y0, x0)]
+        seen[y0, x0] = True
+        i = 0
+        while i < len(comp):
+            y, x = comp[i]
+            i += 1
+            for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                ny, nx = y + dy, x + dx
+                if 0 <= ny < h and 0 <= nx < w and pure[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    comp.append((ny, nx))
+        if len(comp) >= 30:
+            ys, xs = zip(*comp)
+            bg[list(ys), list(xs)] = True
+    # Franja: pixel esverdeado encostado no fundo também sai
+    fringe = (g - np.maximum(r, b) > 60) & ~bg
+    near = np.zeros_like(bg)
+    near[1:, :] |= bg[:-1, :]
+    near[:-1, :] |= bg[1:, :]
+    near[:, 1:] |= bg[:, :-1]
+    near[:, :-1] |= bg[:, 1:]
+    return bg | (fringe & near)
+
+
+def pieces(art, min_area=400):
+    """Caixas das regiões de arte (componentes ligados), maiores que min_area pixels."""
+    h, w = art.shape
+    seen = np.zeros_like(art)
+    boxes = []
+    for y0 in range(0, h, 3):
+        for x0 in range(0, w, 3):
+            if not art[y0, x0] or seen[y0, x0]:
+                continue
+            q = deque([(y0, x0)])
+            seen[y0, x0] = True
+            x1 = x2 = x0
+            y1 = y2 = y0
+            n = 0
+            while q:
+                y, x = q.popleft()
+                n += 1
+                x1, x2, y1, y2 = min(x1, x), max(x2, x), min(y1, y), max(y2, y)
+                for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    ny, nx = y + dy, x + dx
+                    if 0 <= ny < h and 0 <= nx < w and art[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        q.append((ny, nx))
+            if n >= min_area:
+                boxes.append((x1, y1, x2 + 1, y2 + 1))
+    return boxes
+
+
+def shrink(rgb, art, box, out_w, out_h):
+    """Reduz a caixa para out_w×out_h: média só dos pixels de arte; transparente onde a arte cobre < 50%."""
+    x1, y1, x2, y2 = box
+    out = np.zeros((out_h, out_w, 4), dtype=np.uint8)
+    xs = np.linspace(x1, x2, out_w + 1)
+    ys = np.linspace(y1, y2, out_h + 1)
+    for j in range(out_h):
+        for i in range(out_w):
+            a, b = int(round(ys[j])), max(int(round(ys[j])) + 1, int(round(ys[j + 1])))
+            c, d = int(round(xs[i])), max(int(round(xs[i])) + 1, int(round(xs[i + 1])))
+            m = art[a:b, c:d]
+            if m.mean() < 0.5:
+                continue
+            # Centro do bloco pesa mais (evita misturar com o pixel vizinho da grade original)
+            blk = rgb[a:b, c:d][m]
+            out[j, i, :3] = np.median(blk, axis=0)
+            out[j, i, 3] = 255
+    return Image.fromarray(out, 'RGBA')
+
+
+def load(name):
+    rgb = np.array(Image.open(os.path.join(SRC, name)).convert('RGB'))
+    return rgb, ~background(rgb)
+
+
+def scaled(rgb, art, box, pixel):
+    x1, y1, x2, y2 = box
+    return shrink(rgb, art, box, max(1, round((x2 - x1) / pixel)), max(1, round((y2 - y1) / pixel)))
+
+
+def ui_kit():
+    rgb, art = load('ui_kit.webp')
+    boxes = pieces(art, 4000)
+    # Ordem: painel grande (esquerda em cima), barra de título, placa de ferro, placa de ouro (direita, de cima
+    # para baixo), espaço de ferro e de ouro (embaixo à esquerda)
+    panel = max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+    right = sorted([b for b in boxes if b[0] > panel[2]], key=lambda b: b[1])
+    slots = sorted([b for b in boxes if b[1] > panel[3] - 10 and b[2] < panel[2] + 10], key=lambda b: b[0])
+    names = {'gpt_panel': panel, 'gpt_title': right[0], 'gpt_plaque': right[1], 'gpt_plaque_sel': right[2],
+             'gpt_slot': slots[0], 'gpt_slot_sel': slots[1]}
+    for n, b in names.items():
+        scaled(rgb, art, b, 6).save(os.path.join(OUT, f'{n}.png'), optimize=True)
+    return {n: scaled(rgb, art, b, 6).size for n, b in names.items()}
+
+
+def buttons():
+    rgb, art = load('botoes.webp')
+    boxes = sorted(pieces(art, 4000), key=lambda b: b[1])
+    out = {}
+    for n, b in zip(('gpt_btn', 'gpt_btn_hover', 'gpt_btn_down'), boxes):
+        im = scaled(rgb, art, b, 6)
+        im.save(os.path.join(OUT, f'{n}.png'), optimize=True)
+        out[n] = im.size
+    return out
+
+
+def comps(mask):
+    """Caixas (y1, x1, y2, x2, pixels) dos componentes ligados de uma máscara pequena."""
+    h, w = mask.shape
+    seen = np.zeros_like(mask)
+    out = []
+    for y0, x0 in zip(*np.nonzero(mask)):
+        if seen[y0, x0]:
+            continue
+        q = deque([(y0, x0)])
+        seen[y0, x0] = True
+        y1 = y2 = y0
+        x1 = x2 = x0
+        n = 0
+        while q:
+            y, x = q.popleft()
+            n += 1
+            y1, y2, x1, x2 = min(y1, y), max(y2, y), min(x1, x), max(x2, x)
+            for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                ny, nx = y + dy, x + dx
+                if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    q.append((ny, nx))
+        out.append((y1, x1, y2 + 1, x2 + 1, n))
+    return out
+
+
+ICON_ORDER = {
+    'icones_1.webp': (4, ['fluxo', 'automato', 'loop', 'grande_automacao', 'bloqueio', 'firewall', 'quarentena', 'bastiao',
+                          'rastreio', 'rajada', 'breakpoint', 'regressao', 'martelada', 'forja', 'merge', 'golem']),
+    'icones_2.webp': (4, ['raiz', 'mesh', 'tempestade_pacotes', 'espirito', 'golpe_atendimento', 'cura_remota', 'base_conhecimento',
+                          'juramento_sla', 'frasco_volatil', 'consulta_lenta', 'elixir_insight', 'transmutacao',
+                          'flecha_perfurante', 'chuva_flechas', 'salto_elastico', 'tempestade_nuvem']),
+    'icones_3.webp': (3, ['prompt', 'visao_preditiva', 'alucinacao', 'singularidade', 'investida', 'giro_lanca', 'placa_mae',
+                          'sobrecarga', 'escudo_espadas']),
+}
+ICON = 40
+
+
+def icons():
+    dest = os.path.join(OUT, 'powers')
+    os.makedirs(dest, exist_ok=True)
+    n = 0
+    for file, (cols, ids) in ICON_ORDER.items():
+        rgb, art = load(file)
+        h, w = art.shape
+        for k, pid in enumerate(ids):
+            cx, cy = k % cols, k // cols
+            cell = (int(cx * w / cols), int(cy * h / cols), int((cx + 1) * w / cols), int((cy + 1) * h / cols))
+            sub = art[cell[1]:cell[3], cell[0]:cell[2]].copy()
+            # Pedaços que encostam na borda da célula vazaram do ícone vizinho: fora
+            parts = comps(sub)
+            big = max((c[4] for c in parts), default=0)
+            for (y1, x1, y2, x2, n_) in parts:
+                edge = y1 == 0 or x1 == 0 or y2 == sub.shape[0] or x2 == sub.shape[1]
+                if edge and n_ < big * 0.2:
+                    sub[y1:y2, x1:x2] = False
+            ys, xs = np.nonzero(sub)
+            if not len(xs):
+                continue
+            box = (cell[0] + xs.min(), cell[1] + ys.min(), cell[0] + xs.max() + 1, cell[1] + ys.max() + 1)
+            bw, bh = box[2] - box[0], box[3] - box[1]
+            k_ = max(bw, bh) / (ICON - 2)
+            mask = np.zeros_like(art)
+            mask[cell[1]:cell[3], cell[0]:cell[2]] = sub
+            im = shrink(rgb, mask, box, max(1, round(bw / k_)), max(1, round(bh / k_)))
+            canvas = Image.new('RGBA', (ICON, ICON))
+            canvas.alpha_composite(im, ((ICON - im.width) // 2, (ICON - im.height) // 2))
+            canvas.save(os.path.join(dest, f'{pid}.png'), optimize=True)
+            n += 1
+    return n
+
+
+def cover():
+    im = Image.open(os.path.join(SRC, 'capa.webp')).convert('RGB')
+    # Pixel da capa ≈ 6 px: guarda reduzida (nítida ao ampliar com pixelated) e leve no pacote
+    small = im.resize((im.width // 3, im.height // 3), Image.BOX)
+    small.save(os.path.join(OUT, 'gpt_capa.png'), optimize=True)
+    return small.size
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    print('kit:', ui_kit())
+    print('botões:', buttons())
+    print('ícones:', icons())
+    print('capa:', cover())
+
+
+main()

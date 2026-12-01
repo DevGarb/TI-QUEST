@@ -22,6 +22,7 @@ import { SEED_GRIMOIRE } from '../domain/grimoireSeed';
 import { LEGACY_CLASS } from '../domain/classes';
 import { addLoot, ITEMS, STARTER_WALLET, type ItemId, type Loot, type Wallet } from '../domain/items';
 import { CLASS_WEAPONS, canUpgrade, pendingWeaponRewards, type Rarity } from '../domain/weapons';
+import { buyGear as buyGearRule, EMPTY_GEAR, equipGear as equipGearRule, type GearId, type GearSet, type GearSlot } from '../domain/gear';
 import type { WeaponId } from '../domain/types';
 
 import { COMBAT_ATTRS, PDI_MILESTONE_POINTS, monthPoints, respecCost, sumAttrs, type CombatAttrs } from '../domain/attributes';
@@ -149,6 +150,8 @@ type GameState = {
   rewardDays: Record<string, string>;
   /** Arsenal de cada herói (raridade das armas). */
   armory: Record<string, Armory>;
+  /** Equipamentos de cada herói (elmo, armadura, amuleto, anel). Sem versão nova: falta = vazio. */
+  gear: Record<string, GearSet>;
   /** Atributos, habilidades e caça de cada herói. */
   progress: Record<string, Progress>;
   /** Meses fechados pelo Mestre. */
@@ -206,6 +209,12 @@ type GameState = {
   receiveGrtiEvent: (event: GrtiEvent) => string | null;
   /** Usa a melhoria de uma missão aprovada numa arma da classe. Devolve false se não puder. */
   applyWeaponReward: (characterId: string, questId: string, weaponId: WeaponId) => boolean;
+  /** Só no modo de teste: troca a raridade de uma arma da classe (para ver os modelos Raro e Épico). */
+  setWeaponRarityTest: (characterId: string, weaponId: WeaponId, rarity: Rarity) => boolean;
+  /** Compra um equipamento no Ferreiro com moedas (e já equipa se o espaço estiver vazio). */
+  buyGear: (characterId: string, gearId: GearId) => boolean;
+  /** Equipa uma peça que o herói tem, ou esvazia o espaço (null). */
+  equipGear: (characterId: string, slot: GearSlot, gearId: GearId | null) => boolean;
 
   /** Somente o próprio jogador aprende skills na sua árvore. */
   learnSkill: (characterId: string, nodeId: string) => LearnResult;
@@ -245,6 +254,7 @@ const initialData = () => ({
   wallets: {} as Record<string, Wallet>,
   rewardDays: {} as Record<string, string>,
   armory: {} as Record<string, Armory>,
+  gear: {} as Record<string, GearSet>,
   progress: {} as Record<string, Progress>,
   monthGrants: [] as MonthGrant[],
   customExams: [] as Exam[],
@@ -259,6 +269,11 @@ export const GRTI_GO_LIVE_AT = '2026-11-29T00:00:00-03:00';
 
 export function armoryOf(armory: Record<string, Armory>, characterId: string): Armory {
   return armory[characterId] ?? EMPTY_ARMORY;
+}
+
+/** Equipamentos do herói (vazio se ainda não comprou nada ou se o dado salvo é de antes desta versão). */
+export function gearOf(gear: Record<string, GearSet> | undefined, characterId: string): GearSet {
+  return gear?.[characterId] ?? EMPTY_GEAR;
 }
 
 /** Bolsa do herói (cria a bolsa inicial se ainda não existir). */
@@ -296,8 +311,16 @@ function runChecklist(rule: typeof saveChecklistRule, input: Parameters<typeof s
   return result;
 }
 
+/**
+ * Modo de teste: ligado só na versão de teste (build com VITE_MODO_TESTE=1). Todo herói tem 9.999 moedas
+ * e o Ferreiro deixa trocar a raridade das armas, para ver todos os itens. No jogo normal fica desligado.
+ */
+export const TEST_MODE = import.meta.env.VITE_MODO_TESTE === '1';
+export const TEST_GOLD = 9999;
+
 export function walletOf(wallets: Record<string, Wallet>, characterId: string): Wallet {
-  return wallets[characterId] ?? structuredClone(STARTER_WALLET);
+  const w = wallets[characterId] ?? structuredClone(STARTER_WALLET);
+  return TEST_MODE && w.gold < TEST_GOLD ? { ...w, gold: TEST_GOLD } : w;
 }
 
 function slug(s: string) {
@@ -503,6 +526,34 @@ export const useGame = create<GameState>()(
         return true;
       },
 
+      setWeaponRarityTest: (characterId, weaponId, rarity) => {
+        const c = get().characters.find((x) => x.id === characterId);
+        if (!TEST_MODE || !c || !CLASS_WEAPONS[c.classId].includes(weaponId)) return false;
+        const arm = armoryOf(get().armory, characterId);
+        set((s) => ({ armory: { ...s.armory, [characterId]: { ...arm, rarity: { ...arm.rarity, [weaponId]: rarity } } } }));
+        return true;
+      },
+
+      buyGear: (characterId, gearId) => {
+        const st = get();
+        const w = walletOf(st.wallets, characterId);
+        const bought = buyGearRule(gearOf(st.gear, characterId), w.gold, gearId);
+        if (!bought) return false;
+        // Comprar só põe na mochila: vestir é no Inventário
+        set((s) => ({
+          gear: { ...s.gear, [characterId]: bought.set },
+          wallets: { ...s.wallets, [characterId]: { ...w, gold: w.gold - bought.cost } },
+        }));
+        return true;
+      },
+
+      equipGear: (characterId, slot, gearId) => {
+        const next = equipGearRule(gearOf(get().gear, characterId), slot, gearId);
+        if (!next) return false;
+        set((s) => ({ gear: { ...s.gear, [characterId]: next } }));
+        return true;
+      },
+
       closeMonth: (month, entries) => {
         if (get().session.role !== 'GAME_MASTER' || !/^\d{4}-\d{2}$/.test(month)) return 0;
         let n = 0;
@@ -651,7 +702,7 @@ export const useGame = create<GameState>()(
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({
         session: s.session, characters: s.characters, quests: s.quests, ledger: s.ledger, grimoire: s.grimoire,
-        battles: s.battles, wallets: s.wallets, rewardDays: s.rewardDays, armory: s.armory,
+        battles: s.battles, wallets: s.wallets, rewardDays: s.rewardDays, armory: s.armory, gear: s.gear,
         progress: s.progress, monthGrants: s.monthGrants, customExams: s.customExams, examAttempts: s.examAttempts,
         grtiProcessed: s.grtiProcessed, checklists: s.checklists,
         pdiPlans: s.pdiPlans, pdiMilestones: s.pdiMilestones,

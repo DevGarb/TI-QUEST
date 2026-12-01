@@ -3,6 +3,7 @@
  * A classe continua sendo atribuída pelo Game Master.
  */
 import type { ClassId } from './types';
+import { GEAR, type GearId, type GearSlot } from './gear';
 
 export type BodyType = 'male' | 'female';
 export type HairStyle = 'long' | 'parted' | 'plain' | 'bob' | 'messy1' | 'buzzcut' | 'none';
@@ -24,7 +25,14 @@ export type Appearance = {
   cape: string | null;
   hat: string | null;
   glasses: boolean;
+  /** Equipamentos vestidos (elmo, armadura, amuleto, anel), desenhados por cima da roupa. Vem do Ferreiro, não da criação. */
+  gear?: Partial<Record<GearSlot, GearId>>;
 };
+
+/** Ordem de desenho de cada espaço de equipamento (entre as camadas LPC do herói). */
+const GEAR_Z: Record<GearSlot, number> = { botas: 26, armadura: 66, luvas: 72, anel: 76, amuleto: 82, capa: 86, elmo: 132 };
+/** Capas com parte de trás (vista de frente, a capa fica atrás do corpo): camada extra gear__<id>__bg__<corpo>. */
+const CAPE_BACK = new Set<GearId>(['capa_plantao', 'capa_legado', 'manto_mudancas', 'manto_cio']);
 
 type Opt<T extends string = string> = { id: T; label: string };
 
@@ -95,6 +103,13 @@ export function normalizeAppearance(a: Appearance): Appearance {
   if (out.outfit === 'robe' && !ROBE_IDS.has(out.outfitColor)) out.outfitColor = 'purple';
   if (out.outfit !== 'robe' && out.outfitColor === 'forest_green') out.outfitColor = 'forest';
   if (out.hat && !HAT_IDS.has(out.hat)) out.hat = 'purple';
+  if (out.gear) {
+    // Só peças conhecidas e no espaço certo (dado salvo estragado não quebra o desenho)
+    const gear: Partial<Record<GearSlot, GearId>> = {};
+    for (const [slot, id] of Object.entries(out.gear) as [GearSlot, GearId][]) if (GEAR[id]?.slot === slot) gear[slot] = id;
+    out.gear = Object.keys(gear).length ? gear : undefined;
+    if (!out.gear) delete out.gear;
+  }
   return out;
 }
 
@@ -108,7 +123,8 @@ export function resolveLayers(input: Appearance): LayerSpec[] {
     { file: `head_${b}`, z: 100, recolor: { material: 'body', to: a.skin } },
     { file: `eyes__${a.eyes}`, z: 105 },
     { file: `pants_${b}`, z: 20, recolor: cloth(a.legsColor) },
-    { file: `${a.feet}_${b}`, z: a.feet === 'boots' ? 25 : 15, recolor: cloth(a.feetColor) },
+    // Botas do Ferreiro substituem o calçado da criação
+    ...(a.gear?.botas ? [] : [{ file: `${a.feet}_${b}`, z: a.feet === 'boots' ? 25 : 15, recolor: cloth(a.feetColor) }]),
   ];
   if (a.outfit === 'robe') {
     layers.push({ file: `robe_female__${a.outfitColor}`, z: 35 }, { file: 'belt_robe_female__white', z: 70 });
@@ -116,11 +132,16 @@ export function resolveLayers(input: Appearance): LayerSpec[] {
     layers.push({ file: `tunic_${b}`, z: 35, recolor: cloth(a.outfitColor) });
     if (a.outfit === 'leather') layers.push({ file: `leather_${b}`, z: 60 });
   }
-  if (a.cape) layers.push({ file: 'cape_bg', z: 5, recolor: cloth(a.cape) }, { file: 'cape_fg', z: 85, recolor: cloth(a.cape) });
+  if (a.cape && !a.gear?.capa) layers.push({ file: 'cape_bg', z: 5, recolor: cloth(a.cape) }, { file: 'cape_fg', z: 85, recolor: cloth(a.cape) });
   if (a.beard) layers.push({ file: 'beard', z: 110, recolor: { material: 'hair', to: a.hairColor } });
   if (a.glasses) layers.push({ file: 'glasses__black', z: 115 });
   if (a.hair !== 'none') layers.push({ file: `hair_${a.hair}`, z: 120, recolor: { material: 'hair', to: a.hairColor } });
-  if (a.hat) layers.push({ file: `hat_wizard__${a.hat}`, z: 130 });
+  // Elmo, capuz ou coroa substituem o chapéu de mago
+  if (a.hat && !a.gear?.elmo) layers.push({ file: `hat_wizard__${a.hat}`, z: 130 });
+  for (const [slot, id] of Object.entries(a.gear ?? {}) as [GearSlot, GearId][]) {
+    layers.push({ file: `gear__${id}__${b}`, z: GEAR_Z[slot] });
+    if (slot === 'capa' && CAPE_BACK.has(id)) layers.push({ file: `gear__${id}__bg__${b}`, z: 4 });
+  }
   return layers.sort((x, y) => x.z - y.z);
 }
 

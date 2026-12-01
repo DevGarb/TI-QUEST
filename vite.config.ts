@@ -3,8 +3,11 @@ import react from '@vitejs/plugin-react';
 
 declare const process: { env: Record<string, string | undefined> };
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
+  // `vite --mode teste` (npm run dev:teste): modo de teste (9999 moedas, botões de raridade) sem variável de
+  // ambiente, igual no Windows e no Linux.
+  define: mode === 'teste' ? { 'import.meta.env.VITE_MODO_TESTE': JSON.stringify('1') } : {},
   server: { port: 3000 },
   build: {
     chunkSizeWarningLimit: 2000,
@@ -18,4 +21,4 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
   },
-});
+}));

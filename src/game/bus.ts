@@ -1,5 +1,6 @@
 import type { PlaceId } from './villageMap';
 import type { WorldMob } from './types';
+import type { Appearance } from '../domain/appearance';
 
 /** Eventos trocados entre a cena Phaser e a interface React. */
 export type InteractTarget =
@@ -19,6 +20,12 @@ type Events = {
   overlay: boolean;
   /** React → jogo: lista atual de monstros de chamado do herói (chamado novo pontuado aparece na hora). */
   mobs: WorldMob[];
+  /** React → jogo: direcional da tela de toque (celular) apertado ou solto. */
+  pad: { dir: 'up' | 'down' | 'left' | 'right'; down: boolean };
+  /** React → jogo: botão de interagir da tela de toque (o mesmo que a tecla E). */
+  padInteract: null;
+  /** React → jogo: aparência nova do herói (equipou ou tirou uma peça no Ferreiro). */
+  look: Appearance;
 };
 
 type Handler<T> = (payload: T) => void;

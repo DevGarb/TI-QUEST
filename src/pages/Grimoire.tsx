@@ -55,9 +55,9 @@ function WaxSeal({ label }: { label: string }) {
         </defs>
         <path d="M40 3c6 0 8 4 13 5s9-1 12 3 1 8 3 12 6 6 6 11-4 7-4 12 3 9 0 13-8 3-11 6-4 8-9 9-7-3-10-3-6 4-11 3-6-6-9-9-9-2-11-6 2-8 1-13-6-7-5-12 5-7 6-11-1-9 3-12 9 0 13-2 6-6 13-6Z" fill="url(#wax)" />
         <circle cx="40" cy="40" r="22" fill="none" stroke="#5e0f0a" strokeWidth="2" opacity=".7" />
-        <text x="40" y="47" textAnchor="middle" fontFamily="'Cinzel Decorative', serif" fontSize="20" fontWeight="700" fill="#f3c9a8" opacity=".85">GM</text>
+        <text x="40" y="47" textAnchor="middle" fontFamily="'Jersey 15', sans-serif" fontSize="20" fontWeight="700" fill="#f3c9a8" opacity=".85">GM</text>
       </svg>
-      <span className="mt-1 font-fell text-[11px] italic text-ink/70">{label}</span>
+      <span className="mt-1 font-fell text-xs text-ink/70">{label}</span>
     </div>
   );
 }
@@ -70,7 +70,7 @@ function Page({ children, side, number }: PageProps) {
   return (
     <div className={`parchment ${side === 'left' ? 'page-left' : 'page-right'} flex h-full min-h-[560px] flex-col px-8 pb-6 pt-8 md:px-10`}>
       <div className="flex-1">{children}</div>
-      {number !== undefined && <p className="mt-4 text-center font-fell text-sm italic text-ink/60">— {number} —</p>}
+      {number !== undefined && <p className="mt-4 text-center font-fell text-sm text-ink/60">— {number} —</p>}
     </div>
   );
 }
@@ -81,12 +81,12 @@ function Frontispiece({ count }: { count: number }) {
       <Sigil className="h-28 w-24 opacity-90" />
       <h2 className="mt-6 font-tome text-3xl font-bold leading-tight text-ink">Grimório<br />da Guilda</h2>
       <Flourish className="my-4" />
-      <p className="font-fell text-lg italic text-ink/80">Tecnologia &amp; Inovação</p>
+      <p className="font-fell text-lg text-ink/80">Tecnologia &amp; Inovação</p>
       <p className="font-fell text-sm uppercase tracking-[0.3em] text-ink/60">Grupo Ramos</p>
       <p className="mx-auto mt-8 max-w-xs font-fell text-[15px] leading-relaxed text-ink/80">
         Aqui repousam os procedimentos que a guilda aprendeu, testou e selou. Quem os escreve deixa seu nome para os que virão.
       </p>
-      <p className="mt-6 font-fell text-xs italic text-ink/50">{count} {count === 1 ? 'capítulo selado' : 'capítulos selados'}</p>
+      <p className="mt-6 font-fell text-xs text-ink/50">{count} {count === 1 ? 'capítulo selado' : 'capítulos selados'}</p>
     </div>
   );
 }
@@ -97,7 +97,7 @@ function TableOfContents({ pages, authors, onGo }: { pages: GrimoireEntry[]; aut
       <h2 className="text-center font-tome text-2xl font-bold text-ink">Sumário</h2>
       <Flourish className="my-3" />
       {pages.length === 0 ? (
-        <p className="mt-8 text-center font-fell italic text-ink/70">Nenhum procedimento foi selado ainda.</p>
+        <p className="mt-8 text-center font-fell text-ink/70">Nenhum procedimento foi selado ainda.</p>
       ) : (
         <ol className="mt-4 space-y-3">
           {pages.map((p, i) => (
@@ -106,10 +106,10 @@ function TableOfContents({ pages, authors, onGo }: { pages: GrimoireEntry[]; aut
                 <span className="w-10 shrink-0 font-tome text-sm text-ink/70">{toRoman(i + 1)}.</span>
                 <span className="min-w-0">
                   <span className="group-hover:underline">{p.title}</span>
-                  <span className="block text-xs italic text-ink/60">por {authors.get(p.authorCharacterId)?.employeeDisplayName ?? '—'}</span>
+                  <span className="block text-xs text-ink/60">por {authors.get(p.authorCharacterId)?.employeeDisplayName ?? '—'}</span>
                 </span>
                 <span className="mx-1 min-w-[1rem] flex-1 translate-y-[-3px] border-b border-dotted border-ink/40" />
-                <span className="shrink-0 text-sm italic text-ink/70">{(i + 1) * 2 + 1}</span>
+                <span className="shrink-0 text-sm text-ink/70">{(i + 1) * 2 + 1}</span>
               </button>
             </li>
           ))}
@@ -125,14 +125,14 @@ function ChapterOpening({ entry, chapter }: { entry: GrimoireEntry; chapter: num
       <p className="text-center font-fell text-sm uppercase tracking-[0.35em] text-ink/60">Capítulo {toRoman(chapter)}</p>
       <h2 className="mt-3 text-center font-tome text-[26px] font-bold leading-snug text-ink">{entry.title}</h2>
       <Flourish className="my-4" />
-      <p className="text-center font-fell text-sm italic text-ink/70">
+      <p className="text-center font-fell text-sm text-ink/70">
         P.O.P. nº {entry.code} · {entry.categoryName} · {entry.versionNumber}ª edição
       </p>
       <p className="mt-6 font-fell text-[17px] leading-relaxed text-ink first-letter:float-left first-letter:mr-2 first-letter:mt-1 first-letter:font-tome first-letter:text-[56px] first-letter:font-bold first-letter:leading-[0.8] first-letter:text-[#7a1f12]">
         {entry.objective}
       </p>
       {entry.steps.some((s) => s.lane) && (
-        <p className="mt-6 font-fell text-sm italic text-ink/70">
+        <p className="mt-6 font-fell text-sm text-ink/70">
           Ofícios envolvidos: {[...new Set(entry.steps.map((s) => s.lane))].join(', ')}.
         </p>
       )}
@@ -168,10 +168,10 @@ function ChapterRitual({ entry, author }: { entry: GrimoireEntry; author?: Chara
               {author?.employeeDisplayName ?? 'Autor desconhecido'}
             </p>
             <div className="mt-1 h-px w-48 bg-ink/40" />
-            <p className="mt-1 font-fell text-xs italic text-ink/70">
+            <p className="mt-1 font-fell text-xs text-ink/70">
               {author ? `${author.jobTitle} · ${CLASSES[author.classId].name}` : ''}
             </p>
-            <p className="mt-2 font-fell text-xs italic text-ink/60">{manuscriptDate(entry.publishedAt)}</p>
+            <p className="mt-2 font-fell text-xs text-ink/60">{manuscriptDate(entry.publishedAt)}</p>
           </div>
           <WaxSeal label={`Selado por ${entry.reviewedBy || 'Game Master'}`} />
         </div>
@@ -249,7 +249,7 @@ export default function Grimoire() {
           <Sigil className="h-36 w-32" />
           <span className="gilt-text mt-6 font-tome text-4xl font-bold leading-tight">Grimório<br />da Guilda</span>
           <span className="mt-4 font-fell text-sm uppercase tracking-[0.35em] text-gilt/80">Tecnologia &amp; Inovação</span>
-          <span className="mt-10 font-fell text-sm italic text-gilt/70 opacity-0 transition group-hover:opacity-100">Toque para abrir</span>
+          <span className="mt-10 font-fell text-sm text-gilt/70 opacity-0 transition group-hover:opacity-100">Toque para abrir</span>
         </button>
         <p className="mt-6 max-w-md text-center text-sm text-slate-400">
           Cada P.O.P. aprovado no GRTI vira um capítulo, assinado por quem o escreveu e selado pelo Game Master.
@@ -297,7 +297,7 @@ export default function Grimoire() {
         <button className="btn-ghost" onClick={() => go(spread - 1)} disabled={spread === 0 || !!turn} aria-label="Página anterior">
           <ChevronLeft className="h-4 w-4" /> Anterior
         </button>
-        <span className="font-fell text-sm italic text-slate-400">
+        <span className="font-fell text-sm text-slate-400">
           {spread === 0 ? 'Sumário' : `Capítulo ${toRoman(spread)} de ${toRoman(pages.length)}`}
         </span>
         <button className="btn-ghost" onClick={() => go(spread + 1)} disabled={spread >= totalSpreads - 1 || !!turn} aria-label="Próxima página">

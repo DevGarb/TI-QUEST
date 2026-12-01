@@ -128,7 +128,7 @@ export class BattleVfx {
       const s = (opts.size ?? 7) * k;
       g.fillStyle = color;
       if (opts.glyph) {
-        g.font = `bold ${Math.round(s * 2.2)}px monospace`;
+        g.font = `${Math.round(s * 2.2)}px "Jersey 15", monospace`;
         g.fillText(RUNES[Math.floor((t * 12 + phase) % RUNES.length)]!, x - s / 2, y + s / 2);
       } else g.fillRect(x - s / 2, y - s / 2, s, s);
       if (Math.random() < 0.9) this.emit({ x, y, vx: (Math.random() - 0.5) * 30, vy: (Math.random() - 0.5) * 30, color: opts.trail ?? color, size: s * 0.55, max: 260, drag: 2 });
@@ -173,7 +173,7 @@ export class BattleVfx {
       g.ellipse(at.x, at.y, r * 0.72, r * 0.3, 0, 0, Math.PI * 2);
       g.stroke();
       g.fillStyle = color;
-      g.font = `bold ${Math.round(12 * k)}px monospace`;
+      g.font = `${Math.round(12 * k)}px "Jersey 15", monospace`;
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2 + now / 500;
         g.fillText(RUNES[i]!, at.x + Math.cos(a) * r * 0.86 - 4, at.y + Math.sin(a) * r * 0.36 + 4);
@@ -512,7 +512,7 @@ export class BattleVfx {
         g.fillRect(p.x - s / 2, p.y - s, s, s * 2);
         g.fillRect(p.x - s, p.y - s / 2, s * 2, s);
       } else if (p.shape === 'glyph') {
-        g.font = `bold ${Math.round(s * 2.4)}px monospace`;
+        g.font = `${Math.round(s * 2.4)}px "Jersey 15", monospace`;
         g.fillText(p.glyph ?? '0', p.x, p.y);
       } else g.fillRect(p.x - s / 2, p.y - s / 2, s, s);
       return true;
@@ -524,7 +524,7 @@ export class BattleVfx {
       if (u >= 1) return false;
       const pop = u < 0.15 ? 0.6 + (u / 0.15) * 0.6 : 1.2 - Math.min(0.2, (u - 0.15) * 0.5);
       g.globalAlpha = u < 0.75 ? 1 : (1 - u) / 0.25;
-      g.font = `bold ${Math.round(t.size * pop)}px "Cinzel", Georgia, serif`;
+      g.font = `${Math.round(t.size * pop)}px "Jersey 15", sans-serif`;
       g.textAlign = 'center';
       g.lineWidth = 4;
       g.strokeStyle = '#120a08';

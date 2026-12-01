@@ -30,7 +30,7 @@ export function MonthCheckin({ characterId }: { characterId: string }) {
         <p className="mt-2 text-sm text-parchment/80">
           {CHECKIN_PACK.pocao_vida} Poções de Vida · {CHECKIN_PACK.pocao_mana} Poções de Mana · {CHECKIN_PACK.elixir} Elixir do Sysadmin
         </p>
-        <p className="mt-2 text-xs italic text-parchment/55">Só você e o Mestre veem os pontos de cada mês.</p>
+        <p className="mt-2 text-xs text-parchment/55">Só você e o Mestre veem os pontos de cada mês.</p>
         <button onClick={() => claimMonth(characterId, g.id)} autoFocus className="mt-4 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-5 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
           Confirmar check-in
         </button>
@@ -65,13 +65,13 @@ export function AttributesPanel({ characterId }: { characterId: string }) {
 
   return (
     <div className="space-y-4">
-      <p className="text-[17px] italic text-parchment/85">
+      <p className="text-[17px] text-parchment/85">
         Pontos vêm do <b>check-in de cada mês</b> fechado pelo Mestre (até 21) e de <b>marcos do PDI</b> validados (+3). Atributos são do jogo: não aparecem em avaliação.
       </p>
       <p className="font-tome text-sm text-gilt">Pontos livres: {free - draftSum} <span className="font-fell text-xs text-parchment/60">(ganhos no total: {earned})</span></p>
       <ul className="space-y-2">
         {COMBAT_ATTRS.map((k) => (
-          <li key={k} className="flex items-center gap-3 rounded-md border border-gilt/25 p-2">
+          <li key={k} className="px-card flex items-center gap-3 p-1">
             <div className="min-w-0 flex-1">
               <p className="font-tome text-sm font-bold text-parchment">
                 {COMBAT_ATTR_LABEL[k]} <span className="font-fell text-base text-gilt">{preview[k]}</span>
@@ -99,7 +99,7 @@ export function AttributesPanel({ characterId }: { characterId: string }) {
         <Stat label="Recarga da esquiva" a={`−${pct(1 - now.rollCooldownMult)}`} b={`−${pct(1 - next.rollCooldownMult)}`} />
       </div>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs italic text-parchment/55">Redistribuir: no Ferreiro, com moedas.</p>
+        <p className="text-xs text-parchment/55">Redistribuir: no Ferreiro, com moedas.</p>
         <button onClick={confirm} disabled={draftSum === 0} className="rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125 disabled:opacity-40">
           Confirmar {draftSum > 0 ? `(${draftSum})` : ''}
         </button>
@@ -130,7 +130,7 @@ export function SkillsPanel({ characterId }: { characterId: string }) {
 
   return (
     <div className="space-y-4">
-      <p className="text-[17px] italic text-parchment/85">
+      <p className="text-[17px] text-parchment/85">
         Os poderes liberam pelo nível do herói (XP do PDI). O <b>nível de cada habilidade</b> sobe com pontos ganhos na <b>caça</b>, na Masmorra.
       </p>
       <div className="flex flex-wrap items-center gap-4 font-tome text-sm text-gilt">
@@ -147,7 +147,7 @@ export function SkillsPanel({ characterId }: { characterId: string }) {
           const lvl = pr.skillLevels[p.id] ?? 1;
           const cost = skillCost(lvl + 1);
           return (
-            <li key={p.id} className={`flex gap-3 rounded-md border p-2.5 ${open ? 'border-gilt/30' : 'border-gilt/15 opacity-60'}`}>
+            <li key={p.id} className={`px-card flex gap-3 p-1 ${open ? '' : 'opacity-60'}`}>
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-md bg-black/40" style={{ boxShadow: open ? `0 0 12px ${p.color}55` : undefined }}>
                 {open ? <PowerIcon power={p} className="h-6 w-6" /> : <Lock className="h-4 w-4 text-parchment/50" />}
               </span>
@@ -179,7 +179,7 @@ export function SkillsPanel({ characterId }: { characterId: string }) {
           );
         })}
       </ul>
-      <p className="text-xs italic text-parchment/55">Custo: 1 ponto até o nível 3, 2 até o 6, 3 até o 9 e 4 para o 10. Zerar os níveis: no Ferreiro, com moedas.</p>
+      <p className="text-xs text-parchment/55">Custo: 1 ponto até o nível 3, 2 até o 6, 3 até o 9 e 4 para o 10. Zerar os níveis: no Ferreiro, com moedas.</p>
     </div>
   );
 }
@@ -191,7 +191,7 @@ export function RespecSection({ characterId }: { characterId: string }) {
   const respecAttrs = useGame((s) => s.respecAttrs);
   const respecSkills = useGame((s) => s.respecSkills);
   const pr = progressOf(progress, characterId);
-  const gold = (stored ?? walletOf({}, characterId)).gold;
+  const gold = walletOf(stored ? { [characterId]: stored } : {}, characterId).gold;
   const [msg, setMsg] = useState<string | null>(null);
   const ca = respecCost(pr.respecs);
   const cs = respecCost(pr.skillRespecs);
@@ -222,7 +222,7 @@ export function ExamsSection({ characterId, onStart }: { characterId: string; on
   return (
     <section>
       <h3 className="font-tome text-base font-bold text-gilt">Provas e Insígnias</h3>
-      <p className="mt-1 text-sm italic text-parchment/70">
+      <p className="mt-1 text-sm text-parchment/70">
         Estude, faça a prova e o Mestre valida. Cada insígnia é simbólica (não é certificado oficial) e dá um bônus pequeno no combate.
       </p>
       <ul className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -233,7 +233,7 @@ export function ExamsSection({ characterId, onStart }: { characterId: string; on
           const pending = last?.status === 'PENDING';
           const tr = TRACKS[t];
           return (
-            <li key={t} className="flex items-center gap-3 rounded-md border border-gilt/25 p-2.5">
+            <li key={t} className="px-card flex items-center gap-3 p-1">
               <Insignia color={tr.color} tier={tier} />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-tome text-sm font-bold" style={{ color: tr.color }}>{tr.name}</p>
@@ -246,14 +246,14 @@ export function ExamsSection({ characterId, onStart }: { characterId: string; on
               </div>
               {next ? (
                 pending ? (
-                  <span className="shrink-0 text-xs italic text-parchment/60">Aguardando o Mestre</span>
+                  <span className="shrink-0 text-xs text-parchment/60">Aguardando o Mestre</span>
                 ) : (
                   <button onClick={() => onStart(next.id)} className="shrink-0 rounded border border-gilt/60 px-2 py-1 font-tome text-xs text-gilt hover:bg-white/10">
                     Prova {TIER_LABEL[next.tier]}
                   </button>
                 )
               ) : (
-                <span className="shrink-0 text-xs italic text-parchment/50">{tier >= 3 ? 'Mestre cria a próxima' : '—'}</span>
+                <span className="shrink-0 text-xs text-parchment/50">{tier >= 3 ? 'Mestre cria a próxima' : '—'}</span>
               )}
             </li>
           );

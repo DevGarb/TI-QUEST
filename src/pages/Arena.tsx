@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { Coins, Footprints, Lock, Pause, Play, Swords, Wind } from 'lucide-react';
-import { canCast, canRoll, createArena, createHunt, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { canCast, canRoll, createArena, createHunt, mergeExtra, nearestEnemy, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { sound } from '../game/audio';
+import { CREATURE_VOICE, creatureOfEnemy } from '../game/lpcMonsters';
+import SoundToggle from '../components/SoundToggle';
+import { gearExtra } from '../domain/gear';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK } from '../domain/appearance';
 import { BOSS_GOLD, ITEM_LIST, ITEMS, REPEAT_GOLD, type ItemId, type Loot } from '../domain/items';
@@ -11,6 +15,7 @@ import { isUnlocked, powerById, powersOf, type Power } from '../domain/powers';
 import type { Character, Quest } from '../domain/types';
 import PowerIcon from '../components/PowerIcon';
 import WeaponIcon from '../components/WeaponIcon';
+import ItemIcon from '../components/ItemIcon';
 import { RARITY_COLOR, RARITY_LABEL, equippedWeapon, weaponStats } from '../domain/weapons';
 import { ArenaRenderer } from '../game/arenaRenderer';
 import { BattleVfx } from '../game/battleVfx';
@@ -55,8 +60,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
   field?: boolean;
   character: Character; level: number; practice: boolean; onExit: (result: ArenaResult) => void;
 }) {
-  const stored = useGame((s) => s.wallets[character.id]);
-  const wallet = useMemo(() => stored ?? walletOf({}, character.id), [stored, character.id]);
+  const wallets = useGame((s) => s.wallets);
+  const wallet = useMemo(() => walletOf(wallets, character.id), [wallets, character.id]);
   const settleLoot = useGame((s) => s.settleLoot);
   const recordBattle = useGame((s) => s.recordBattle);
   const claimDailyReward = useGame((s) => s.claimDailyReward);
@@ -81,10 +86,17 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
   const progress = useGame((s) => s.progress[character.id]);
   const examAttempts = useGame((s) => s.examAttempts);
   const customExams = useGame((s) => s.customExams);
-  const extra = useMemo(() => insigniaBonus(examAttempts, allExams(customExams), character.id), [examAttempts, customExams, character.id]);
+  const equippedGear = useGame((s) => s.gear?.[character.id]?.equipped);
+  // Insígnias + equipamentos (elmo, armadura, amuleto, anel) somam no herói.
+  const extra = useMemo(
+    () => mergeExtra(insigniaBonus(examAttempts, allExams(customExams), character.id), gearExtra(equippedGear ?? {})),
+    [examAttempts, customExams, character.id, equippedGear],
+  );
   const weaponId = equippedWeapon(character.classId, character.weapon);
   const weapon = weaponStats(character.classId, weaponId, armory?.rarity[weaponId] ?? 'comum');
-  const appearance = character.appearance ?? CLASS_LOOK[character.classId];
+  const equippedGearLook = useGame((s) => s.gear?.[character.id]?.equipped);
+  // Os equipamentos vestidos aparecem no herói (camadas LPC por cima da roupa).
+  const appearance = useMemo(() => ({ ...(character.appearance ?? CLASS_LOOK[character.classId]), gear: equippedGearLook ?? {} }), [character.appearance, character.classId, equippedGearLook]);
   const powers = useMemo(() => powersOf(character.classId), [character.classId]);
 
   const [round, setRound] = useState(0);
@@ -93,6 +105,11 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
   const [warn, setWarn] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ text: string; color: string } | null>(null);
   const [paused, setPaused] = useState(false);
+  // Som de fundo da arena (masmorra e tochas); ao sair volta o da vila.
+  useEffect(() => {
+    sound.ambient('arena');
+    return () => sound.ambient('vila');
+  }, []);
   const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none'; xp?: number; hunt?: { earned: number; kills: number; elites: number; tickets: number; total?: number } } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -269,6 +286,114 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
     };
   }
 
+  /** Som de cada evento: golpe próprio de cada arma, voz de cada criatura, vidro, poção, moedas… */
+  const lastVoice = useRef(new Map<string, number>());
+  function playSound(e: ArenaEvent, s: ArenaState) {
+    switch (e.t) {
+      case 'attack': {
+        const fin = e.step === 3;
+        const w = e.weapon;
+        if (w === 'espada_escudo') {
+          sound.play('swing', { vol: 0.55, rate: fin ? 0.9 : 1.05 });
+          if (e.hit) sound.play('blade', { vol: 0.7 });
+        } else if (w === 'maca_escudo') {
+          sound.play('swing', { vol: 0.45, rate: 0.85 });
+          if (e.hit) sound.play('blunt', { vol: 0.8 });
+        } else if (w === 'martelo') {
+          sound.play('slam', { vol: fin ? 1 : 0.8, rate: fin ? 0.85 : 1 });
+          if (e.hit) sound.play('blunt', { vol: 0.6, rate: 0.8 });
+        } else if (w === 'lanca') {
+          sound.play('swing', { vol: 0.5, rate: 1.35 });
+          if (e.hit) sound.play('blade', { vol: 0.55, rate: 1.2 });
+        } else if (w === 'besta') sound.play('crossbow', { vol: 0.7 });
+        else if (w === 'arco_longo') sound.play('bow', { vol: 0.8 });
+        else if (w === 'frascos') sound.play('swing', { vol: 0.35, rate: 1.5 });
+        else sound.play('magic', { vol: 0.35, rate: w === 'livro' ? 1.25 : 1 });
+        break;
+      }
+      case 'explode':
+        if (e.kind === 'frasco' || e.kind === 'frasco_volatil') {
+          sound.play('glass', { vol: 0.8 });
+          sound.play('splash', { vol: 0.6, delay: 0.03 });
+        } else sound.play('explosion', { vol: 0.5 });
+        break;
+      case 'hit':
+        if (e.target === 'hero' && e.amount > 0) sound.play('hurt', { vol: 0.7 });
+        else if (e.target === 'enemy' && !e.dot) {
+          // Voz do monstro atingido (no máximo a cada 0,7 s por monstro)
+          const foe = nearestEnemy(s, { x: e.x, y: e.y }, 2);
+          if (!foe) break;
+          const last = lastVoice.current.get(foe.id) ?? -9;
+          if (s.t - last < 0.7) break;
+          lastVoice.current.set(foe.id, s.t);
+          sound.play(CREATURE_VOICE[creatureOfEnemy(foe)], { vol: foe.kind === 'boss' ? 0.6 : 0.35, rate: foe.kind === 'boss' ? 0.85 : 1.1 });
+        }
+        break;
+      case 'telegraph':
+        if (e.critical) sound.play('roar', { vol: 0.8 });
+        break;
+      case 'death':
+        sound.play('die', { vol: e.boss ? 0.9 : 0.45, rate: e.boss ? 0.8 : 1.1 });
+        break;
+      case 'roll':
+        sound.play('dodge', { vol: 0.5 });
+        break;
+      case 'perfect':
+        sound.play('bell', { vol: 0.6, rate: 1.3 });
+        break;
+      case 'cast':
+        sound.play('magic', { vol: 0.6 });
+        break;
+      case 'shield':
+        sound.play(e.src === 'firewall' ? 'fire' : e.src === 'bastiao' ? 'slam' : 'bell', { vol: 0.55, rate: e.src === 'bastiao' ? 0.8 : 1.4 });
+        sound.play('magic', { vol: 0.4, rate: 0.8 });
+        break;
+      case 'shieldHit':
+        if (e.broken) sound.play('glass', { vol: 0.8, rate: 0.9 });
+        else sound.play('blade', { vol: 0.35, rate: 1.6 });
+        break;
+      case 'eruption':
+        // Ossos estalando, pedra quebrando, gelo, pregos: o som do material
+        if (!e.boss || e.pattern === 'bite') break;
+        if (e.arch === 'api503' || e.arch === 'inventario') sound.play('slam', { vol: 0.8, rate: 0.8 });
+        else if (e.arch === 'latencia') sound.play('glass', { vol: 0.6, rate: 0.7 });
+        else if (e.arch === 'impressora' || e.arch === 'esquecido') sound.play('blunt', { vol: 0.7, rate: 1.4 });
+        else sound.play('magic', { vol: 0.5, rate: 0.7 });
+        break;
+      case 'nova':
+        if (e.src === 'merge' || e.src === 'bastiao' || e.src === 'giro_lanca') sound.play('slam', { vol: 0.7 });
+        else if (e.src === 'sobrecarga' || e.src === 'quarentena') sound.play('magic', { vol: 0.6, rate: 1.5 });
+        break;
+      case 'strike':
+        if (e.src === 'tempestade_nuvem' || e.src === 'grande_automacao') sound.play('magic', { vol: 0.35, rate: 1.7 });
+        else if (e.src === 'transmutacao') sound.play('glass', { vol: 0.4 });
+        break;
+      case 'summon':
+        sound.play('summon', { vol: 0.7 });
+        sound.play(e.kind === 'golem' ? 'giant' : e.kind === 'espirito' ? 'wolf' : 'crossbow', { vol: 0.6, delay: 0.15 });
+        break;
+      case 'spawn':
+        sound.play('beast', { vol: 0.25, rate: 1.3 });
+        break;
+      case 'pickup':
+        sound.play(e.kind === 'gold' ? 'coin' : 'uncork', { vol: 0.5 });
+        break;
+      case 'item':
+        sound.play('uncork', { vol: 0.6 });
+        sound.play('drink', { vol: 0.7, delay: 0.18 });
+        break;
+      case 'skillPoint':
+      case 'ticketXp':
+        sound.play('bell', { vol: 0.6 });
+        break;
+      case 'end':
+        sound.play(e.result === 'won' ? 'victory' : 'defeat', { vol: 0.8 });
+        break;
+      default:
+        break;
+    }
+  }
+
   function handleEvents(events: ArenaEvent[], s: ArenaState, r: ArenaRenderer, fx: BattleVfx) {
     const sc = r.cam.scale;
     const at = (x: number, y: number) => r.toScreen(x, y);
@@ -291,6 +416,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
       } else merged.push(e);
     }
     for (const e of merged) {
+      playSound(e, s);
+      r.spellEvent(e, s);
       switch (e.t) {
         case 'hit':
           if (e.target === 'enemy') {
@@ -302,16 +429,13 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           }
           break;
         case 'attack': {
+          // Rastro, impacto e poeira próprios de cada arma, no instante do contato (arenaRenderer.attackFx).
+          r.attackFx(e, s.t);
           const fin = e.step === 3;
-          if (e.melee) {
-            const p = at(e.x + e.dir.x * e.reach * 0.55, e.y + e.dir.y * e.reach * 0.55 - 0.5);
-            // Golpes 1 e 2 alternam o lado; o finalizador é maior e duplo.
-            fx.slash(p, e.color, e.step === 2 ? e.dir.x >= 0 : e.dir.x < 0, 0, Math.max(0.5, (e.reach * sc) / 90) * (fin ? 1.5 : 1));
-            if (fin) {
-              fx.slash(p, '#ffffff', e.dir.x >= 0, 60, Math.max(0.5, (e.reach * sc) / 90) * 1.3);
-              fx.shake(4);
-            }
-          } else if (fin) fx.ringPx(at(e.x + e.dir.x * 0.6, e.y + e.dir.y * 0.6 - 0.5), e.color, sc * 0.6, 300, 3);
+          if (e.weapon === 'martelo') fx.shake(fin ? 9 : 5);
+          else if (e.weapon === 'maca_escudo' && e.hit) fx.shake(fin ? 5 : 2.5);
+          else if (e.melee && fin && e.hit) fx.shake(4);
+          else if (!e.melee && fin) fx.ringPx(at(e.x + e.dir.x * 0.6, e.y + e.dir.y * 0.6 - 0.5), e.color, sc * 0.6, 300, 3);
           break;
         }
         case 'hitstop':
@@ -336,49 +460,54 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           const p = powerById(e.powerId);
           if (p) setBanner({ text: p.name, color: p.color });
           window.setTimeout(() => setBanner((b) => (b?.text === p?.name ? null : b)), 1200);
-          fx.ringPx(at(e.x, e.y - 0.6), e.color, sc * 1.1, 400);
           break;
         }
+        // Nova, cone, golpes em área, escudos e erupções dos chefes: sprites em r.spellEvent (spellFx.ts)
         case 'nova':
-          fx.ringPx(at(e.x, e.y), e.color, e.r * sc, 500, 4);
-          fx.burst(at(e.x, e.y - 0.4), e.color, 26, 260);
+          if (e.src === 'merge' || e.src === 'bastiao' || e.src === 'sobrecarga') fx.shake(6);
           break;
-        case 'cone': {
-          const p = at(e.x + e.dir.x * e.range * 0.5, e.y + e.dir.y * e.range * 0.5 - 0.4);
-          fx.slash(p, e.color, e.dir.x < 0, 0, Math.max(0.8, (e.range * sc) / 70));
-          fx.burst(p, e.color, 16, 200);
+        case 'cone':
+          if (e.src === 'martelada') fx.shake(4);
           break;
-        }
+        case 'eruption':
+          if (e.boss && e.pattern !== 'bite') fx.shake(e.critical ? 9 : e.arch === 'api503' ? 7 : 4);
+          break;
+        case 'shieldHit':
+          if (e.broken) {
+            fx.text('Escudo quebrou!', at(e.x, e.y - 1.2), '#cfe6ff', 18, 900);
+            fx.shake(4);
+          }
+          break;
         case 'explode':
-          fx.ringPx(at(e.x, e.y), e.color, e.r * sc, 400, 3);
-          fx.burst(at(e.x, e.y), e.color, 22, 240);
+          if (e.kind === 'frasco' || e.kind === 'frasco_volatil') {
+            // Frasco quebrando: cacos, respingos e poça do líquido (arenaRenderer.splashFx)
+            r.splashFx(e.x, e.y, e.r, e.color, s.t);
+            fx.burst(at(e.x, e.y - 0.2), e.color, 10, 160, 3);
+          } else {
+            fx.ringPx(at(e.x, e.y), e.color, e.r * sc, 400, 3);
+            fx.burst(at(e.x, e.y), e.color, 22, 240);
+          }
           break;
         case 'strike':
           if (e.color === '#ff3b3b') {
             fx.flash('#ff2a2a', 350, 0.3);
-            fx.ringPx(at(e.x, e.y), '#ff3b3b', e.r * sc, 500, 5);
             fx.shake(10);
-          } else {
-            fx.bolt(at(e.x, e.y), e.color);
-            fx.ringPx(at(e.x, e.y), e.color, e.r * sc, 350, 3);
-          }
+          } else if (e.src === 'tempestade_nuvem' || e.src === 'grande_automacao') fx.shake(2);
           break;
         case 'dash':
           fx.beam(at(e.x, e.y - 0.5), at(e.tx, e.ty - 0.5), e.color, 300, 10);
           break;
         case 'heal':
           if (e.amount >= 3) fx.text(`+${e.amount}`, at(e.x, e.y), '#8affc1', 20, 800);
-          fx.rise(at(s.hero.x, s.hero.y - 0.4), '#8affc1', 8, 'plus', 20);
           break;
         case 'mana':
           fx.text(`+${e.amount} mana`, at(e.x, e.y), '#7fb2ff', 16, 800);
           break;
         case 'shield':
-          fx.dome(at(e.x, e.y), '#7cc7ff', sc * 0.9, 800);
+          fx.text(`+${e.amount} escudo`, at(e.x, e.y - 1.4), '#9cc9ff', 16, 900);
           break;
         case 'summon':
-          fx.runeCircle(at(e.x, e.y), '#ffd36b', sc * 0.8, 700);
-          fx.burst(at(e.x, e.y - 0.4), '#ffd36b', 18, 200);
+          fx.burst(at(e.x, e.y - 0.4), '#ffd36b', 10, 160);
           break;
         case 'death':
           fx.burst(at(e.x, e.y - 0.4), e.boss ? '#ffe680' : '#b066ff', e.boss ? 60 : 14, e.boss ? 340 : 180);
@@ -399,7 +528,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           fx.text(e.kind === 'gold' ? `+${e.amount} moedas` : `+1 ${ITEMS[e.kind].name}`, at(e.x, e.y), e.kind === 'gold' ? '#ffd36b' : ITEMS[e.kind].color, 15, 900);
           break;
         case 'item':
-          fx.rise(at(s.hero.x, s.hero.y - 0.4), ITEMS[e.id].color, 12, 'sq', 22);
+          r.drinkFx(e.id, e.x, e.y, s.t);
+          fx.rise(at(e.x, e.y - 0.4), ITEMS[e.id].color, 12, 'sq', 22);
           break;
         case 'skillPoint':
           fx.text(e.lucky ? `Sorte! +${e.amount} ponto` : `+${e.amount} ponto de habilidade`, at(e.x, e.y), e.lucky ? '#7ef0ff' : '#ffd36b', e.lucky ? 22 : 18, 1300);
@@ -525,12 +655,12 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           <div className="hud-frame w-full max-w-xl px-3 py-1.5">
             <div className="flex items-baseline justify-between gap-2">
               <p className="truncate font-tome text-sm font-bold">{field ? `Campo dos Chamados · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : 'Campos de Caça'}</p>
-              <span className="shrink-0 font-tome text-[11px] text-gilt">+{hud.hunt.earned} pontos · restam hoje {hud.hunt.capLeft}</span>
+              <span className="shrink-0 font-tome text-xs text-gilt">+{hud.hunt.earned} pontos · restam hoje {hud.hunt.capLeft}</span>
             </div>
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Próximo ponto de habilidade" aria-valuenow={Math.round(hud.hunt.progress * 100)} aria-valuemax={100}>
               <div className="h-full bg-gradient-to-r from-[#c9a24a] to-[#f6e3a1] transition-[width] duration-150" style={{ width: `${hud.hunt.progress * 100}%` }} />
             </div>
-            <p className="mt-0.5 text-[11px] italic text-parchment/65">Abates: {hud.hunt.kills} comuns · {hud.hunt.elites} elites · {hud.hunt.tickets} chamados</p>
+            <p className="mt-0.5 text-xs text-parchment/65">Abates: {hud.hunt.kills} comuns · {hud.hunt.elites} elites · {hud.hunt.tickets} chamados</p>
           </div>
         </div>
       )}
@@ -539,12 +669,12 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
         <div className="hud-frame w-full max-w-xl px-3 py-1.5">
           <div className="flex items-baseline justify-between gap-2">
             <p className="truncate font-tome text-sm font-bold">{monster.archetype.name}</p>
-            <span className="shrink-0 font-tome text-[10px] text-gilt">{DIFFICULTY_LABEL[quest.difficulty]}{practice ? ' · treino' : ''}</span>
+            <span className="shrink-0 font-tome text-xs text-gilt">{DIFFICULTY_LABEL[quest.difficulty]}{practice ? ' · treino' : ''}</span>
           </div>
           <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Vida do monstro" aria-valuenow={hud?.bossHp ?? 0} aria-valuemax={hud?.bossMax ?? 1}>
             <div className="h-full bg-gradient-to-r from-[#c0392b] to-[#ff7a59] transition-[width] duration-150" style={{ width: `${((hud?.bossHp ?? 0) / (hud?.bossMax ?? 1)) * 100}%` }} />
           </div>
-          <p className="mt-0.5 truncate text-[11px] italic text-parchment/65" title={quest.title}>
+          <p className="mt-0.5 truncate text-xs text-parchment/65" title={quest.title}>
             Chamado: {quest.title}
             {quest.points !== undefined && ` · ${quest.points} pts`}
             {ticket === 'pronto' && !practice ? ` · vale +${xpValue} XP` : ticket === 'aberto' ? ' · em andamento (treino)' : ticket === 'coletado' ? ' · XP já coletado' : ''}
@@ -558,15 +688,15 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
       <div className="pointer-events-none absolute left-2 top-[78px] w-[min(46vw,260px)] sm:left-4 sm:top-4">
         <div className="hud-frame px-2.5 py-2">
           <div className="flex items-center gap-2">
-            <WeaponIcon weapon={weaponId} size={28} />
+            <WeaponIcon weapon={weaponId} rarity={weapon.rarity} size={28} />
             <div className="min-w-0">
               <p className="truncate font-tome text-xs font-bold">{character.employeeDisplayName} · Nv {level}</p>
-              <p className="truncate text-[10px] italic" style={{ color: RARITY_COLOR[weapon.rarity] }} title={`${cls.name} · ${weapon.name} (${RARITY_LABEL[weapon.rarity]})`}>{weapon.name}</p>
+              <p className="truncate text-xs" style={{ color: RARITY_COLOR[weapon.rarity] }} title={`${cls.name} · ${weapon.name} (${RARITY_LABEL[weapon.rarity]})`}>{weapon.name}</p>
             </div>
           </div>
           <Bar label="Vida" value={hud?.hp ?? 0} max={hud?.maxHp ?? 1} extra={hud?.shield ?? 0} color={hpPct < 0.3 ? 'from-[#ff2a2a] to-[#ff6b6b]' : 'from-[#2f9d5a] to-[#8affc1]'} />
           <Bar label="Mana" value={hud?.mana ?? 0} max={hud?.maxMana ?? 1} color="from-[#2a5bd7] to-[#7fb2ff]" />
-          <p className="mt-1 flex items-center gap-1 text-[11px] text-[#ffd36b]"><Coins className="h-3.5 w-3.5" aria-hidden /> {practice ? 'treino (sem saque)' : `+${hud?.gold ?? 0} nesta luta`}</p>
+          <p className="mt-1 flex items-center gap-1 text-xs text-[#ffd36b]"><Coins className="h-3.5 w-3.5" aria-hidden /> {practice ? 'treino (sem saque)' : `+${hud?.gold ?? 0} nesta luta`}</p>
         </div>
       </div>
 
@@ -581,14 +711,15 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
             title={`${it.name}: ${it.effect} (tecla ${it.key})`}
             aria-label={`${it.name}, ${hud?.items[it.id] ?? 0} na bolsa`}
           >
-            <PotionGlyph color={it.color} />
-            <span className="absolute bottom-0 right-1 font-tome text-[11px] font-bold text-parchment">{hud?.items[it.id] ?? 0}</span>
-            {!TOUCH && <span className="absolute left-1 top-0 font-tome text-[9px] text-parchment/50">{it.key}</span>}
+            <ItemIcon item={it.id} size={28} />
+            <span className="absolute bottom-0 right-1 font-tome text-xs font-bold text-parchment">{hud?.items[it.id] ?? 0}</span>
+            {!TOUCH && <span className="absolute left-1 top-0 font-tome text-xs text-parchment/50">{it.key}</span>}
           </button>
         ))}
         <button onClick={() => setPaused(true)} className="hud-frame mt-1 grid h-11 w-11 place-items-center !rounded-md sm:h-12 sm:w-12" aria-label="Pausar">
           <Pause className="h-5 w-5 text-gilt" />
         </button>
+        <SoundToggle className="mt-1 !h-11 !w-11 sm:!h-12 sm:!w-12" />
       </div>
 
       {banner && (
@@ -604,7 +735,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
 
       {/* Barra de poderes + ataque */}
       <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-2 sm:justify-center sm:p-4" style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}>
-        {!TOUCH && <p className="pointer-events-none absolute bottom-[86px] left-4 hidden text-xs italic text-parchment/60 [text-shadow:0_1px_2px_#000] lg:block">WASD anda · mouse mira · segure o clique (ou J) para o combo · Espaço, Shift ou botão direito esquiva · 1–4 poderes · Q/E/R poções · Esc pausa</p>}
+        {!TOUCH && <p className="pointer-events-none absolute bottom-[86px] left-4 hidden text-xs text-parchment/60 [text-shadow:0_1px_2px_#000] lg:block">WASD anda · mouse mira · segure o clique (ou J) para o combo · Espaço, Shift ou botão direito esquiva · 1–4 poderes · Q/E/R poções · Esc pausa</p>}
         <div className={`flex gap-1.5 ${TOUCH ? 'ml-auto flex-wrap justify-end' : ''}`} style={TOUCH ? { maxWidth: 200 } : undefined}>
           {powers.map((p, i) => (
             <SkillButton key={p.id} power={p} index={i} level={level} practice={practice} hud={hud} state={s} onCast={() => castPower(p.id)} />
@@ -631,7 +762,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
             className="grid h-20 w-20 shrink-0 place-items-center rounded-full border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] shadow-[0_6px_18px_rgba(0,0,0,.6)] active:brightness-150"
             aria-label="Atacar (segure)"
           >
-            <WeaponIcon weapon={weaponId} size={44} />
+            <WeaponIcon weapon={weaponId} rarity={weapon.rarity} size={44} />
           </button>
         )}
       </div>
@@ -647,13 +778,13 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
         </div>
       )}
       {TOUCH && !joyView && hud && hud.t < 6 && (
-        <p className="pointer-events-none absolute bottom-28 left-4 max-w-[45%] text-xs italic text-parchment/70 [text-shadow:0_1px_2px_#000]">Arraste na metade esquerda para andar. Segure o botão da arma para o combo; o botão de vento esquiva.</p>
+        <p className="pointer-events-none absolute bottom-28 left-4 max-w-[45%] text-xs text-parchment/70 [text-shadow:0_1px_2px_#000]">Arraste na metade esquerda para andar. Segure o botão da arma para o combo; o botão de vento esquiva.</p>
       )}
 
       {paused && !result && (
         <Overlay>
           <p className="font-tome text-2xl font-bold text-gilt">Pausa</p>
-          <p className="mt-2 text-sm italic text-parchment/75">{hunting ? 'Voltar guarda os pontos, moedas e itens desta caçada.' : 'Fugir não tira nada; o monstro continua rondando a Torre.'}</p>
+          <p className="mt-2 text-sm text-parchment/75">{hunting ? 'Voltar guarda os pontos, moedas e itens desta caçada.' : 'Fugir não tira nada; o monstro continua rondando a Torre.'}</p>
           <div className="mt-4 flex justify-center gap-2">
             <button onClick={flee} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10">
               <Footprints className="h-4 w-4" /> {hunting ? 'Voltar à vila' : 'Fugir'}
@@ -683,7 +814,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
             </>
           )}
           {practice ? (
-            <p className="mt-2 text-sm italic text-parchment/75">Treino: sem saque e sem gastar poções da bolsa.</p>
+            <p className="mt-2 text-sm text-parchment/75">Treino: sem saque e sem gastar poções da bolsa.</p>
           ) : (
             <div className="mt-3 rounded border border-gilt/30 bg-black/25 px-3 py-2 text-sm">
               <p className="font-tome text-xs uppercase tracking-widest text-gilt">Saque</p>
@@ -691,10 +822,10 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
               {Object.entries(result.loot.items).filter(([, n]) => n).map(([id, n]) => (
                 <p key={id} style={{ color: ITEMS[id as ItemId].color }}>+{n} {ITEMS[id as ItemId].name}</p>
               ))}
-              {result.daily === 'repeat' && <p className="mt-1 text-xs italic text-parchment/60">A recompensa deste chamado já foi coletada hoje.</p>}
+              {result.daily === 'repeat' && <p className="mt-1 text-xs text-parchment/60">A recompensa deste chamado já foi coletada hoje.</p>}
             </div>
           )}
-          <p className="mt-3 text-xs italic text-parchment/65">
+          <p className="mt-3 text-xs text-parchment/65">
             {result.hunt && field
               ? result.res === 'WON'
                 ? 'Todos os seus chamados prontos foram derrotados. O XP já está na sua ficha.'
@@ -736,7 +867,7 @@ function Bar({ label, value, max, color, extra = 0 }: { label: string; value: nu
         <div className={`h-full bg-gradient-to-r ${color} transition-[width] duration-100`} style={{ width: `${Math.max(0, Math.min(1, value / max)) * 100}%` }} />
         {extra > 0 && <div className="absolute inset-y-0 right-0 bg-[#9cc9ff]/70" style={{ width: `${Math.min(1, extra / max) * 100}%` }} />}
       </div>
-      <p className="text-[10px] text-parchment/70">{label} {value}/{max}{extra > 0 ? ` · escudo ${extra}` : ''}</p>
+      <p className="text-xs text-parchment/70">{label} {value}/{max}{extra > 0 ? ` · escudo ${extra}` : ''}</p>
     </div>
   );
 }
@@ -755,34 +886,23 @@ function SkillButton({ power, index, level, practice, hud, state, onCast }: { po
       disabled={!open}
       title={open ? `${power.name} — ${power.effect} (${power.mana} de mana, recarga ${power.cooldown}s)` : `${power.name}: libera no nível ${power.unlockLevel}`}
       aria-label={open ? `${power.name}, ${power.mana} de mana${!TOUCH ? `, tecla ${index + 1}` : ''}` : `${power.name} bloqueado até o nível ${power.unlockLevel}`}
-      className={`hud-frame relative grid h-12 w-12 place-items-center overflow-hidden !rounded-md sm:h-14 sm:w-14 ${open ? '' : 'opacity-50'}`}
+      className={`px-slot relative grid h-12 w-12 place-items-center overflow-hidden sm:h-14 sm:w-14 ${open ? '' : 'opacity-50'}`}
       style={ready ? { boxShadow: `inset 0 0 14px ${power.color}66, 0 0 10px ${power.color}44` } : undefined}
     >
-      {open ? <PowerIcon power={power} className={`h-6 w-6 ${noMana || cd > 0 ? 'opacity-40' : ''}`} /> : <Lock className="h-4 w-4 text-parchment/50" />}
+      {open ? <PowerIcon power={power} className={`h-10 w-10 ${noMana || cd > 0 ? 'opacity-40' : ''}`} /> : <Lock className="h-4 w-4 text-parchment/50" />}
       {open && cd > 0 && (
         <>
           <span className="absolute inset-x-0 bottom-0 bg-black/60" style={{ height: `${(cd / power.cooldown) * 100}%` }} />
           <span className="absolute font-tome text-sm font-bold text-parchment">{Math.ceil(cd)}</span>
         </>
       )}
-      {!TOUCH && <span className="absolute left-1 top-0.5 font-tome text-[9px] text-parchment/60">{index + 1}</span>}
-      {open ? <span className={`absolute bottom-0 right-1 font-tome text-[9px] ${noMana ? 'text-[#ff6b6b]' : 'text-[#7fb2ff]'}`}>{power.mana}</span> : <span className="absolute bottom-0.5 right-1 font-tome text-[9px] text-gilt/80">Nv{power.unlockLevel}</span>}
-      {power.ultimate && open && <span className="absolute right-1 top-0.5 text-[9px] text-[#ffd36b]">★</span>}
+      {!TOUCH && <span className="absolute left-1 top-0.5 font-tome text-xs text-parchment/60">{index + 1}</span>}
+      {open ? <span className={`absolute bottom-0 right-1 font-tome text-xs ${noMana ? 'text-[#ff6b6b]' : 'text-[#7fb2ff]'}`}>{power.mana}</span> : <span className="absolute bottom-0.5 right-1 font-tome text-xs text-gilt/80">Nv{power.unlockLevel}</span>}
+      {power.ultimate && open && <span className="absolute right-1 top-0.5 text-xs text-[#ffd36b]">★</span>}
     </button>
   );
 }
 
-function PotionGlyph({ color }: { color: string }) {
-  return (
-    <svg viewBox="0 0 16 16" className="h-7 w-7 [image-rendering:pixelated]" aria-hidden shapeRendering="crispEdges">
-      <rect x="6" y="1" width="4" height="2" fill="#9a6a36" />
-      <rect x="6" y="3" width="4" height="2" fill="#cfe6ff" />
-      <rect x="3" y="5" width="10" height="9" fill="#160d1c" />
-      <rect x="4" y="6" width="8" height="7" fill={color} />
-      <rect x="5" y="7" width="2" height="2" fill="#ffffff" opacity=".7" />
-    </svg>
-  );
-}
 
 function Overlay({ children }: { children: ReactNode }) {
   return (
