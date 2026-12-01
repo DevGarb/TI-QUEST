@@ -46,7 +46,7 @@ export default function GearSection({ characterId, onInventory }: { characterId:
           const owned = set.owned.includes(g.id);
           const worn = set.equipped[slot] === g.id;
           return (
-            <li key={g.id} className={`flex items-start gap-2.5 rounded-md border p-2 ${owned ? 'border-gilt/50 bg-black/25' : 'border-gilt/25 bg-black/15'}`}>
+            <li key={g.id} className={`px-card flex items-start gap-2.5 p-1 ${worn ? 'px-card-sel' : ''}`}>
               <span className="px-slot grid h-14 w-14 shrink-0 place-items-center" style={{ boxShadow: g.rarity !== 'comum' ? `inset 0 0 12px ${RARITY_COLOR[g.rarity]}88` : undefined }}>
                 <GearIcon gear={g.id} size={38} />
               </span>

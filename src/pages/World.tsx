@@ -616,7 +616,7 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
             const w = weaponStats(character.classId, wid, armory.rarity[wid] ?? 'comum');
             const on = wid === equipped;
             return (
-              <li key={wid} className={`flex items-center gap-3 rounded-md border p-2.5 ${on ? 'border-gilt bg-gilt/10' : 'border-gilt/25'}`}>
+              <li key={wid} className={`px-card flex items-center gap-3 p-1 ${on ? 'px-card-sel' : ''}`}>
                 <span className="grid h-12 w-12 shrink-0 place-items-center rounded-md bg-black/30" style={{ boxShadow: w.rarity !== 'comum' ? `0 0 14px ${RARITY_COLOR[w.rarity]}66` : undefined }}>
                   <WeaponIcon weapon={wid} rarity={w.rarity} size={40} />
                 </span>
@@ -656,7 +656,7 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
         ) : (
           <ul className="mt-2 space-y-2">
             {rewards.map((rw) => (
-              <li key={rw.questId} className="rounded-md border border-gilt/25 p-2.5">
+              <li key={rw.questId} className="px-card p-1">
                 <p className="text-sm">
                   <b style={{ color: RARITY_COLOR[rw.tier] }}>Melhoria {RARITY_LABEL[rw.tier]}</b> · <span className="text-parchment/75">{rw.title}</span>
                 </p>
@@ -696,9 +696,9 @@ function ShopPanel({ characterId }: { characterId: string }) {
     <div className="space-y-4">
       <p className="text-[17px] text-parchment/85">Poções para a arena. Moedas caem dos monstros dos chamados. Tudo aqui é do jogo: não vira XP nem avaliação.</p>
       <p className="flex items-center gap-2 font-tome text-lg text-[#ffd36b]"><Coins className="h-5 w-5" /> {wallet.gold} moedas</p>
-      <ul className="divide-y divide-gilt/20">
+      <ul className="space-y-2">
         {ITEM_LIST.map((it) => (
-          <li key={it.id} className="flex items-center justify-between gap-3 py-3">
+          <li key={it.id} className="px-card flex items-center justify-between gap-3 p-1">
             <div className="flex min-w-0 items-center gap-3">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-gilt/40 bg-black/30">
                 <ItemIcon item={it.id} size={32} />
@@ -738,7 +738,7 @@ function TowerPanel({ mobs, characterId, onFight, onField }: { mobs: Quest[]; ch
     const diff = q.points !== undefined ? difficultyFromPoints(q.points) : q.difficulty;
     const defeats = battles.filter((b) => b.questId === q.id && b.characterId === characterId && b.result === 'LOST' && !b.practice).length;
     return (
-      <li key={q.id} className={`flex items-center justify-between gap-3 py-3 ${isReady ? '' : 'opacity-70'}`}>
+      <li key={q.id} className={`px-card flex items-center justify-between gap-3 p-1 ${isReady ? 'px-card-sel' : 'opacity-80'}`}>
         <div className="min-w-0">
           <p className="truncate font-tome text-sm font-bold text-parchment">{a.name}</p>
           <p className="truncate text-sm text-parchment/70">{q.title}</p>
@@ -776,11 +776,11 @@ function TowerPanel({ mobs, characterId, onFight, onField }: { mobs: Quest[]; ch
       )}
       <section>
         <h3 className="font-tome text-xs uppercase tracking-widest text-gilt">Prontos para derrotar ({ready.length})</h3>
-        {ready.length === 0 ? <p className="py-2 text-sm text-parchment/60">Nenhum chamado fechado esperando por você.</p> : <ul className="divide-y divide-gilt/20">{ready.map((q) => row(q, true))}</ul>}
+        {ready.length === 0 ? <p className="py-2 text-sm text-parchment/60">Nenhum chamado fechado esperando por você.</p> : <ul className="space-y-2">{ready.map((q) => row(q, true))}</ul>}
       </section>
       <section>
         <h3 className="font-tome text-xs uppercase tracking-widest text-parchment/70">Em andamento ({open.length})</h3>
-        {open.length === 0 ? <p className="py-2 text-sm text-parchment/60">Nenhum chamado aberto.</p> : <ul className="divide-y divide-gilt/20">{open.map((q) => row(q, false))}</ul>}
+        {open.length === 0 ? <p className="py-2 text-sm text-parchment/60">Nenhum chamado aberto.</p> : <ul className="space-y-2">{open.map((q) => row(q, false))}</ul>}
       </section>
     </div>
   );
@@ -862,10 +862,10 @@ function PowerBar({ classId, level }: { classId: Parameters<typeof powersOf>[0];
               disabled={!open}
               title={open ? `${p.name} — ${p.effect}` : `${p.name}: libera no nível ${p.unlockLevel}`}
               aria-label={open ? `Lançar ${p.name} (tecla ${i + 1})` : `${p.name} bloqueado até o nível ${p.unlockLevel}`}
-              className={`hud-frame relative grid h-12 w-12 place-items-center !rounded-md transition sm:h-14 sm:w-14 ${open ? 'hover:brightness-125' : 'opacity-55'} ${cooldown === p.id ? 'scale-95' : ''}`}
+              className={`px-slot relative grid h-12 w-12 place-items-center transition sm:h-14 sm:w-14 ${open ? 'hover:brightness-125' : 'opacity-55'} ${cooldown === p.id ? 'scale-95' : ''}`}
               style={open ? { boxShadow: `inset 0 0 14px ${p.color}44` } : undefined}
             >
-              {open ? <PowerIcon power={p} className="h-6 w-6" /> : <Lock className="h-4 w-4 text-parchment/50" />}
+              {open ? <PowerIcon power={p} className="h-8 w-8" /> : <Lock className="h-4 w-4 text-parchment/50" />}
               <span className="absolute left-1 top-0.5 font-tome text-xs text-parchment/60">{i + 1}</span>
               {!open && <span className="absolute bottom-0.5 right-1 font-tome text-xs text-gilt/80">Nv{p.unlockLevel}</span>}
             </button>

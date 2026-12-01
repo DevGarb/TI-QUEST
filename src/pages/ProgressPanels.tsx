@@ -70,7 +70,7 @@ export function AttributesPanel({ characterId }: { characterId: string }) {
       <p className="font-tome text-sm text-gilt">Pontos livres: {free - draftSum} <span className="font-fell text-xs text-parchment/60">(ganhos no total: {earned})</span></p>
       <ul className="space-y-2">
         {COMBAT_ATTRS.map((k) => (
-          <li key={k} className="flex items-center gap-3 rounded-md border border-gilt/25 p-2">
+          <li key={k} className="px-card flex items-center gap-3 p-1">
             <div className="min-w-0 flex-1">
               <p className="font-tome text-sm font-bold text-parchment">
                 {COMBAT_ATTR_LABEL[k]} <span className="font-fell text-base text-gilt">{preview[k]}</span>
@@ -146,7 +146,7 @@ export function SkillsPanel({ characterId }: { characterId: string }) {
           const lvl = pr.skillLevels[p.id] ?? 1;
           const cost = skillCost(lvl + 1);
           return (
-            <li key={p.id} className={`flex gap-3 rounded-md border p-2.5 ${open ? 'border-gilt/30' : 'border-gilt/15 opacity-60'}`}>
+            <li key={p.id} className={`px-card flex gap-3 p-1 ${open ? '' : 'opacity-60'}`}>
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-md bg-black/40" style={{ boxShadow: open ? `0 0 12px ${p.color}55` : undefined }}>
                 {open ? <PowerIcon power={p} className="h-6 w-6" /> : <Lock className="h-4 w-4 text-parchment/50" />}
               </span>
@@ -232,7 +232,7 @@ export function ExamsSection({ characterId, onStart }: { characterId: string; on
           const pending = last?.status === 'PENDING';
           const tr = TRACKS[t];
           return (
-            <li key={t} className="flex items-center gap-3 rounded-md border border-gilt/25 p-2.5">
+            <li key={t} className="px-card flex items-center gap-3 p-1">
               <Insignia color={tr.color} tier={tier} />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-tome text-sm font-bold" style={{ color: tr.color }}>{tr.name}</p>

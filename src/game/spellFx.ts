@@ -96,6 +96,9 @@ const MISSILE: Record<string, { name: FxName; scale: number; glow?: boolean }> =
   automato: { name: 'bolt_brass', scale: 1.1 },
 };
 
+/** Magias do herói desenhadas como orbe animado com rastro (na cor do projétil), e o tamanho de cada uma. */
+const HERO_ORB: Record<string, number> = { centelha: 0.55, orbe: 0.8, folha: 0.7, fluxo: 1, prompt: 0.55 };
+
 /** Visual do escudo de cada poder. */
 const SHIELD: Record<string, { dome: FxName; ring?: FxName; extra?: 'flames' | 'wall' | 'pcb' | 'halo'; spark: string }> = {
   firewall: { dome: 'dome_blue', ring: 'shield_blue', extra: 'flames', spark: '#ff9a3a' },
@@ -513,7 +516,8 @@ export class SpellFx {
   projectile(v: View, pr: Projectile, now: number): boolean {
     const key = pr.owner === 'enemy' ? `enemy:${pr.kind}` : pr.kind;
     const spec = MISSILE[key];
-    const orb = !spec && pr.owner === 'enemy';
+    const orbScale = pr.owner === 'enemy' ? 1 : HERO_ORB[pr.kind];
+    const orb = !spec && orbScale !== undefined;
     if (!spec && !orb) return false;
     if (!this.ready(spec ? spec.name : 'orb')) return false;
     const g = v.g;
@@ -530,8 +534,9 @@ export class SpellFx {
     if (orb) {
       // Orbe de magia na cor do monstro, com rastro
       const f = Math.floor(now / 100) % META.orb.n;
-      for (let i = 3; i >= 1; i--) this.spun(v, 'orb', p.x + back.x * v.scale * 0.22 * i, p.y + back.y * v.scale * 0.22 * i, f, 0.9 - i * 0.15, 0, { tint: pr.color, alpha: 0.35 / i, blend: 'lighter' });
-      this.spun(v, 'orb', p.x, p.y, f, 1, now / 300, { tint: pr.color, blend: 'lighter' });
+      const os = orbScale!;
+      for (let i = 3; i >= 1; i--) this.spun(v, 'orb', p.x + back.x * v.scale * 0.2 * i * os, p.y + back.y * v.scale * 0.2 * i * os, f, (0.9 - i * 0.15) * os, 0, { tint: pr.color, alpha: 0.35 / i, blend: 'lighter' });
+      this.spun(v, 'orb', p.x, p.y, f, os, now / 300, { tint: pr.color, blend: 'lighter' });
       return true;
     }
     // Rastro curto de velocidade e brilho dos poderes

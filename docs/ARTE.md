@@ -131,6 +131,24 @@ Fundo das janelas, barra de título e espaços de item em **madeira escura** des
 e losangos entalhados; título em viga com friso dourado; espaço de item com aro de ferro (dourado quando escolhido).
 O miolo das tábuas se repete (`border-image ... round`), sem esticar. Botões dourados continuam do Golden UI.
 
+### Cajado, livro e manto (T76)
+- **Cajado**: as duas mãos apontam o cajado (estocada do LPC), a magia sai da **ponta** e o cajado volta suave
+  para a vertical. Ao conjurar poderes, o LPC deixa o cajado parado enquanto os braços se erguem: aqui ele
+  **levita** com o gesto e a gema acende. A ponta/gema é achada nos pixels do próprio quadro.
+- **Livro**: aberto **numa mão, junto ao peito**; o **outro braço se estica e dispara** (pose de disparo do LPC).
+  A magia sai da mão esticada.
+- **Manto**: o LPC não tem estocada nem disparo para o manto; `tools/complete_robe.py` completa essas linhas com
+  a manga longa e a saia longa do LPC, pintadas com as cores do próprio manto.
+- Magias do herói (centelha, orbe, folha, Fluxo, Prompt) viram orbe animado com rastro, saindo da ponta/da mão.
+
+### Ícones de habilidade, barra e placas de leitura (T77)
+- `tools/build_power_icons.py`: os 40 ícones de habilidade em pixel, **recortados do próprio efeito** da arena
+  (armadilha de urso, ameia, placa de circuito, golem, lobo, chamas, raio…) ou do pacote da Kyrise (pergaminho,
+  gema, poção, livro). Substituem os ícones de traço fino. A barra usa as casas com aro de ferro.
+- **Placa de leitura** (`.px-card`, `plaque.png`): cards de item (Ferreiro, Botica, Torre, Atributos, Skills) numa
+  placa lisa e escura com aro de ferro, para o texto não se misturar com o veio da madeira; aro dourado no destaque.
+  O fundo das janelas ficou mais calmo (sem pregos, veio suave).
+
 ### Poções e frascos
 Vêm do pacote **"RPG potions 16x16"** do OpenGameArt (Bonsaiheldin; frascos com máscara de líquido por Borka223;
 CC-BY-SA 3.0, créditos no jogo). O líquido é pintado na máscara com sombra e brilho:

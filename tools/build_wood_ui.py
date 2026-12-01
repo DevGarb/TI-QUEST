@@ -10,6 +10,8 @@ Peças (9 partes, usadas com border-image em src/index.css):
                    entalhes em losango (miolo 32×32 que se repete)
   wood_title.png   viga mais escura com friso dourado e cravos de ferro nas pontas
   wood_slot.png    buraco entalhado com aro de ferro; wood_slot_sel.png com aro dourado
+  plaque.png       placa lisa e escura (aviso pregado no quadro) com aro de ferro e rebites só nos cantos:
+                   o texto dos cards não se mistura com o veio da madeira; plaque_sel.png com aro dourado
 """
 import os
 import random
@@ -33,7 +35,7 @@ GOLD, GOLD_D = hexc('#c9a24a'), hexc('#7a5a1a')
 OUTLINE = hexc('#0a0603')
 
 
-def planks(w, h, seed, plank=8, base=1):
+def planks(w, h, seed, plank=8, base=1, nails=True, calm=False):
     """Tábuas horizontais com veio, nós, juntas e pregos (emendas que se repetem lado a lado)."""
     rnd = random.Random(seed)
     im = Image.new('RGBA', (w, h))
@@ -48,7 +50,7 @@ def planks(w, h, seed, plank=8, base=1):
                 g = (x * 0.35 + (y - y0) * 2.2 + rnd.random() * 0.6)
                 if int(g) % 7 == 0:
                     t -= 1
-                elif int(g) % 11 == 0:
+                elif int(g) % 11 == 0 and not calm:
                     t += 1
                 c = WOOD[max(0, min(len(WOOD) - 1, t))]
                 if y == y0:
@@ -59,14 +61,14 @@ def planks(w, h, seed, plank=8, base=1):
                     c = SEAM
                 px[x, y] = c
         # Pregos nas pontas da emenda (só em algumas: em grade regular viram padrão)
-        for nx in ((joint - 2, joint + 2) if rnd.random() < 0.35 else ()):
+        for nx in ((joint - 2, joint + 2) if nails and rnd.random() < 0.35 else ()):
             ny = y0 + plank // 2
             if 0 <= nx < w and ny < h:
                 px[nx, ny] = NAIL_L
                 if nx + 1 < w:
                     px[nx + 1, ny] = NAIL
         # Um nó de vez em quando
-        if rnd.random() < 0.5:
+        if not calm and rnd.random() < 0.5:
             kx, ky = rnd.randrange(3, w - 3), y0 + plank // 2
             for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
                 if 0 <= ky + dy < h:
@@ -93,7 +95,7 @@ def panel():
     B, C = 14, 32
     S = B * 2 + C
     im = Image.new('RGBA', (S, S))
-    im.alpha_composite(planks(S, S, 3, base=1))
+    im.alpha_composite(planks(S, S, 3, base=1, nails=False, calm=True))
     px = im.load()
     # Moldura: faixa de madeira mais escura com bisel, entalhes e faixa de ferro
     for y in range(S):
@@ -180,12 +182,42 @@ def slot(rim, rim_l):
     return im
 
 
+def plaque(rim, rim_l):
+    """Placa de leitura: miolo liso (só um degradê de 1 px no alto), aro de ferro e 4 rebites. 9 partes de 8 px."""
+    W = H = 32
+    im = Image.new('RGBA', (W, H))
+    px = im.load()
+    face, face_l, face_d = hexc('#1d1712'), hexc('#2a221a'), hexc('#140f0b')
+    for y in range(H):
+        for x in range(W):
+            d = min(x, y, W - 1 - x, H - 1 - y)
+            if d == 0:
+                c = OUTLINE
+            elif d == 1:
+                c = rim_l if (y == 1 or x == 1) else rim
+            elif d == 2:
+                c = rim
+            elif d == 3:
+                c = face_d
+            elif y == 4:
+                c = face_l
+            else:
+                c = face
+            px[x, y] = c
+    for (x, y) in ((5, 5), (W - 6, 5), (5, H - 6), (W - 6, H - 6)):
+        px[x, y] = NAIL_L
+        px[x + 1, y + 1] = NAIL
+    return im
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     panel().save(os.path.join(OUT, 'wood_panel.png'), optimize=True)
     title().save(os.path.join(OUT, 'wood_title.png'), optimize=True)
     slot(IRON, IRON_L).save(os.path.join(OUT, 'wood_slot.png'), optimize=True)
     slot(GOLD_D, GOLD).save(os.path.join(OUT, 'wood_slot_sel.png'), optimize=True)
+    plaque(IRON, IRON_L).save(os.path.join(OUT, 'plaque.png'), optimize=True)
+    plaque(GOLD_D, GOLD).save(os.path.join(OUT, 'plaque_sel.png'), optimize=True)
     print('interface de madeira gerada')
 
 

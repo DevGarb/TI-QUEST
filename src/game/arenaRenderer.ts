@@ -92,6 +92,7 @@ export class ArenaRenderer {
 
   /** Evento do motor para os sprites de poderes, escudos e golpes de chefe. */
   spellEvent(e: ArenaEvent, s: ArenaState) {
+    if (e.t === 'cast' && this.muzzle) this.muzzleFire = { ...this.muzzle, t: this.lastNow };
     this.spells.event(e, s);
   }
 
@@ -154,7 +155,10 @@ export class ArenaRenderer {
     this.floor = c;
   }
 
+  private lastNow = 0;
+
   render(s: ArenaState, now: number) {
+    this.lastNow = now;
     const g = this.g;
     if (!g) return;
     if (s.w !== this.mapW || s.h !== this.mapH || s.mode !== this.theme) {
@@ -426,14 +430,99 @@ export class ArenaRenderer {
   }
 
   /** Uma camada (bg ou fg) de arma/escudo no quadro `col` da animação, alinhada ao corpo de 64 px. */
-  private layer(sheets: WeaponSheets | null, anim: LpcAnim, which: 'bg' | 'fg', col: number, dirRow: number, left: number, top: number, size: number) {
+  private layer(sheets: WeaponSheets | null, anim: LpcAnim, which: 'bg' | 'fg', col: number, dirRow: number, left: number, top: number, size: number, lift = 0) {
     const L = sheets?.[anim];
     const img = L?.[which];
     if (!L || !img) return;
     const k = size / LPC_FRAME;
     const off = ((L.fs - LPC_FRAME) / 2) * k;
-    this.g!.drawImage(img, col * L.fs, dirRow * L.fs, L.fs, L.fs, left - off, top - off, L.fs * k, L.fs * k);
+    this.g!.drawImage(img, col * L.fs, dirRow * L.fs, L.fs, L.fs, left - off, top - off - lift, L.fs * k, L.fs * k);
   }
+
+  /** Pixels das camadas (para achar a ponta do cajado em cada quadro). */
+  private pixels = new Map<HTMLImageElement, ImageData | null>();
+  private tips = new Map<string, { x: number; y: number } | null>();
+
+  /**
+   * Ponta do cajado no quadro, em pixels do quadro de 64 do corpo: o pixel mais à frente na direção do olhar
+   * (estocada) ou o mais alto (conjurar: a gema). null se não der para ler a imagem.
+   */
+  private staffTip(anim: LpcAnim, col: number, dirRow: number): { x: number; y: number } | null {
+    const L = this.weaponSheets?.[anim];
+    if (!L) return null;
+    const key = `${this.weaponKey}|${anim}|${col}|${dirRow}`;
+    if (this.tips.has(key)) return this.tips.get(key)!;
+    const dir = [[0, -1], [-1, 0], [0, 1], [1, 0]][dirRow]!;
+    let best: { x: number; y: number; v: number } | null = null;
+    for (const img of [L.bg, L.fg]) {
+      if (!img) continue;
+      let data = this.pixels.get(img);
+      if (data === undefined) {
+        try {
+          const c = document.createElement('canvas');
+          c.width = img.naturalWidth;
+          c.height = img.naturalHeight;
+          const cg = c.getContext('2d');
+          cg?.drawImage(img, 0, 0);
+          data = cg?.getImageData(0, 0, c.width, c.height) ?? null;
+        } catch {
+          data = null;
+        }
+        this.pixels.set(img, data);
+      }
+      if (!data) continue;
+      for (let y = 0; y < L.fs; y++) {
+        for (let x = 0; x < L.fs; x++) {
+          const i = ((dirRow * L.fs + y) * data.width + col * L.fs + x) * 4 + 3;
+          if (!data.data[i]) continue;
+          const v = anim === 'spellcast' ? -y : (x - L.fs / 2) * dir[0]! + (y - L.fs / 2) * dir[1]!;
+          if (!best || v > best.v) best = { x, y, v };
+        }
+      }
+    }
+    const off = (L.fs - LPC_FRAME) / 2;
+    const tip = best ? { x: best.x - off, y: best.y - off } : null;
+    this.tips.set(key, tip);
+    return tip;
+  }
+
+  /**
+   * Ponta da mão esticada no quadro do corpo (pose de disparo): o pixel mais à frente na direção do olhar;
+   * de frente e de costas, o mais afastado do centro acima da cintura (o braço abre). Em pixels do quadro de 64.
+   */
+  private bodyTip(col: number, row: number, dirRow: number): { x: number; y: number } | null {
+    const sheet = this.heroSheet;
+    if (!sheet) return null;
+    const key = `body|${col}|${row}`;
+    if (this.tips.has(key)) return this.tips.get(key)!;
+    let tip: { x: number; y: number } | null = null;
+    try {
+      const data = sheet.getContext('2d')?.getImageData(col * LPC_FRAME, row * LPC_FRAME, LPC_FRAME, LPC_FRAME);
+      if (data) {
+        let best = -Infinity;
+        for (let y = 0; y < LPC_FRAME; y++) {
+          for (let x = 0; x < LPC_FRAME; x++) {
+            if (!data.data[(y * LPC_FRAME + x) * 4 + 3]) continue;
+            // De lado: o mais à frente. De frente/costas: o mais afastado do centro acima da cintura (o chapéu fica no meio)
+            const v = dirRow === 1 ? -x : dirRow === 3 ? x : y < 44 ? Math.abs(x - LPC_FRAME / 2) : -Infinity;
+            if (v > best) {
+              best = v;
+              tip = { x, y };
+            }
+          }
+        }
+      }
+    } catch {
+      tip = null;
+    }
+    this.tips.set(key, tip);
+    return tip;
+  }
+
+  /** De onde sai a magia do herói (ponta do cajado, livro), em casas; e quando foi o último disparo. */
+  private muzzle: { x: number; y: number } | null = null;
+  private muzzleFire: { x: number; y: number; t: number } | null = null;
+  private projFrom = new Map<number, { dx: number; dy: number; t: number }>();
 
   private hero(s: ArenaState, now: number) {
     const g = this.g!;
@@ -454,12 +543,15 @@ export class ArenaRenderer {
     // Animação do corpo: a da arma (com o quadro de contato no impacto). Conjurar: cajados, livro e frascos
     // erguem as mãos; as outras armas golpeiam. O manto não tem estocada/disparo no LPC: usa o conjurar.
     const robe = this.appearance.outfit === 'robe';
+    const hasRobePose = (a: LpcAnim) => a !== 'thrust' && a !== 'shoot' ? true : this.appearance.body === 'female';
     let motion: AttackMotion | null = null;
     if (attacking || casting) {
       const m = ATTACK_MOTION[wid];
-      const caster = wid === 'cajado' || wid === 'cajado_nodoso' || wid === 'livro' || wid === 'frascos';
+      // Conjurar: cajados e frascos erguem os braços; o livro usa o mesmo gesto do ataque (livro numa mão, a outra dispara)
+      const caster = wid === 'cajado' || wid === 'cajado_nodoso' || wid === 'frascos';
       motion = casting && caster ? STAFF_CAST : m;
-      if (robe && (motion.anim === 'thrust' || motion.anim === 'shoot')) motion = STAFF_CAST;
+      // O manto ganhou estocada e disparo (tools/complete_robe.py); só falta o disparo do arco no corpo masculino de manto
+      if (robe && !hasRobePose(motion.anim)) motion = STAFF_CAST;
     }
     const anim: LpcAnim = motion ? motion.anim : 'walk';
     const col = motion ? motion.seq[seqIndex(motion.seq.length, motion.contact, p, attacking ? wf : 0.5)]! : h.moving ? 1 + (Math.floor(now / (h.roll ? 35 : 85)) % 8) : 0;
@@ -493,16 +585,45 @@ export class ArenaRenderer {
     // Brilho da raridade em volta da mão da arma
     if (showWeapon && h.weapon.rarity !== 'comum') this.aura(left + hand.x * k, top + hand.y * k - size * 0.1, size * 0.34, h.weapon.rarity === 'epica' ? '#c77dff' : '#5ab0ff', now);
     this.spells.heroBack(this.view(), s);
-    if (showWeapon) this.layer(this.weaponSheets, anim, 'bg', col, dirRow, left, top, size);
-    if (showWeapon && held && hand.hidden) this.held(wid as 'livro' | 'frascos', held, hand, left, top, size, aim, now);
+    // Conjurar com cajado: o LPC deixa o cajado parado ao lado do corpo enquanto os braços se erguem; aqui o
+    // cajado levita junto com o gesto e a gema acende (a magia sai dela).
+    const staff = wid === 'cajado' || wid === 'cajado_nodoso';
+    const p01 = Math.max(0, Math.min(1, p));
+    const lift = staff && anim === 'spellcast' && (attacking || casting) ? Math.sin(p01 * Math.PI) * size * 0.09 : 0;
+    this.muzzle = null;
+    if (staff && showWeapon) {
+      const tip = this.staffTip(anim, col, dirRow);
+      if (tip) {
+        const tx = left + tip.x * k;
+        const ty = top + tip.y * k - lift;
+        this.muzzle = this.toWorld(tx, ty);
+        const glow = attacking || casting ? Math.max(0, 1 - Math.abs(p01 - (attacking ? wf : 0.55)) / 0.35) : 0;
+        if (glow > 0) this.aura(tx, ty, size * (0.12 + 0.16 * glow), wid === 'cajado_nodoso' ? '#56e08a' : CLASSES[h.classId].hex, now, glow);
+      }
+    }
+    // Livro: a magia sai da mão esticada (ponta do braço no quadro do corpo)
+    if (wid === 'livro' && (attacking || casting) && anim === 'shoot') {
+      // De lado: a ponta da mão esticada; de frente/costas o braço some no corpo: sai do peito, para a frente
+      const side = dirRow === 1 || dirRow === 3;
+      const tip = side ? this.bodyTip(col, row, dirRow) : { x: 32, y: dirRow === 2 ? 40 : 30 };
+      if (tip) {
+        this.muzzle = this.toWorld(left + tip.x * k, top + tip.y * k);
+        const glow = Math.max(0, 1 - Math.abs(p01 - (attacking ? wf : 0.55)) / 0.3);
+        if (glow > 0) this.aura(left + tip.x * k, top + tip.y * k, size * (0.1 + 0.14 * glow), CLASSES[h.classId].hex, now, glow);
+      }
+    }
+    // Livro flutuando (só se algum gesto ainda usar): de costas fica atrás do corpo
+    const bookBehind = !!held?.float && dir === 'up';
+    if (showWeapon) this.layer(this.weaponSheets, anim, 'bg', col, dirRow, left, top, size, lift);
+    if (showWeapon && held && (bookBehind || (hand.hidden && !held.float))) this.held(wid as 'livro' | 'frascos', held, hand, left, top, size, aim, now);
     if (this.heroSheet) g.drawImage(this.heroSheet, col * LPC_FRAME, row * LPC_FRAME, LPC_FRAME, LPC_FRAME, left, top, size, size);
     else {
       g.fillStyle = CLASSES[h.classId].hex;
       g.fillRect(base.x - sc * 0.3, base.y - sc * 1.2, sc * 0.6, sc * 1.2);
     }
     this.layer(this.shieldSheets, anim, 'fg', col, dirRow, left, top, size);
-    if (showWeapon) this.layer(this.weaponSheets, anim, 'fg', col, dirRow, left, top, size);
-    if (showWeapon && held && !hand.hidden) this.held(wid as 'livro' | 'frascos', held, hand, left, top, size, aim, now);
+    if (showWeapon) this.layer(this.weaponSheets, anim, 'fg', col, dirRow, left, top, size, lift);
+    if (showWeapon && held && !bookBehind && (held.float || !hand.hidden)) this.held(wid as 'livro' | 'frascos', held, hand, left, top, size, aim, now);
     g.globalAlpha = 1;
     if (drinking) this.potion(drinking.id, (s.t - drinking.start) / DRINK_TIME, hand, left, top, size, dir);
 
@@ -534,11 +655,14 @@ export class ArenaRenderer {
     let w = size * (id === 'livro' ? 0.3 : 0.3) * pose.scale;
     if (pose.float) {
       // Livro aberto flutuando à frente do peito, entre as mãos erguidas
-      x = left + 32 * k + Math.cos(aim) * size * 0.2;
-      y = top + 30 * k + Math.sin(aim) * size * 0.08 + Math.sin(now / 200) * size * 0.02;
+      // Livro aberto flutuando à frente do peito, entre as mãos erguidas (a magia sai das páginas)
+      x = left + 32 * k + Math.cos(aim) * size * 0.24;
+      y = top + 37 * k + Math.sin(aim) * size * 0.07 + Math.sin(now / 200) * size * 0.02 - pose.flash * size * 0.03;
       w = size * 0.4 * pose.scale;
+      this.muzzle = this.toWorld(x, y);
       if (pose.flash > 0) this.aura(x, y, size * 0.45 * pose.flash, '#b066ff', now, 1);
     } else if (id === 'frascos') y -= w * 0.25;
+    else if (id === 'livro') y += size * 0.06; // na mão junto ao peito, abaixo do rosto
     g.save();
     g.translate(x, y);
     g.rotate(pose.tilt);
@@ -598,6 +722,10 @@ export class ArenaRenderer {
     const hand = { x: e.x + e.dir.x * 0.35, y: e.y + e.dir.y * 0.35 - 0.55 };
     const at = (d: number, lift = 0.55) => ({ x: e.x + e.dir.x * d, y: e.y + e.dir.y * d - lift });
     const tip = at(e.reach * 0.75);
+    // Magia: sai da ponta/gema do cajado ou das páginas do livro (posição real do último quadro desenhado)
+    const mz = this.muzzle;
+    if (mz && (e.weapon === 'livro' || e.weapon === 'cajado' || e.weapon === 'cajado_nodoso')) this.muzzleFire = { ...mz, t: this.lastNow };
+    const spot = mz ?? { x: hand.x + e.dir.x * 0.5, y: hand.y + e.dir.y * 0.5 - 0.3 };
     switch (e.weapon) {
       case 'espada_escudo':
         // A espada LPC já traz o próprio rastro; o finalizador ganha um segundo corte, mais claro.
@@ -625,13 +753,13 @@ export class ArenaRenderer {
         this.addFx({ sheet: flareSheet('#cfe6ff'), x: hand.x + e.dir.x * 0.2, y: hand.y + e.dir.y * 0.2, angle: 0, start: t, dur: 0.16, w: 0.7 });
         break;
       case 'livro':
-        this.addFx({ sheet: glyphSheet(e.color), x: hand.x + e.dir.x * 0.3, y: hand.y - 0.3, angle: 0, start: t, dur: 0.45, w: 1.1 });
+        this.addFx({ sheet: glyphSheet(e.color), x: spot.x, y: spot.y - 0.1, angle: 0, start: t, dur: 0.45, w: 1.1 });
         break;
       case 'cajado':
-        this.addFx({ sheet: flareSheet(e.color), x: hand.x + e.dir.x * 0.5, y: hand.y + e.dir.y * 0.5 - 0.3, angle: 0, start: t, dur: 0.24, w: fin ? 1.4 : 1 });
+        this.addFx({ sheet: flareSheet(e.color), x: spot.x, y: spot.y, angle: 0, start: t, dur: 0.24, w: fin ? 1.4 : 1 });
         break;
       case 'cajado_nodoso':
-        this.addFx({ sheet: leafSheet(), x: hand.x + e.dir.x * 0.5, y: hand.y + e.dir.y * 0.5 - 0.3, angle: 0, start: t, dur: 0.4, w: 1.1 });
+        this.addFx({ sheet: leafSheet(), x: spot.x, y: spot.y, angle: 0, start: t, dur: 0.4, w: 1.1 });
         break;
       case 'frascos':
         break;
@@ -957,8 +1085,17 @@ export class ArenaRenderer {
     const p = this.toScreen(pr.x, pr.y);
     const ang = Math.atan2(pr.vy, pr.vx);
     const r = pr.r * sc;
-    // Flechas, virotes e magias de monstro com sprite (spellFx.ts)
-    if (this.spells.projectile(this.view(), pr, now)) return;
+    // Magia do herói nasce na ponta do cajado/no livro e desliza até o caminho real em 0,18 s
+    if (pr.owner === 'hero' && !this.projFrom.has(pr.id)) {
+      const f = this.muzzleFire;
+      this.projFrom.set(pr.id, f && now - f.t < 150 ? { dx: f.x - pr.x, dy: f.y - (pr.y - 0.22), t: now } : { dx: 0, dy: 0, t: now });
+      if (this.projFrom.size > 120) for (const id of [...this.projFrom.keys()].slice(0, 60)) this.projFrom.delete(id);
+    }
+    const from = pr.owner === 'hero' ? this.projFrom.get(pr.id) : undefined;
+    const fade = from ? Math.max(0, 1 - (now - from.t) / 180) : 0;
+    const shown = fade > 0 ? { ...pr, x: pr.x + from!.dx * fade, y: pr.y + from!.dy * fade } : pr;
+    // Flechas, virotes, orbes de magia (herói e monstros) com sprite (spellFx.ts)
+    if (this.spells.projectile(this.view(), shown, now)) return;
     if (pr.owner === 'hero' && (pr.kind === 'frasco' || pr.kind === 'frasco_volatil')) {
       const img = itemImage(flaskName(rarity, 1));
       if (img) {

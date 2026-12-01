@@ -32,15 +32,17 @@ export const ATTACK_MOTION: Record<WeaponId, AttackMotion> = {
   besta: { anim: 'thrust', seq: [1, 2, 3, 4, 5, 6, 7], contact: 5 },
   // O arco puxa a corda até o quadro 8 e solta no 9.
   arco_longo: { anim: 'shoot', seq: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], contact: 9 },
-  // Cajados: ergue e aponta para o alvo.
-  cajado: { anim: 'thrust', seq: [0, 1, 2, 3, 4, 5, 6, 7], contact: 3 },
-  cajado_nodoso: { anim: 'thrust', seq: [0, 1, 2, 3, 4, 5, 6, 7], contact: 3 },
+  // Cajados: as duas mãos apontam o cajado para o alvo, a magia sai da ponta e o cajado volta (sem pular para a
+  // vertical). Com manto (sem estocada no LPC) e ao conjurar, o renderer usa o STAFF_CAST com o cajado levitando.
+  cajado: { anim: 'thrust', seq: [0, 1, 2, 3, 3, 2, 1, 0], contact: 3 },
+  cajado_nodoso: { anim: 'thrust', seq: [0, 1, 2, 3, 3, 2, 1, 0], contact: 3 },
   // Arremesso por cima do ombro.
   frascos: { anim: 'slash', seq: [0, 1, 2, 3, 4, 5], contact: 4 },
-  livro: { anim: 'spellcast', seq: [0, 1, 2, 3, 4, 5, 6], contact: 4 },
+  // Livro: fica aberto na mão junto ao peito; o outro braço se estica e a magia sai da mão (pose de disparo do LPC).
+  livro: { anim: 'shoot', seq: [1, 2, 3, 4, 5, 6, 7, 10, 11, 12], contact: 4 },
 };
 
-/** Conjurar com cajado (ou atacar de manto, que não tem estocada no LPC): o cajado simples ergue e brilha. */
+/** Conjurar poder com cajado ou frascos: os braços se erguem (o cajado levita e a gema acende no renderer). */
 export const STAFF_CAST: AttackMotion = { anim: 'spellcast', seq: [0, 1, 2, 3, 4, 5, 6], contact: 4 };
 
 /** Índice em `seq`: do início ao contato durante o preparo; do contato ao fim no acompanhamento. */
@@ -79,10 +81,10 @@ export function heldPose(id: 'livro' | 'frascos', p: number, wf: number, cast = 
   if (p < 0) return rest();
   const v = p < wf ? -1 : (p - wf) / Math.max(0.001, 1 - wf);
   if (id === 'livro') {
-    // Abre e flutua à frente: as páginas viram durante o preparo; no contato brilha e dá um pulinho.
-    const frame = v < 0 ? 1 + Math.min(2, Math.floor((p / Math.max(0.001, wf)) * 3)) : cast ? 1 + (Math.floor(p * 9) % 3) : 0;
+    // Aberto na mão junto ao peito: as páginas viram no preparo e brilham quando a outra mão dispara.
+    const frame = v < 0 ? 1 + Math.min(2, Math.floor((p / Math.max(0.001, wf)) * 3)) : cast ? 1 + (Math.floor(p * 9) % 3) : 1;
     const flash = v >= 0 && v < 0.35 ? 1 - v / 0.35 : 0;
-    return { ...rest(), float: true, frame, flash, scale: 1 + flash * 0.15 };
+    return { ...rest(), frame, flash, scale: 1.1 + flash * 0.1 };
   }
   // Frasco: agita (espuma sobe) no preparo, sai da mão no contato e um novo aparece no fim.
   if (v < 0) return { ...rest(), frame: 1 + Math.floor((p / Math.max(0.001, wf)) * 1.99), tilt: -0.4 * (p / Math.max(0.001, wf)) };

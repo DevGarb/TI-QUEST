@@ -886,10 +886,10 @@ function SkillButton({ power, index, level, practice, hud, state, onCast }: { po
       disabled={!open}
       title={open ? `${power.name} — ${power.effect} (${power.mana} de mana, recarga ${power.cooldown}s)` : `${power.name}: libera no nível ${power.unlockLevel}`}
       aria-label={open ? `${power.name}, ${power.mana} de mana${!TOUCH ? `, tecla ${index + 1}` : ''}` : `${power.name} bloqueado até o nível ${power.unlockLevel}`}
-      className={`hud-frame relative grid h-12 w-12 place-items-center overflow-hidden !rounded-md sm:h-14 sm:w-14 ${open ? '' : 'opacity-50'}`}
+      className={`px-slot relative grid h-12 w-12 place-items-center overflow-hidden sm:h-14 sm:w-14 ${open ? '' : 'opacity-50'}`}
       style={ready ? { boxShadow: `inset 0 0 14px ${power.color}66, 0 0 10px ${power.color}44` } : undefined}
     >
-      {open ? <PowerIcon power={power} className={`h-6 w-6 ${noMana || cd > 0 ? 'opacity-40' : ''}`} /> : <Lock className="h-4 w-4 text-parchment/50" />}
+      {open ? <PowerIcon power={power} className={`h-8 w-8 ${noMana || cd > 0 ? 'opacity-40' : ''}`} /> : <Lock className="h-4 w-4 text-parchment/50" />}
       {open && cd > 0 && (
         <>
           <span className="absolute inset-x-0 bottom-0 bg-black/60" style={{ height: `${(cd / power.cooldown) * 100}%` }} />
