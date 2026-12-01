@@ -190,7 +190,7 @@ export function RespecSection({ characterId }: { characterId: string }) {
   const respecAttrs = useGame((s) => s.respecAttrs);
   const respecSkills = useGame((s) => s.respecSkills);
   const pr = progressOf(progress, characterId);
-  const gold = (stored ?? walletOf({}, characterId)).gold;
+  const gold = walletOf(stored ? { [characterId]: stored } : {}, characterId).gold;
   const [msg, setMsg] = useState<string | null>(null);
   const ca = respecCost(pr.respecs);
   const cs = respecCost(pr.skillRespecs);

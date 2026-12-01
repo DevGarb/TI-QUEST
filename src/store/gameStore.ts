@@ -178,6 +178,8 @@ type GameState = {
   receiveGrtiEvent: (event: GrtiEvent) => string | null;
   /** Usa a melhoria de uma missão aprovada numa arma da classe. Devolve false se não puder. */
   applyWeaponReward: (characterId: string, questId: string, weaponId: WeaponId) => boolean;
+  /** Só no modo de teste: troca a raridade de uma arma da classe (para ver os modelos Raro e Épico). */
+  setWeaponRarityTest: (characterId: string, weaponId: WeaponId, rarity: Rarity) => boolean;
   /** Compra um equipamento no Ferreiro com moedas (e já equipa se o espaço estiver vazio). */
   buyGear: (characterId: string, gearId: GearId) => boolean;
   /** Equipa uma peça que o herói tem, ou esvazia o espaço (null). */
@@ -217,8 +219,16 @@ export function gearOf(gear: Record<string, GearSet> | undefined, characterId: s
 }
 
 /** Bolsa do herói (cria a bolsa inicial se ainda não existir). */
+/**
+ * Modo de teste: ligado só na versão de teste (build com VITE_MODO_TESTE=1). Todo herói tem 9.999 moedas
+ * e o Ferreiro deixa trocar a raridade das armas, para ver todos os itens. No jogo normal fica desligado.
+ */
+export const TEST_MODE = import.meta.env.VITE_MODO_TESTE === '1';
+export const TEST_GOLD = 9999;
+
 export function walletOf(wallets: Record<string, Wallet>, characterId: string): Wallet {
-  return wallets[characterId] ?? structuredClone(STARTER_WALLET);
+  const w = wallets[characterId] ?? structuredClone(STARTER_WALLET);
+  return TEST_MODE && w.gold < TEST_GOLD ? { ...w, gold: TEST_GOLD } : w;
 }
 
 function slug(s: string) {
@@ -345,6 +355,14 @@ export const useGame = create<GameState>()(
         set((s) => ({
           armory: { ...s.armory, [characterId]: { rarity: { ...arm.rarity, [weaponId]: reward.tier }, claimed: [...arm.claimed, questId] } },
         }));
+        return true;
+      },
+
+      setWeaponRarityTest: (characterId, weaponId, rarity) => {
+        const c = get().characters.find((x) => x.id === characterId);
+        if (!TEST_MODE || !c || !CLASS_WEAPONS[c.classId].includes(weaponId)) return false;
+        const arm = armoryOf(get().armory, characterId);
+        set((s) => ({ armory: { ...s.armory, [characterId]: { ...arm, rarity: { ...arm.rarity, [weaponId]: rarity } } } }));
         return true;
       },
 

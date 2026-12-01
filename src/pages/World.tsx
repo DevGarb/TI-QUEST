@@ -21,7 +21,7 @@ import { archetypeFor } from '../domain/monsters';
 import { difficultyFromPoints, ticketState, ticketXpValue } from '../domain/tickets';
 import type { ArenaResult } from './Arena';
 import { ITEM_LIST } from '../domain/items';
-import { armoryOf, gearOf, walletOf } from '../store/gameStore';
+import { armoryOf, gearOf, TEST_MODE, walletOf } from '../store/gameStore';
 import { AttributesPanel, ExamsSection, MonthCheckin, RespecSection, SkillsPanel } from './ProgressPanels';
 import { HUNT_RULES } from '../domain/skills';
 import { allExams } from '../store/gameStore';
@@ -29,6 +29,7 @@ import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
 import GearSection from './GearPanel';
 import SoundToggle from '../components/SoundToggle';
+import TouchPad from '../components/TouchPad';
 import { sound } from '../game/audio';
 import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponStats } from '../domain/weapons';
 
@@ -251,6 +252,7 @@ function WorldScreen() {
 
       {/* HUD: temporada e som */}
       <div className="pointer-events-none absolute right-0 top-0 flex items-start gap-2 p-3 sm:p-4" style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
+        {TEST_MODE && <span className="hud-frame px-2 py-1 font-tome text-[11px] font-bold uppercase tracking-widest text-[#ff9f43]" title="Versão de teste: 9.999 moedas e raridade livre no Ferreiro">Modo teste</span>}
         <SoundToggle className="pointer-events-auto" />
         <div className="hud-frame px-3 py-2 text-right">
           <p className="font-tome text-xs font-bold uppercase tracking-widest text-gilt">Season 1</p>
@@ -268,10 +270,13 @@ function WorldScreen() {
         </div>
       )}
 
+      {/* Celular: direcional e botão de interagir (a vila não anda por clique) */}
+      {!paused && <TouchPad />}
+
       {/* Ajuda de controles */}
       {!paused && (
         <p className="pointer-events-none absolute bottom-4 left-4 hidden text-xs italic text-parchment/70 [text-shadow:0_1px_2px_#000] md:block">
-          Setas ou WASD para andar · E para interagir · clique para ir até um lugar
+          Setas ou WASD para andar · E para interagir
         </p>
       )}
 
@@ -580,6 +585,7 @@ function SmithPanel({ characterId }: { characterId: string }) {
   const stored = useGame((s) => s.armory[characterId]);
   const updateCharacter = useGame((s) => s.updateCharacter);
   const applyWeaponReward = useGame((s) => s.applyWeaponReward);
+  const setWeaponRarityTest = useGame((s) => s.setWeaponRarityTest);
   const armory = stored ?? armoryOf({}, characterId);
   const equipped = equippedWeapon(character.classId, character.weapon);
   const rewards = pendingWeaponRewards(quests, characterId, armory.claimed);
@@ -608,6 +614,21 @@ function SmithPanel({ characterId }: { characterId: string }) {
                   </p>
                   <p className="text-sm text-parchment/75">{WEAPON_TYPES[wid].type} · {w.range === 'melee' ? 'corpo a corpo' : 'à distância'} · dano {w.damage} · {Math.round(10 / w.interval) / 10} golpes/s</p>
                   <p className="text-xs italic text-parchment/55">{w.epic ? `Efeito épico: ${WEAPON_TYPES[wid].epic}` : `Na versão Épica: ${WEAPON_TYPES[wid].epic}`}</p>
+                  {TEST_MODE && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1" aria-label="Modo de teste: raridade">
+                      <span className="text-[11px] text-[#ff9f43]">Teste:</span>
+                      {(['comum', 'rara', 'epica'] as const).map((r) => (
+                        <button
+                          key={r}
+                          onClick={() => { setWeaponRarityTest(characterId, wid, r); sound.play('equip', { vol: 0.5 }); setMsg(`${WEAPON_TYPES[wid].type} ${RARITY_LABEL[r]} (teste).`); }}
+                          className={`rounded border px-1.5 py-0.5 text-[11px] focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt ${w.rarity === r ? 'border-gilt bg-gilt/20' : 'border-gilt/30 hover:bg-white/10'}`}
+                          style={{ color: RARITY_COLOR[r] }}
+                        >
+                          {RARITY_LABEL[r]}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 {on ? (
                   <span className="shrink-0 rounded border border-gilt/60 px-2 py-0.5 font-tome text-xs text-gilt">Equipada</span>
@@ -661,8 +682,8 @@ function SmithPanel({ characterId }: { characterId: string }) {
 }
 
 function ShopPanel({ characterId }: { characterId: string }) {
-  const stored = useGame((s) => s.wallets[characterId]);
-  const wallet = useMemo(() => stored ?? walletOf({}, characterId), [stored, characterId]);
+  const wallets = useGame((s) => s.wallets);
+  const wallet = useMemo(() => walletOf(wallets, characterId), [wallets, characterId]);
   const buyItem = useGame((s) => s.buyItem);
   const [msg, setMsg] = useState<string | null>(null);
   return (

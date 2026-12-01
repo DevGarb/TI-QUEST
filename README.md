@@ -19,6 +19,7 @@ npm run dev        # http://localhost:3000
 | `npm test` | Testes (Vitest + Testing Library) |
 | `npm run build` | Verificação de tipos + build de produção |
 | `npm run lint` | ESLint |
+| `VITE_MODO_TESTE=1 npm run dev` | Modo de teste: 9.999 moedas por herói e raridade livre no Ferreiro (só para testar) |
 
 ## O que já funciona
 

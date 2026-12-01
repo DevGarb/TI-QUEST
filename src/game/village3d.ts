@@ -753,35 +753,27 @@ export class Village3D {
       if (dir) this.held = this.held.filter((d) => d !== dir);
     };
     const blur = () => { this.held = []; };
-    const raycaster = new THREE.Raycaster();
-    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const pointer = (e: PointerEvent) => {
+    // Andar só pelo teclado (WASD/setas) ou pelo direcional da tela de toque: sem andar por clique.
+    const pad = gameBus.on('pad', ({ dir, down }) => {
       if (!this.inputEnabled) return;
-      const r = this.renderer.domElement.getBoundingClientRect();
-      const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      raycaster.setFromCamera(ndc, this.camera);
-      const hit = raycaster.intersectObjects(this.clickables, true)[0];
-      let target: Pos | null = null;
-      const place = hit?.object.userData.place as string | undefined;
-      const actor = hit?.object.userData.actor as string | undefined;
-      if (place) target = this.data.map.places.find((p) => p.id === place)?.door ?? null;
-      else if (actor && actor !== PLAYER) target = { ...this.world.get(actor)!.pos };
-      if (!target) {
-        const pt = new THREE.Vector3();
-        if (!raycaster.ray.intersectPlane(groundPlane, pt)) return;
-        target = { x: Math.floor(pt.x), y: Math.floor(pt.z) };
-      }
-      this.world.goTo(PLAYER, target);
-    };
+      if (down) {
+        if (!this.held.includes(dir)) this.held.push(dir);
+        this.tapped = dir;
+        this.world.cancelPath(PLAYER);
+      } else this.held = this.held.filter((d) => d !== dir);
+    });
+    const padInteract = gameBus.on('padInteract', () => {
+      if (this.inputEnabled) this.emitInteract(this.world.facingPos(PLAYER));
+    });
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
-    this.renderer.domElement.addEventListener('pointerdown', pointer);
     this.disposers.push(() => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
-      this.renderer.domElement.removeEventListener('pointerdown', pointer);
+      pad();
+      padInteract();
     });
   }
 

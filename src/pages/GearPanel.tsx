@@ -9,11 +9,11 @@ import { sound } from '../game/audio';
 /** Ferreiro → Equipamentos: elmo, armadura, amuleto e anel comprados com moedas. */
 export default function GearSection({ characterId }: { characterId: string }) {
   const storedGear = useGame((s) => s.gear?.[characterId]);
-  const storedWallet = useGame((s) => s.wallets[characterId]);
   const buyGear = useGame((s) => s.buyGear);
   const equipGear = useGame((s) => s.equipGear);
   const set = storedGear ?? gearOf(undefined, characterId);
-  const wallet = useMemo(() => storedWallet ?? walletOf({}, characterId), [storedWallet, characterId]);
+  const wallets = useGame((s) => s.wallets);
+  const wallet = useMemo(() => walletOf(wallets, characterId), [wallets, characterId]);
   const [slot, setSlot] = useState<GearSlot>('elmo');
   const [msg, setMsg] = useState<string | null>(null);
   const total = describeBonus(gearBonus(set.equipped));

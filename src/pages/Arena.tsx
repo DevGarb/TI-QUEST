@@ -60,8 +60,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
   field?: boolean;
   character: Character; level: number; practice: boolean; onExit: (result: ArenaResult) => void;
 }) {
-  const stored = useGame((s) => s.wallets[character.id]);
-  const wallet = useMemo(() => stored ?? walletOf({}, character.id), [stored, character.id]);
+  const wallets = useGame((s) => s.wallets);
+  const wallet = useMemo(() => walletOf(wallets, character.id), [wallets, character.id]);
   const settleLoot = useGame((s) => s.settleLoot);
   const recordBattle = useGame((s) => s.recordBattle);
   const claimDailyReward = useGame((s) => s.claimDailyReward);
