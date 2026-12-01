@@ -95,7 +95,7 @@ function Creator({ editingId }: { editingId?: string }) {
           <ArrowLeft className="h-4 w-4" /> Voltar
         </button>
         <h1 className="font-tome text-xl font-bold text-gilt sm:text-2xl">{existing ? 'Aparência do Herói' : 'Criar Herói'}</h1>
-        <span className="hidden text-xs italic text-parchment/60 sm:block">Season 1 · A Era das Guildas</span>
+        <span className="hidden text-xs text-parchment/60 sm:block">Season 1 · A Era das Guildas</span>
       </header>
 
       <main className="mx-auto grid max-w-7xl gap-5 px-4 pb-28 sm:px-8 lg:grid-cols-[320px_1fr_340px]">
@@ -114,7 +114,7 @@ function Creator({ editingId }: { editingId?: string }) {
           </div>
           <div className="w-full text-center">
             <p className="font-tome text-lg font-bold text-parchment">{name.trim() || 'Seu herói'}</p>
-            <p className="text-sm italic text-parchment/70">{cls.name}{title.trim() ? ` · “${title.trim()}”` : ''}</p>
+            <p className="text-sm text-parchment/70">{cls.name}{title.trim() ? ` · “${title.trim()}”` : ''}</p>
           </div>
         </section>
 
@@ -212,7 +212,7 @@ function Creator({ editingId }: { editingId?: string }) {
               })}
             </div>
             <p className="mt-1 text-xs text-parchment/55">Os poderes são da classe. A arma muda só o ataque básico; dá para trocar depois no Ferreiro da vila.</p>
-            <p className="mt-3 text-sm italic text-parchment/75">{cls.tagline} {cls.specialization}.</p>
+            <p className="mt-3 text-sm text-parchment/75">{cls.tagline} {cls.specialization}.</p>
             <p className="mt-1 text-xs text-parchment/55">
               {classLocked ? 'A classe é definida pelo Mestre da Guilda.' : existing ? 'Como Mestre, você pode reatribuir a classe.' : 'Depois de criada, só o Mestre altera a classe.'}
             </p>
@@ -230,10 +230,10 @@ function Creator({ editingId }: { editingId?: string }) {
                     </span>
                     <div className="min-w-0">
                       <p className="font-tome text-sm font-bold text-parchment">
-                        {p.name} {p.ultimate && <span className="ml-1 rounded border border-gilt/50 px-1 text-[10px] text-gilt">SUPREMO</span>}
+                        {p.name} {p.ultimate && <span className="ml-1 rounded border border-gilt/50 px-1 text-xs text-gilt">SUPREMO</span>}
                       </p>
                       <p className="text-sm leading-snug text-parchment/80">{p.effect}</p>
-                      <p className="mt-1 text-xs italic text-parchment/55">
+                      <p className="mt-1 text-xs text-parchment/55">
                         {open ? 'Liberado' : `Nível ${p.unlockLevel}`} · {p.mana} de mana · recarga {p.cooldown}s · Na TI: {p.realSkill}
                       </p>
                     </div>
@@ -241,14 +241,14 @@ function Creator({ editingId }: { editingId?: string }) {
                 );
               })}
             </ul>
-            <p className="mt-3 text-xs italic text-parchment/50">Poderes do jogo não certificam competência nem mudam cargo.</p>
+            <p className="mt-3 text-xs text-parchment/50">Poderes do jogo não certificam competência nem mudam cargo.</p>
           </div>
         </section>
       </main>
 
       <footer className="fixed inset-x-0 bottom-0 z-10 border-t border-gilt/30 bg-[#1d110b]/95 px-4 py-3 backdrop-blur" style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}>
         <div className="mx-auto flex max-w-7xl items-center justify-end gap-3">
-          {!valid && <span className="mr-auto text-sm italic text-parchment/60">Dê um nome ao herói para continuar.</span>}
+          {!valid && <span className="mr-auto text-sm text-parchment/60">Dê um nome ao herói para continuar.</span>}
           <button onClick={() => navigate(-1)} className="rounded-md border border-gilt/40 px-4 py-2 text-sm text-parchment hover:bg-white/5">Cancelar</button>
           <button
             onClick={save}

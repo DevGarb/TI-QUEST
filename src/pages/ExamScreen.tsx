@@ -127,7 +127,7 @@ export default function ExamScreen({ exam, characterId, onClose }: { exam: Exam;
               <section>
                 <h3 className="flex items-center gap-2 font-tome text-sm font-bold text-gilt"><ClipboardList className="h-4 w-4" /> Material de estudo</h3>
                 <p className="mt-1 text-[17px] leading-relaxed">{exam.study}</p>
-                <p className="mt-1 text-xs italic text-parchment/55">Dica: o Grimório da Biblioteca tem os P.O.P.s da equipe.</p>
+                <p className="mt-1 text-xs text-parchment/55">Dica: o Grimório da Biblioteca tem os P.O.P.s da equipe.</p>
               </section>
               <section className="rounded-md border border-[#ffb347]/50 bg-[#ffb347]/10 p-3">
                 <h3 className="flex items-center gap-2 font-tome text-sm font-bold text-[#ffd27a]"><ShieldAlert className="h-4 w-4" /> Antes de começar</h3>
@@ -183,7 +183,7 @@ export default function ExamScreen({ exam, characterId, onClose }: { exam: Exam;
                     className="w-full rounded-md border border-gilt/40 bg-black/30 px-3 py-2 font-mono text-sm text-parchment focus:border-gilt focus:outline-none"
                     autoFocus
                   />
-                  <p className="text-xs italic text-parchment/55">Questão prática: o Mestre corrige.{cur.hint ? ` Dica: ${cur.hint}.` : ''}</p>
+                  <p className="text-xs text-parchment/55">Questão prática: o Mestre corrige.{cur.hint ? ` Dica: ${cur.hint}.` : ''}</p>
                 </>
               )}
               <p className="flex items-center gap-1 text-xs text-parchment/45"><Eye className="h-3.5 w-3.5" /> Registro de atenção ativo durante a prova.</p>

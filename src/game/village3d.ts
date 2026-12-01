@@ -1,18 +1,20 @@
 /**
  * Vila da Guilda em HD-2D: personagens em pixel art dentro de um diorama 3D
- * (three.js), com luz noturna, lanternas, vagalumes, bloom e desfoque de miniatura.
+ * (three.js), com luz noturna, lanternas, vagalumes e bloom.
  * A lógica de jogo fica no GridWorld; aqui só se desenha e se lê a entrada.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { BloomEffect, EffectComposer, EffectPass, KernelSize, RenderPass, TiltShiftEffect, VignetteEffect, type Effect } from 'postprocessing';
+import { BloomEffect, EffectComposer, EffectPass, RenderPass, VignetteEffect, type TiltShiftEffect, type Effect } from 'postprocessing';
 import { gameBus, type InteractTarget } from './bus';
 import { GridWorld, type Target } from './gridWorld';
 import { TILE, type FacingDir, type Pos, type Structure } from './villageMap';
 import type { WorldData, WorldMob } from './types';
 import type { Appearance } from '../domain/appearance';
 import { LPC_COLS, LPC_H, LPC_ROWS, LPC_W, composeSheet } from './lpcComposer';
-import { makeMonsterSheet } from './monsterArt';
+import { creatureOfEnemy, creatureWalkSheet } from './lpcMonsters';
+import { sound } from './audio';
+import { ARCHETYPES } from '../domain/monsters';
 import { hdBanner, hdFacade, hdGround, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, type WallStyle } from './hdArt';
 import {
   CLASS_PALETTES, MOB_COLORS, TS, makeCharacterSheet, makeGlowSprite,
@@ -78,6 +80,7 @@ export class Village3D {
   private hiddenByOverlay = false;
   private frameDt = 0;
   private walkPhase = new Map<string, number>();
+  private stepT = 0;
   private tiltShift: TiltShiftEffect | null = null;
   private moon!: THREE.DirectionalLight;
   private fpsSamples: number[] = [];
@@ -100,10 +103,7 @@ export class Village3D {
       new BloomEffect({ luminanceThreshold: 0.62, luminanceSmoothing: 0.25, intensity: 1.5, mipmapBlur: true }),
       new VignetteEffect({ offset: 0.32, darkness: 0.62 }),
     ];
-    if (!this.lowPower) {
-      this.tiltShift = new TiltShiftEffect({ offset: 0.06, focusArea: 0.5, feather: 0.32, kernelSize: KernelSize.MEDIUM });
-      effects.splice(1, 0, this.tiltShift);
-    }
+    // Sem desfoque de miniatura (tilt-shift): o que está longe fica nítido, para não quebrar a imersão.
     this.qualityLocked = opts.lockQuality ?? false;
     this.composer.addPass(new EffectPass(this.camera, ...effects));
 
@@ -552,7 +552,7 @@ export class Village3D {
       shadow.rotation.x = -Math.PI / 2;
       this.scene.add(mesh, shadow);
       this.clickables.push(mesh);
-      const sheetKind: SheetKind = kind === 'mob' ? 'mob' : lpc || typeof source === 'string' ? 'lpc' : 'proc';
+      const sheetKind: SheetKind = lpc || (kind !== 'mob' && typeof source === 'string') ? 'lpc' : kind === 'mob' ? 'mob' : 'proc';
       // Na folha LPC o personagem ocupa ~75% da altura do quadro e os pés ficam a ~4px da borda.
       const lift = sheetKind === 'lpc' ? -size * 0.06 : -0.04;
       const view: ActorView = { mesh, texture: t, shadow, kind, sheet: sheetKind, size, lift };
@@ -573,12 +573,18 @@ export class Village3D {
       target.width = LPC_W;
       target.height = LPC_H;
       addView(id, kind, target, LPC_COLS, LPC_ROWS, 2.1, label, true);
-      composeSheet(appearance)
-        .then((ready) => {
-          target.getContext('2d')!.drawImage(ready, 0, 0);
-          this.views.get(id)!.texture.needsUpdate = true;
-        })
-        .catch((err) => console.error('Falha ao montar o herói', err));
+      const paint = (a: Appearance) =>
+        composeSheet(a)
+          .then((ready) => {
+            const g = target.getContext('2d')!;
+            g.clearRect(0, 0, LPC_W, LPC_H);
+            g.drawImage(ready, 0, 0);
+            this.views.get(id)!.texture.needsUpdate = true;
+          })
+          .catch((err) => console.error('Falha ao montar o herói', err));
+      void paint(appearance);
+      // O herói troca de visual na hora ao equipar ou tirar uma peça no Ferreiro.
+      if (id === PLAYER) this.disposers.push(gameBus.on('look', (a) => void paint(a)));
     };
     look(player.appearance, player.classId, undefined, PLAYER);
 
@@ -611,11 +617,22 @@ export class Village3D {
     const asleep = mob.state === 'aberto';
     // Adormecido (chamado em andamento) não passeia; acordado (chamado fechado) ronda a Torre.
     this.world.add({ id, kind: 'mob', pos: { ...pos }, speed: 1.5, ...(asleep ? {} : { wander: { home: pos, radius: 2, every: 1.1, timer: Math.random() } }) });
-    // Monstro do tipo do chamado (pixel art 32px); sem canvas 2D, usa a gosma simples.
-    const art = mob.archetype ? makeMonsterSheet(mob.archetype) : null;
     // Curto para não encavalar: acordado mostra o XP; adormecido mostra "zZ".
     const label = asleep ? `zZ ${mob.points ?? ''} pts` : `${diff === 'BOSS' ? 'CHEFE ' : ''}+${mob.xp ?? 0} XP`;
-    this.addView(id, 'mob', art ?? this.sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, diff === 'BOSS' ? 2 : art ? 1.4 : 1.05, label);
+    if (mob.archetype && mob.archetype in ARCHETYPES) {
+      // Criatura LPC do tipo do chamado, com a arma na mão, andando pela ponte nas 4 direções.
+      const target = document.createElement('canvas');
+      target.width = LPC_W;
+      target.height = LPC_H;
+      this.addView(id, 'mob', target, LPC_COLS, LPC_ROWS, diff === 'BOSS' ? 2.9 : 2.3, label, true);
+      creatureWalkSheet(creatureOfEnemy({ kind: 'boss', archetype: ARCHETYPES[mob.archetype] }))
+        .then((sheet) => {
+          if (!sheet || !this.views.has(id)) return;
+          target.getContext('2d')!.drawImage(sheet, 0, 0);
+          this.views.get(id)!.texture.needsUpdate = true;
+        })
+        .catch(() => undefined);
+    } else this.addView(id, 'mob', this.sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, 1.05, label);
     const v = this.views.get(id)!;
     v.labelLift = (i % 3) * 0.45;
     if (asleep) {
@@ -655,16 +672,25 @@ export class Village3D {
     c.width = 512;
     c.height = 96;
     const ctx = c.getContext('2d')!;
-    ctx.font = big ? '700 50px system-ui, "Segoe UI", Arial, sans-serif' : '600 44px "IM Fell English", Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = 'rgba(20,12,6,.9)';
-    ctx.strokeText(text, 256, 48);
-    ctx.fillStyle = '#f6e3a1';
-    ctx.fillText(text, 256, 48);
+    // Fonte do jogo (Jersey 15) em múltiplos da grade de pixels dela: 36px → 3×, 48px → 4×
+    const font = `${big ? 48 : 36}px "Jersey 15", system-ui, sans-serif`;
+    const paint = () => {
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.font = font;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 10;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(20,12,6,.9)';
+      ctx.strokeText(text, 256, 48);
+      ctx.fillStyle = '#f6e3a1';
+      ctx.fillText(text, 256, 48);
+    };
+    paint();
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
+    // A fonte pode chegar depois do primeiro desenho: redesenha quando carregar
+    document.fonts?.load(font).then(() => { paint(); t.needsUpdate = true; }).catch(() => undefined);
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: !big }));
     if (big) sp.scale.set(3.6, 0.68, 1);
     else sp.scale.set(2.6, 0.49, 1);
@@ -680,10 +706,18 @@ export class Village3D {
       const x = p.x + 0.5;
       const z = p.y + 0.5;
       const size = v.size;
-      const bob = v.kind === 'mob' ? Math.abs(Math.sin(time * 3 + x)) * 0.06 : 0;
+      const bob = v.sheet === 'mob' ? Math.abs(Math.sin(time * 3 + x)) * 0.06 : 0;
       v.mesh.position.set(x, size / 2 + v.lift + bob, z);
       v.shadow.position.set(x, 0.02, z + 0.05);
       const moving = a.progress < 1;
+      // Passos do herói na vila
+      if (id === PLAYER && moving) {
+        this.stepT -= this.frameDt;
+        if (this.stepT <= 0) {
+          sound.play('step', { vol: 0.22 });
+          this.stepT = 0.34;
+        }
+      }
       if (v.sheet === 'mob') {
         v.texture.offset.set(Math.floor(time * 2.2 + x) % 2 / 2, 0);
       } else if (v.sheet === 'lpc') {
@@ -728,35 +762,27 @@ export class Village3D {
       if (dir) this.held = this.held.filter((d) => d !== dir);
     };
     const blur = () => { this.held = []; };
-    const raycaster = new THREE.Raycaster();
-    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const pointer = (e: PointerEvent) => {
+    // Andar só pelo teclado (WASD/setas) ou pelo direcional da tela de toque: sem andar por clique.
+    const pad = gameBus.on('pad', ({ dir, down }) => {
       if (!this.inputEnabled) return;
-      const r = this.renderer.domElement.getBoundingClientRect();
-      const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      raycaster.setFromCamera(ndc, this.camera);
-      const hit = raycaster.intersectObjects(this.clickables, true)[0];
-      let target: Pos | null = null;
-      const place = hit?.object.userData.place as string | undefined;
-      const actor = hit?.object.userData.actor as string | undefined;
-      if (place) target = this.data.map.places.find((p) => p.id === place)?.door ?? null;
-      else if (actor && actor !== PLAYER) target = { ...this.world.get(actor)!.pos };
-      if (!target) {
-        const pt = new THREE.Vector3();
-        if (!raycaster.ray.intersectPlane(groundPlane, pt)) return;
-        target = { x: Math.floor(pt.x), y: Math.floor(pt.z) };
-      }
-      this.world.goTo(PLAYER, target);
-    };
+      if (down) {
+        if (!this.held.includes(dir)) this.held.push(dir);
+        this.tapped = dir;
+        this.world.cancelPath(PLAYER);
+      } else this.held = this.held.filter((d) => d !== dir);
+    });
+    const padInteract = gameBus.on('padInteract', () => {
+      if (this.inputEnabled) this.emitInteract(this.world.facingPos(PLAYER));
+    });
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
-    this.renderer.domElement.addEventListener('pointerdown', pointer);
     this.disposers.push(() => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
-      this.renderer.domElement.removeEventListener('pointerdown', pointer);
+      pad();
+      padInteract();
     });
   }
 
@@ -896,7 +922,7 @@ export class Village3D {
     this.animated.push(fx);
   }
 
-  /** Começa em qualidade alta; se ficar lento de verdade, desliga sombras, miniatura e reduz a resolução. */
+  /** Começa em qualidade alta; se ficar lento de verdade, desliga sombras e reduz a resolução. */
   private adaptQuality(frame: number) {
     if (this.qualityLocked || this.lowPower || frame <= 0) return;
     this.fpsSamples.push(frame);

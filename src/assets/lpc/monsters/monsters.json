@@ -1,0 +1,204 @@
+{
+ "impressora": {
+  "body": "male",
+  "weapon": {
+   "id": "arco_longo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "autenticacao": {
+  "body": "male",
+  "weapon": {
+   "id": "lanca",
+   "rarity": "rara"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "bug": {
+  "body": "male",
+  "weapon": null,
+  "ghost": false,
+  "noThrust": true,
+  "layout": {
+   "cw": 64,
+   "ch": 96,
+   "rows": {
+    "walk": 0,
+    "slash": 4,
+    "hurt": 8
+   }
+  },
+  "scale": 1.7
+ },
+ "latencia": {
+  "body": "female",
+  "weapon": {
+   "id": "cajado",
+   "rarity": "rara"
+  },
+  "ghost": true,
+  "noThrust": true
+ },
+ "inventario": {
+  "body": "male",
+  "weapon": {
+   "id": "martelo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "api503": {
+  "body": "male",
+  "weapon": null,
+  "ghost": false,
+  "noThrust": true,
+  "layout": {
+   "cw": 64,
+   "ch": 96,
+   "rows": {
+    "walk": 0,
+    "slash": 4,
+    "hurt": 8
+   }
+  },
+  "scale": 1.4,
+  "motion": {
+   "anim": "slash",
+   "seq": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "contact": 4
+  }
+ },
+ "esquecido": {
+  "body": "male",
+  "weapon": {
+   "id": "besta",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "pacote": {
+  "body": "male",
+  "weapon": null,
+  "ghost": false,
+  "noThrust": true,
+  "layout": {
+   "cw": 64,
+   "ch": 96,
+   "rows": {
+    "walk": 0,
+    "slash": 4,
+    "hurt": 8
+   }
+  },
+  "scale": 1.3
+ },
+ "cookie": {
+  "body": "male",
+  "weapon": {
+   "id": "martelo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "log": {
+  "body": "male",
+  "weapon": {
+   "id": "espada_escudo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "spam": {
+  "body": "male",
+  "weapon": null,
+  "ghost": false,
+  "noThrust": true,
+  "layout": {
+   "cw": 64,
+   "ch": 96,
+   "rows": {
+    "walk": 0,
+    "slash": 4,
+    "hurt": 8
+   }
+  },
+  "scale": 1.25
+ },
+ "driver": {
+  "body": "male",
+  "weapon": {
+   "id": "espada_escudo",
+   "rarity": "comum"
+  },
+  "ghost": true,
+  "noThrust": false
+ },
+ "lacaio": {
+  "body": "male",
+  "weapon": {
+   "id": "espada_escudo",
+   "rarity": "comum"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "golem": {
+  "body": "male",
+  "weapon": null,
+  "ghost": false,
+  "noThrust": true,
+  "layout": {
+   "cw": 64,
+   "ch": 96,
+   "rows": {
+    "walk": 0,
+    "slash": 4,
+    "hurt": 8
+   }
+  },
+  "scale": 1.25,
+  "motion": {
+   "anim": "slash",
+   "seq": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "contact": 4
+  }
+ },
+ "automato": {
+  "body": "male",
+  "weapon": {
+   "id": "besta",
+   "rarity": "rara"
+  },
+  "ghost": false,
+  "noThrust": false
+ },
+ "espirito": {
+  "body": "male",
+  "weapon": null,
+  "ghost": true,
+  "noThrust": false
+ }
+}

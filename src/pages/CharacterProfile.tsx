@@ -57,7 +57,7 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
                 <div>
                   <h1 className={`font-display text-2xl font-extrabold ${classColor.text[cls.color]}`}>{character.employeeDisplayName}</h1>
                   <p className="text-sm text-slate-400">{character.jobTitle}</p>
-                  {character.title && <p className="text-xs italic text-slate-500">“{character.title}”</p>}
+                  {character.title && <p className="text-xs text-slate-500">“{character.title}”</p>}
                 </div>
                 <LevelBadge level={progress.level} />
               </div>
@@ -82,7 +82,7 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
 
         <Panel title="Atributos">
           <AttributeBars attributes={attrs} />
-          <p className="mt-4 text-[11px] text-slate-500">
+          <p className="mt-4 text-xs text-slate-500">
             Atributos são do jogo (base da classe + nível). Não representam avaliação de desempenho.
           </p>
         </Panel>
@@ -142,7 +142,7 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
                 <li key={e.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
                   <div className="min-w-0">
                     <p className="truncate text-slate-200">{e.reason}</p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-xs text-slate-500">
                       {e.sourceType} · {e.sourceId} · {new Date(e.grantedAt).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' })}
                       {e.approvedBy && ` · validado por ${e.approvedBy}`}
                     </p>
