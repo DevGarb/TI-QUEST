@@ -18,6 +18,9 @@ npm run typecheck
 npm run build
 ```
 
+Backend (VPS): `server/api` (Fastify + Postgres), testes com `cd server/api && npm test` (precisa de Postgres).
+Deploy: `server/vps/DEPLOY.md`.
+
 ## Regras do time
 
 - **Repositório:** `DevGarb/TI-QUEST`. **Nunca envie direto para a `main`**: todo trabalho vai por **PR** para a
