@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { PickHero } from '../components/PickHero';
 import { CalendarClock, Crown, GraduationCap, ListChecks, ScrollText } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { filterQuests, groupByWeek, isOverdue, questCounts, weekStartOf, type QuestView } from '../domain/missions';
@@ -57,7 +58,7 @@ export default function Missions() {
   // A missão escolhida continua aberta mesmo se sair do filtro (ex.: acabou de ser aprovada).
   const selected = mine.find((q) => q.id === selectedId) ?? visible[0] ?? null;
 
-  if (!isGM && !session.characterId) return <Navigate to="/characters" replace />;
+  if (!isGM && !session.characterId) return <PickHero what="suas missões" />;
 
   const VIEWS: Array<{ id: QuestView; label: string; count?: number }> = [
     { id: 'open', label: isGM ? 'Com os jogadores' : 'Na sua vez', count: counts.open },
