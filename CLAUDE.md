@@ -20,11 +20,11 @@ npm run build
 
 ## Regras do time
 
-- **PRs só no fork** `onaloiroc/TI-QUEST` (remote `origin`). O repositório principal `DevGarb/TI-QUEST`
-  (remote `upstream`) é só para **consultar**: antes de cada entrega, `git fetch upstream main` e veja se a base mudou.
-  Criar branch no principal só quando o usuário pedir.
-- Branch de trabalho atual: `claude/gracious-fermat-ezl8jr` (PR #1 no fork).
-- Não suba a versão dos dados salvos (`STORAGE_VERSION`) sem combinar: o ramo do Danilo (`X-Danilo`) usa a v11.
+- **Repositório:** `DevGarb/TI-QUEST`. **Nunca envie direto para a `main`**: todo trabalho vai por **PR** para a
+  `main`, e o usuário revisa e faz o merge.
+- **Branch de trabalho:** `Gabriel-TI`. Antes de começar, `git fetch origin main` e traga a `main` para a branch
+  (o Victor e o Danilo também fazem merge nela). Depois do merge de um PR, atualize a `Gabriel-TI` a partir da `main`.
+- Não suba a versão dos dados salvos (`STORAGE_VERSION`, hoje v12) sem combinar com o time.
   Estado novo entra como campo opcional com padrão.
 - Decisões numeradas em `docs/DECISIONS.md` (Danilo usa T49–T56; este trabalho usa T60 em diante). Toda mudança
   de regra ou de visual importante ganha uma linha lá. Arte e scripts: `docs/ARTE.md`. Combate: `docs/ARENA.md`.

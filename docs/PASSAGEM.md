@@ -1,17 +1,18 @@
 # Passagem de trabalho — equipamentos, combate e arte em pixel
 
 Estado em 01/12/2026, para continuar em outra sessão (por exemplo, uma sessão do Claude Code rodando no computador
-do usuário, que consegue abrir o navegador dele). O código está todo na branch `claude/gracious-fermat-ezl8jr` do
-fork `onaloiroc/TI-QUEST` (PR #1 no fork).
+do usuário, que consegue abrir o navegador dele). Este trabalho (equipamentos e combate) já está na `main` do
+`DevGarb/TI-QUEST` (PR DevGarb/TI-QUEST#1), junto com missões e PDI do Danilo (PR DevGarb/TI-QUEST#2).
+A branch de trabalho agora é `Gabriel-TI`, com PR para a `main` (ver `CLAUDE.md`).
 
 ## Como começar
 
 ```bash
-git fetch origin claude/gracious-fermat-ezl8jr
+git fetch origin Gabriel-TI main
 ```
 
 ```bash
-git checkout claude/gracious-fermat-ezl8jr
+git checkout Gabriel-TI && git merge origin/main
 ```
 
 ```bash
@@ -69,13 +70,10 @@ Originais em `tools/art_src/gpt`; importar com `python3 -I tools/import_gpt_art.
    `tools/build_lpc_weapons.py` (camadas bg/fg por animação) e guardar a skin escolhida como campo opcional.
 2. **Pose de defesa com escudo** (oferecida, sem resposta): herói erguendo o escudo físico (Espada/Maça e Escudo)
    com faísca de bloqueio.
-3. **Branch no repositório principal**: só quando o usuário pedir (precisa de acesso de escrita; nome sugerido
-   `feat/equipamentos-e-combate-lpc`). Antes, `git fetch upstream main` e conferir conflitos com `X-Danilo`.
-   Em 01/12/2026 a junção simulada com `upstream/X-Danilo` (PDI e missões) dá **8 trechos em conflito** em 4 arquivos:
-   `World.tsx` (5), `CharacterProfile.tsx`, `Dashboard.tsx` e `gameStore.ts` (1 cada). São acréscimos dos dois lados
-   no mesmo lugar (ex.: modo teste aqui, `actorOf` da sessão lá): manter os dois. `upstream/main` não mudou.
+3. ~~Branch no repositório principal~~ **Feito:** entrou na `main` pelo PR DevGarb/TI-QUEST#1, e o ramo do Danilo
+   (`X-Danilo`) pelo DevGarb/TI-QUEST#2, com os conflitos resolvidos.
 4. **Balanceamento** dos bônus com o conjunto completo de 7 peças (D22, no piloto). Os testes limitam a soma.
-5. Atualizar a descrição do PR #1 no fork quando houver mudanças grandes.
+5. ~~Atualizar a descrição do PR #1 no fork~~ (o fork não é mais usado; os PRs vão para `DevGarb/TI-QUEST`).
 
 ## Pipeline de arte (só para regenerar os assets; o jogo já tem tudo em `src/assets`)
 
