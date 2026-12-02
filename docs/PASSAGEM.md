@@ -108,21 +108,25 @@ ChatGPT)" em `credits.json`.
 
 ## Pendente (em ordem)
 
-1. **Trocar a arte improvisada da vila pela do ChatGPT.** Hoje Forja, Botica e os arredores (celeiro, moinho,
-   galinheiro, poço, barracas, barris, plantação) e os bichos (vaca, ovelha, porco, galinha, pato) são blocos
-   desenhados por código (`villageProps.ts`, `village3d.ts`). O mapa e as posições (`villageMap.ts`: `props`, `herds`)
-   podem continuar; troca-se o desenho. Prompts sugeridos:
-   - Animais: "Mesmas regras. Animais de fazenda em pixel art, cada um andando em 4 direções (cima, esquerda, baixo,
-     direita), 3 quadros por direção, em grade (uma linha por direção): vaca malhada, ovelha, porco, galinha, pato."
-   - Objetos: "Mesmas regras. Objetos de vila medieval vistos de cima em leve ângulo (estilo RPG 16 bits), em grade:
-     barril, caixote, fardo de feno, poço com telhado, banco de madeira, barraca de feira com toldo listrado, placa
-     de direção, canteiro de flores, espantalho, cocho, galinheiro, celeiro vermelho, moinho de vento."
-   - Fachadas das casas (para os prédios 3D, como textura): "Mesmas regras. Fachadas frontais de casas medievais em
-     pixel art, sem telhado, de frente: forja de pedra com fornalha acesa, botica em enxaimel com vitrine de poções,
-     taverna, biblioteca, academia arcana."
-2. **Encaixar na arena** as imagens que o usuário já gerou (pedir para ele reenviar os arquivos): chão de pedra com
-   circuitos (`chao_arena`), paredes/tochas/portão/estandarte, faixas de vitória e derrota, retratos dos 7 chefes +
-   golem e lobo (barra de vida do chefe e Torre). Ainda **não** estão em `tools/art_src/gpt`.
+1. **Trocar o desenho em voxel pela arte do ChatGPT já importada.** A arte existe e está em
+   `src/assets/ui/vila` (13 objetos: barril, caixote, fardo de feno, poço, banco, barraca, placa, canteiro,
+   espantalho, cocho, galinheiro, celeiro, moinho) e `src/assets/ui/bichos` (vaca, ovelha, porco, galinha e pato,
+   cada um em 4 direções com 3 quadros). **Falta o render**: hoje `villageProps.ts` e `village3d.ts` ainda montam
+   esses bichos e objetos em bloco por código. O mapa e as posições (`villageMap.ts`: `props`, `herds`) continuam
+   como estão; troca-se só o desenho, por plano com textura virado para a câmera — `village3d.ts` já faz isso com
+   os bonecos (`PlaneGeometry` + `CanvasTexture`, veja `ActorView`), então o caminho é o mesmo: uma textura por
+   quadro, trocando pela direção do bicho e pelo passo. As fachadas das casas (forja, botica, taverna, biblioteca,
+   academia) ainda não foram geradas; prompt sugerido:
+   - Fachadas: "Mesmas regras. Fachadas frontais de casas medievais em pixel art, sem telhado, de frente: forja de
+     pedra com fornalha acesa, botica em enxaimel com vitrine de poções, taverna, biblioteca, academia arcana."
+
+2. **Encaixar na arena** a arte de cenário, que **já está no repositório**:
+   `tools/art_src/gpt/tiquest_arena_cenario.png` (muro reto, muro curto, canto, quatro quadros de tocha acesa,
+   portão de ferro gradeado e estandarte azul com engrenagem). Ainda não foi importada nem usada: falta uma função
+   no `import_gpt_art.py` para ela (as peças têm tamanhos bem diferentes, então o caminho é `pieces()` + `scaled()`,
+   como em `props()`) e o uso em `arenaRenderer.ts`. **Ainda faltam gerar**: faixas de vitória e derrota e os
+   retratos dos 7 chefes + golem e lobo (barra de vida do chefe e Torre).
+
 3. **Skins de arma** (modelos alternativos do LPC: katana, rapieira, sabre, cimitarra, alabarda, tridente, foice,
    machado, mangual, cajados variados), vendidas no Ferreiro e escolhidas no Inventário; campo opcional no estado.
 4. **Pose de defesa com escudo** (herói erguendo o escudo físico com faísca de bloqueio).

@@ -321,6 +321,63 @@ CRESTS = ['arquimago', 'guardiao_firewall', 'cacador_bugs', 'ferreiro_codigo', '
 MENU = ['inventario', 'ficha', 'missoes', 'grimorio', 'atributos', 'skills', 'loja', 'ferreiro', 'creditos', 'trocar',
         'torre', 'arena']
 
+# Objetos da vila, na ordem em que aparecem na imagem (da esquerda para a direita, de cima para baixo).
+VILLAGE_PROPS = [
+    ['barril', 'caixote', 'fardo_feno', 'poco', 'banco', 'barraca'],
+    ['placa', 'canteiro', 'espantalho', 'cocho', 'galinheiro'],
+    ['celeiro', 'moinho'],
+]
+
+
+def rows_of(boxes):
+    """Agrupa as caixas em linhas: entra na linha corrente quem começa antes dela terminar."""
+    out = []
+    for b in sorted(boxes, key=lambda b: b[1]):
+        if out and b[1] < max(c[3] for c in out[-1]) - (b[3] - b[1]) * 0.4:
+            out[-1].append(b)
+        else:
+            out.append([b])
+    return [sorted(r, key=lambda b: b[0]) for r in out]
+
+
+def props():
+    """Objetos soltos do `tiquest_vila_objetos.png`: um PNG por peça, todos na mesma escala de pixel."""
+    rgb, art = load('tiquest_vila_objetos.png')
+    rows = rows_of(pieces(art, 4000))
+    dest = os.path.join(OUT, 'vila')
+    os.makedirs(dest, exist_ok=True)
+    # Escala comum: a maior peça (o celeiro) fica com 96 px de largura, e o resto acompanha.
+    widest = max(b[2] - b[0] for r in rows for b in r)
+    pixel = widest / 96
+    n = 0
+    for row, names in zip(rows, VILLAGE_PROPS):
+        for box, name in zip(row, names):
+            scaled(rgb, art, box, pixel).save(os.path.join(dest, f'{name}.png'), optimize=True)
+            n += 1
+    return n, [len(r) for r in rows]
+
+
+# Bichos da fazenda: 5 blocos lado a lado (um por bicho), 4 linhas (uma por direção), 3 quadros de caminhada.
+ANIMALS = ['vaca', 'ovelha', 'porco', 'galinha', 'pato']
+ANIMAL_DIRS = ['cima', 'esq', 'baixo', 'dir']
+
+
+def animals():
+    """Grade 15×4 do `tiquest_animais_fazenda.png`: a linha é a direção, e cada bicho ocupa 3 colunas seguidas.
+
+    O ChatGPT desenha as duas laterais viradas para o mesmo lado, então a direita sai espelhando a esquerda.
+    """
+    names = [f'{a}_{d}_{f}' for d in ANIMAL_DIRS for a in ANIMALS for f in range(3)]
+    n = grid_icons('tiquest_animais_fazenda.png', 15, 4, names, 32, 'bichos')
+    dest = os.path.join(OUT, 'bichos')
+    for a in ANIMALS:
+        for f in range(3):
+            src = os.path.join(dest, f'{a}_esq_{f}.png')
+            if os.path.exists(src):
+                im = Image.open(src).transpose(Image.FLIP_LEFT_RIGHT)
+                im.save(os.path.join(dest, f'{a}_dir_{f}.png'), optimize=True)
+    return n
+
 
 def main():
     os.makedirs(OUT, exist_ok=True)
@@ -328,6 +385,8 @@ def main():
     print('ícones pequenos:', grid_icons('icones_ui.webp', 4, 4, UI_ICONS, 24, 'px'))
     print('brasões:', grid_icons('brasoes.webp', 4, 3, CRESTS, 32, 'brasoes'))
     print('menu:', grid_icons('icones_menu.webp', 4, 3, [f'icon_{n}' for n in MENU], 36))
+    print('bichos:', animals())
+    print('vila:', props())
     if '--so-novos' in sys.argv:
         return
     print('kit:', ui_kit())
