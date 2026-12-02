@@ -175,6 +175,14 @@ ChatGPT)". Os scripts antigos (`build_wood_ui.py`, `build_power_icons.py`) ficam
 - `dayCycle.ts`: luz do dia pela hora real (cor do céu e da névoa, luz ambiente, lua que vira sol, janelas e
   lampiões, vagalumes e lanternas só de noite); `GameClock` na HUD. No modo teste, `?hora=18` fixa a hora.
 
+### Arredores da vila em voxel (T85)
+`src/game/villageProps.ts` monta em blocos (sem arte de terceiros) o que o mapa (`villageMap.ts`: `props`, `herds`,
+tiles `CROP`/`SOIL`/`DIRT`/`ORCHARD`/`PROP`) pede: plantação, pomar, barril, caixote, feno, poço (balde sobe e desce),
+banco, barraca da feira, placa, canteiro, espantalho, cocho, galinheiro, celeiro, moinho (pás giram); e bichos que
+passeiam, comem e bicam (vaca, ovelha, porco, galinha, pato no lago). Celeiro e moinho ficam translúcidos com o herói
+atrás (materiais próprios). Chão: terra arada, trilha de terra e meio-fio de pedra nas estradas (`hdArt.ts`).
+No modo teste, `window.__tiquestVila.teleport(x, y)` leva o herói a uma casa (para fotografar).
+
 ### Poções e frascos
 Vêm do pacote **"RPG potions 16x16"** do OpenGameArt (Bonsaiheldin; frascos com máscara de líquido por Borka223;
 CC-BY-SA 3.0, créditos no jogo). O líquido é pintado na máscara com sombra e brilho:

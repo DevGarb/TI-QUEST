@@ -16,6 +16,7 @@ import { creatureOfEnemy, creatureWalkSheet } from './lpcMonsters';
 import { sound } from './audio';
 import { ARCHETYPES } from '../domain/monsters';
 import { daylightAt, nowHours, type Daylight } from './dayCycle';
+import { buildAnimals, buildCrops, buildOrchard, buildProps } from './villageProps';
 import { hdBanner, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, type WallStyle } from './hdArt';
 import {
   CLASS_PALETTES, MOB_COLORS, TS, makeCharacterSheet, makeGlowSprite,
@@ -48,6 +49,9 @@ function tex(source: HTMLCanvasElement, repeat?: [number, number]): THREE.Canvas
 /** 'lpc' = folha 9×9 de 64px (andar, feitiço, dano); 'proc' = folha 3×4 gerada por código; 'mob' = 2 quadros. */
 type SheetKind = 'lpc' | 'proc' | 'mob';
 type ActorView = { mesh: THREE.Mesh; texture: THREE.Texture; shadow: THREE.Mesh; label?: THREE.Sprite; labelLift?: number; kind: 'player' | 'npc' | 'mob'; sheet: SheetKind; size: number; lift: number };
+
+/** Escala dos personagens na vila: menores que antes, para a vila parecer maior (T85). */
+const CHAR_SCALE = 0.76;
 
 // Modelos 3D opcionais dos prédios (exportados do Blockbench em .glb).
 const BUILDING_MODELS = import.meta.glob<string>('../assets/models/*.glb', { eager: true, query: '?url', import: 'default' });
@@ -133,6 +137,20 @@ export class Village3D {
     this.world.onPlayerChange = () => this.updateHint();
     this.world.onArrive = (pos) => this.emitInteract(pos);
     this.disposers.push(gameBus.on('cast', ({ color }) => this.castPower(color)));
+    // Só no modo de teste: atalho para fotografar a vila (teletransporta o herói para uma casa livre)
+    if (import.meta.env.VITE_MODO_TESTE === '1') {
+      (window as unknown as { __tiquestVila: unknown }).__tiquestVila = {
+        teleport: (x: number, y: number) => {
+          const a = this.world.get(PLAYER);
+          if (!a) return;
+          a.pos = { x, y };
+          a.from = { x, y };
+          a.progress = 1;
+          a.path = [];
+          this.camTarget.set(x + 0.5, 0, y + 0.5);
+        },
+      };
+    }
     this.disposers.push(gameBus.on('input', (on) => {
       this.inputEnabled = on;
       if (!on) this.held = [];
@@ -178,6 +196,11 @@ export class Village3D {
 
     for (const st of map.structures) this.buildStructure(st);
     this.buildTrees();
+    // Vida da vila em voxel: plantação, pomar, objetos de rua e bichos (villageProps.ts)
+    buildCrops(map, s);
+    buildOrchard(map, s);
+    for (const { g, p } of buildProps(map, s, this.animated)) this.occluders.push({ g, x1: p.x - 1.1, x2: p.x + p.w + 1.1, y1: p.y - 3.5, y2: p.y + p.h - 1, k: 1 });
+    buildAnimals(map, s, this.animated);
     this.buildFences();
     this.buildRocks();
     this.buildBridge();
@@ -371,7 +394,8 @@ export class Village3D {
 
     g.position.set(st.x + st.w / 2, 0, st.y + depth / 2);
     g.traverse((o) => { o.userData.place = st.placeId; });
-    this.occluders.push({ g, x1: st.x - 1.1, x2: st.x + st.w + 1.1, y1: st.y - 3.5, y2: st.y + depth - 0.5, k: 1 });
+    // Só quando o herói está ATRÁS (ao norte da porta): na frente o prédio fica sólido
+    this.occluders.push({ g, x1: st.x - 1.1, x2: st.x + st.w + 1.1, y1: st.y - 3.5, y2: st.y + depth - 1.5, k: 1 });
     this.clickables.push(g);
     this.scene.add(g);
   }
@@ -683,13 +707,13 @@ export class Village3D {
     const look = (appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => {
       const kind = id === PLAYER ? 'player' : 'npc';
       if (!appearance) {
-        addView(id, kind, sheet(classId, () => makeCharacterSheet(CLASS_PALETTES[classId] ?? CLASS_PALETTES.default!)), 3, 4, 1.25, label);
+        addView(id, kind, sheet(classId, () => makeCharacterSheet(CLASS_PALETTES[classId] ?? CLASS_PALETTES.default!)), 3, 4, 1.25 * CHAR_SCALE, label);
         return;
       }
       const target = document.createElement('canvas');
       target.width = LPC_W;
       target.height = LPC_H;
-      addView(id, kind, target, LPC_COLS, LPC_ROWS, 2.1, label, true);
+      addView(id, kind, target, LPC_COLS, LPC_ROWS, 2.1 * CHAR_SCALE, label, true);
       const paint = (a: Appearance) =>
         composeSheet(a)
           .then((ready) => {
@@ -741,7 +765,7 @@ export class Village3D {
       const target = document.createElement('canvas');
       target.width = LPC_W;
       target.height = LPC_H;
-      this.addView(id, 'mob', target, LPC_COLS, LPC_ROWS, diff === 'BOSS' ? 2.9 : 2.3, label, true);
+      this.addView(id, 'mob', target, LPC_COLS, LPC_ROWS, (diff === 'BOSS' ? 2.9 : 2.3) * CHAR_SCALE, label, true);
       creatureWalkSheet(creatureOfEnemy({ kind: 'boss', archetype: ARCHETYPES[mob.archetype] }))
         .then((sheet) => {
           if (!sheet || !this.views.has(id)) return;
@@ -749,7 +773,7 @@ export class Village3D {
           this.views.get(id)!.texture.needsUpdate = true;
         })
         .catch(() => undefined);
-    } else this.addView(id, 'mob', this.sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, 1.05, label);
+    } else this.addView(id, 'mob', this.sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, 1.05 * CHAR_SCALE, label);
     const v = this.views.get(id)!;
     v.labelLift = (i % 3) * 0.45;
     if (asleep) {
@@ -988,9 +1012,10 @@ export class Village3D {
     // Câmera: segue o herói com suavidade, em ângulo de diorama.
     const p = this.world.renderPos(PLAYER);
     const { width, height } = this.data.map;
-    const goal = new THREE.Vector3(THREE.MathUtils.clamp(p.x + 0.5, 6, width - 6), 0, THREE.MathUtils.clamp(p.y + 0.5, 4, height - 3));
+    // Perto da borda sul a câmera para antes: a fileira de árvores da frente não cobre o herói
+    const goal = new THREE.Vector3(THREE.MathUtils.clamp(p.x + 0.5, 6, width - 6), 0, THREE.MathUtils.clamp(p.y + 0.5, 4, height - 6));
     this.camTarget.lerp(goal, 1 - Math.pow(0.0015, dt));
-    const dist = this.camera.aspect < 1 ? 25 : 19;
+    const dist = this.camera.aspect < 1 ? 26 : 20;
     this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(PITCH) * dist, this.camTarget.z + Math.cos(PITCH) * dist);
     this.camera.lookAt(this.camTarget.x, 0.6, this.camTarget.z);
 

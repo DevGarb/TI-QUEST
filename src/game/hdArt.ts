@@ -82,6 +82,22 @@ function cobble(ctx: Ctx, ox: number, oy: number, seed: number) {
   }
 }
 
+/** Terra arada: sulcos escuros na horizontal. */
+function soil(ctx: Ctx, ox: number, oy: number, seed: number) {
+  px(ctx, '#6a4a2a', ox, oy, HD, HD);
+  speckle(ctx, ox, oy, HD, HD, seed, [[0.12, '#5a3c20'], [0.2, '#7a5634']]);
+  for (let y = 4; y < HD; y += 8) {
+    px(ctx, '#4a321a', ox, oy + y, HD, 2);
+    px(ctx, '#8a6640', ox, oy + y - 1, HD, 1);
+  }
+}
+
+/** Trilha de terra batida com pedrinhas. */
+function dirt(ctx: Ctx, ox: number, oy: number, seed: number) {
+  px(ctx, '#9a7a4e', ox, oy, HD, HD);
+  speckle(ctx, ox, oy, HD, HD, seed, [[0.1, '#8a6a40'], [0.16, '#ab8b5c'], [0.19, '#c6b9a2']]);
+}
+
 function sand(ctx: Ctx, ox: number, oy: number, seed: number) {
   px(ctx, '#dcc58e', ox, oy, HD, HD);
   speckle(ctx, ox, oy, HD, HD, seed, [[0.08, '#c7ad74'], [0.14, '#ead7a6']]);
@@ -97,11 +113,27 @@ function water(ctx: Ctx, ox: number, oy: number) {
 }
 
 const GROUND_UNDER: Record<number, number> = {
+  [TILE.CROP]: TILE.SOIL, [TILE.ORCHARD]: TILE.GRASS,
   [TILE.TREE]: TILE.GRASS, [TILE.FENCE]: TILE.GRASS, [TILE.ROCK]: TILE.GRASS, [TILE.CAVE]: TILE.PATH,
   [TILE.WALL]: TILE.PATH, [TILE.WINDOW]: TILE.PATH, [TILE.DOOR]: TILE.PATH, [TILE.ROOF_RED]: TILE.PATH,
   [TILE.ROOF_BLUE]: TILE.PATH, [TILE.ROOF_PURPLE]: TILE.PATH, [TILE.ROOF_STONE]: TILE.PATH,
   [TILE.FOUNTAIN]: TILE.PATH, [TILE.GATE]: TILE.SAND,
 };
+
+/** Chão debaixo de um objeto: o mais comum entre os vizinhos andáveis. */
+function propGround(tiles: number[][], x: number, y: number): number {
+  const count = new Map<number, number>();
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    const n = tiles[y + dy]?.[x + dx];
+    if (n === undefined || n === TILE.PROP) continue;
+    const g = n === TILE.FLOWERS ? TILE.GRASS : GROUND_UNDER[n] ?? n;
+    if ([TILE.PATH, TILE.DIRT, TILE.SOIL, TILE.SAND, TILE.GRASS].includes(g as never)) count.set(g, (count.get(g) ?? 0) + 1);
+  }
+  let best: number = TILE.GRASS;
+  let bestN = 0;
+  for (const [g, c] of count) if (c > bestN) { best = g; bestN = c; }
+  return best;
+}
 
 /** Chão da vila inteiro em 32 px por casa. */
 export function hdGround(tiles: number[][]): HTMLCanvasElement {
@@ -114,16 +146,47 @@ export function hdGround(tiles: number[][]): HTMLCanvasElement {
       const ox = x * HD;
       const oy = y * HD;
       const seed = x * 31 + y * 17;
-      if (id === TILE.PATH || id === TILE.BRIDGE) cobble(ctx, ox, oy, seed);
-      else if (id === TILE.SAND) sand(ctx, ox, oy, seed);
-      else if (id === TILE.WATER) water(ctx, ox, oy);
-      else grass(ctx, ox, oy, seed, id === TILE.FLOWERS);
+      // Debaixo de um objeto: o chão em volta (barraca na praça fica no calçamento, barril na grama fica na grama)
+      const under = id === TILE.PROP ? propGround(tiles, x, y) : id;
+      if (under === TILE.PATH || under === TILE.BRIDGE) cobble(ctx, ox, oy, seed);
+      else if (under === TILE.SOIL) soil(ctx, ox, oy, seed);
+      else if (under === TILE.DIRT) dirt(ctx, ox, oy, seed);
+      else if (under === TILE.SAND) sand(ctx, ox, oy, seed);
+      else if (under === TILE.WATER) water(ctx, ox, oy);
+      else grass(ctx, ox, oy, seed, under === TILE.FLOWERS);
     }
-  // Bordas suaves entre grama e caminho (pedrinhas soltas).
+  // Meio-fio de pedra onde a estrada encontra a grama, e tufos de grama invadindo a borda
+  const soft = (n: number | undefined) => n === TILE.GRASS || n === TILE.FLOWERS || n === TILE.TREE || n === TILE.FENCE || n === TILE.ORCHARD;
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const id = GROUND_UNDER[tiles[y]![x]!] ?? tiles[y]![x]!;
       if (id !== TILE.PATH) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const n = tiles[y + dy]?.[x + dx];
+        if (!soft(n)) continue;
+        // Meio-fio: faixa de pedras claras com sombra do lado da estrada
+        const cx = dx > 0 ? (x + 1) * HD - 4 : x * HD;
+        const cy = dy > 0 ? (y + 1) * HD - 4 : y * HD;
+        if (dx !== 0) {
+          for (let k = 0; k < HD; k += 8) {
+            px(ctx, '#a39a8a', cx, y * HD + k, 4, 7);
+            px(ctx, '#c6bda9', cx + (dx > 0 ? 1 : 0), y * HD + k, 2, 1);
+          }
+          px(ctx, 'rgba(0,0,0,.25)', dx > 0 ? cx - 1 : cx + 4, y * HD, 1, HD);
+        } else {
+          for (let k = 0; k < HD; k += 8) {
+            px(ctx, '#a39a8a', x * HD + k, cy, 7, 4);
+            px(ctx, '#c6bda9', x * HD + k, cy + (dy > 0 ? 1 : 0), 1, 2);
+          }
+          px(ctx, 'rgba(0,0,0,.25)', x * HD, dy > 0 ? cy - 1 : cy + 4, HD, 1);
+        }
+      }
+    }
+  // Tufos de grama nas bordas das trilhas de terra
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const id = GROUND_UNDER[tiles[y]![x]!] ?? tiles[y]![x]!;
+      if (id !== TILE.DIRT) continue;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
         const n = tiles[y + dy]?.[x + dx];
         if (n === TILE.GRASS || n === TILE.FLOWERS) {
