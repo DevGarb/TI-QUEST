@@ -14,7 +14,8 @@ O que está só no fork (commits em cima de `8f73154`, a `main` de 02/12):
 1. **Vigor da esquiva e monstros mais duros** (T81) + arte do ChatGPT na HUD, ícones, brasões e menu (T82).
 2. **Animação mais fluida** (T83): interpolação, passo pela distância, respiração.
 3. **Forja e Botica no mapa + dia/noite pelo horário real** (T84).
-4. **Vila maior e viva** (T85): mapa 62×46, fazenda, pasto, lago, pomar, moinho, bichos (em voxel por código).
+4. **Vila maior e viva** (T85): mapa 62×46, fazenda, pasto, lago, pomar, moinho, bichos.
+5. **Vila em pixel art** (T86): os 13 objetos e os 5 bichos viraram sprites da arte do ChatGPT, no lugar dos blocos.
 
 ### Primeiro passo no chat novo: levar o fork para a `Gabriel-TI`
 
@@ -108,17 +109,11 @@ ChatGPT)" em `credits.json`.
 
 ## Pendente (em ordem)
 
-1. **Trocar o desenho em voxel pela arte do ChatGPT já importada.** A arte existe e está em
-   `src/assets/ui/vila` (13 objetos: barril, caixote, fardo de feno, poço, banco, barraca, placa, canteiro,
-   espantalho, cocho, galinheiro, celeiro, moinho) e `src/assets/ui/bichos` (vaca, ovelha, porco, galinha e pato,
-   cada um em 4 direções com 3 quadros). **Falta o render**: hoje `villageProps.ts` e `village3d.ts` ainda montam
-   esses bichos e objetos em bloco por código. O mapa e as posições (`villageMap.ts`: `props`, `herds`) continuam
-   como estão; troca-se só o desenho, por plano com textura virado para a câmera — `village3d.ts` já faz isso com
-   os bonecos (`PlaneGeometry` + `CanvasTexture`, veja `ActorView`), então o caminho é o mesmo: uma textura por
-   quadro, trocando pela direção do bicho e pelo passo. As fachadas das casas (forja, botica, taverna, biblioteca,
-   academia) ainda não foram geradas; prompt sugerido:
-   - Fachadas: "Mesmas regras. Fachadas frontais de casas medievais em pixel art, sem telhado, de frente: forja de
-     pedra com fornalha acesa, botica em enxaimel com vitrine de poções, taverna, biblioteca, academia arcana."
+1. **Fachadas das casas em pixel art.** Os objetos soltos e os bichos já trocaram (T86), mas a Forja, a Botica,
+   a taverna, a biblioteca e a academia continuam como prédio 3D com textura desenhada por código (`hdArt.ts`).
+   Prompt sugerido para o ChatGPT:
+   - "Mesmas regras. Fachadas frontais de casas medievais em pixel art, sem telhado, de frente: forja de pedra com
+     fornalha acesa, botica em enxaimel com vitrine de poções, taverna, biblioteca, academia arcana."
 
 2. **Encaixar na arena** a arte de cenário, que **já está no repositório**:
    `tools/art_src/gpt/tiquest_arena_cenario.png` (muro reto, muro curto, canto, quatro quadros de tocha acesa,

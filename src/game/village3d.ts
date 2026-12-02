@@ -199,7 +199,7 @@ export class Village3D {
     // Vida da vila em voxel: plantação, pomar, objetos de rua e bichos (villageProps.ts)
     buildCrops(map, s);
     buildOrchard(map, s);
-    for (const { g, p } of buildProps(map, s, this.animated)) this.occluders.push({ g, x1: p.x - 1.1, x2: p.x + p.w + 1.1, y1: p.y - 3.5, y2: p.y + p.h - 1, k: 1 });
+    for (const { g, p } of buildProps(map, s)) this.occluders.push({ g, x1: p.x - 1.1, x2: p.x + p.w + 1.1, y1: p.y - 3.5, y2: p.y + p.h - 1, k: 1 });
     buildAnimals(map, s, this.animated);
     this.buildFences();
     this.buildRocks();

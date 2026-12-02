@@ -357,26 +357,48 @@ def props():
     return n, [len(r) for r in rows]
 
 
-# Bichos da fazenda: 5 blocos lado a lado (um por bicho), 4 linhas (uma por direção), 3 quadros de caminhada.
+# Bichos da fazenda: na imagem do ChatGPT são 5 blocos lado a lado (um por bicho) e 4 linhas, uma por direção.
 ANIMALS = ['vaca', 'ovelha', 'porco', 'galinha', 'pato']
-ANIMAL_DIRS = ['cima', 'esq', 'baixo', 'dir']
+# Linha de origem na imagem para cada linha da folha do jogo. A folha segue a ordem dos bonecos (`ROW` em
+# village3d.ts): baixo, esquerda, direita, cima. A direita vem da linha da esquerda, espelhada, porque o ChatGPT
+# desenha as duas laterais viradas para o mesmo lado.
+ANIMAL_ROWS = [(2, False), (1, False), (1, True), (0, False)]
+CELL = 32
 
 
 def animals():
-    """Grade 15×4 do `tiquest_animais_fazenda.png`: a linha é a direção, e cada bicho ocupa 3 colunas seguidas.
+    """Uma folha 3×4 por bicho, no mesmo formato das folhas dos bonecos: 3 quadros de caminhada, 4 direções.
 
-    O ChatGPT desenha as duas laterais viradas para o mesmo lado, então a direita sai espelhando a esquerda.
+    Os 12 quadros de um bicho são medidos juntos e ficam na mesma escala, alinhados pelo centro e pelos pés —
+    medindo quadro a quadro o bicho muda de tamanho e sobe e desce de um quadro para o outro.
     """
-    names = [f'{a}_{d}_{f}' for d in ANIMAL_DIRS for a in ANIMALS for f in range(3)]
-    n = grid_icons('tiquest_animais_fazenda.png', 15, 4, names, 32, 'bichos')
+    rgb, art = load('tiquest_animais_fazenda.png')
+    h, w = art.shape
     dest = os.path.join(OUT, 'bichos')
-    for a in ANIMALS:
-        for f in range(3):
-            src = os.path.join(dest, f'{a}_esq_{f}.png')
-            if os.path.exists(src):
-                im = Image.open(src).transpose(Image.FLIP_LEFT_RIGHT)
-                im.save(os.path.join(dest, f'{a}_dir_{f}.png'), optimize=True)
-    return n
+    os.makedirs(dest, exist_ok=True)
+    for i, animal in enumerate(ANIMALS):
+        boxes = {}
+        for out_row, (src_row, _) in enumerate(ANIMAL_ROWS):
+            for f in range(3):
+                cx = i * 3 + f
+                x1, y1 = int(cx * w / 15), int(src_row * h / 4)
+                x2, y2 = int((cx + 1) * w / 15), int((src_row + 1) * h / 4)
+                ys, xs = np.nonzero(art[y1:y2, x1:x2])
+                if len(xs):
+                    boxes[(out_row, f)] = (x1 + xs.min(), y1 + ys.min(), x1 + xs.max() + 1, y1 + ys.max() + 1)
+        if not boxes:
+            continue
+        # Escala comum ao bicho: o maior lado de todos os quadros cabe na célula, com 2 px de folga.
+        k = max(max(b[2] - b[0], b[3] - b[1]) for b in boxes.values()) / (CELL - 2)
+        sheet = Image.new('RGBA', (CELL * 3, CELL * 4))
+        for (out_row, f), box in boxes.items():
+            bw, bh = box[2] - box[0], box[3] - box[1]
+            im = shrink(rgb, art, box, max(1, round(bw / k)), max(1, round(bh / k)))
+            if ANIMAL_ROWS[out_row][1]:
+                im = im.transpose(Image.FLIP_LEFT_RIGHT)
+            sheet.alpha_composite(im, (f * CELL + (CELL - im.width) // 2, (out_row + 1) * CELL - im.height - 1))
+        sheet.save(os.path.join(dest, f'{animal}.png'), optimize=True)
+    return len(ANIMALS)
 
 
 def main():
