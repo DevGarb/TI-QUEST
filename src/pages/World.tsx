@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Award, Backpack, BookOpen, Coins, Dumbbell, GitBranch, Hammer, Compass, Network, ScrollText, Swords, User } from 'lucide-react';
+import GameClock from '../components/GameClock';
 import PxIcon from '../components/PxIcon';
 import { useGame } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
@@ -161,7 +162,7 @@ function WorldScreen() {
   const onInteract = useCallback(
     (t: InteractTarget) => {
       if (t.kind === 'place') {
-        const map: Record<string, PanelId> = { taverna: 'missoes', biblioteca: 'grimorio', torre: 'torre', academia: 'academia', arena: 'arena', masmorra: 'masmorra' };
+        const map: Record<string, PanelId> = { taverna: 'missoes', biblioteca: 'grimorio', torre: 'torre', academia: 'academia', arena: 'arena', masmorra: 'masmorra', ferreiro: 'ferreiro', botica: 'loja' };
         setPanel(map[t.id]!);
       } else if (t.kind === 'npc') {
         const c = characters.find((x) => x.id === t.id);
@@ -268,6 +269,7 @@ function WorldScreen() {
         <div className="hud-frame px-3 py-2 text-right">
           <p className="font-tome text-xs font-bold uppercase tracking-widest text-gilt">Season 1</p>
           <p className="text-xs text-parchment/80">A Era das Guildas</p>
+          <GameClock />
         </div>
       </div>
 

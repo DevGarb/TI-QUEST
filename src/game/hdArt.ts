@@ -301,6 +301,46 @@ export function hdTavernSign(): HTMLCanvasElement {
   return c;
 }
 
+/** Placa pendurada da Forja (bigorna com martelo). */
+export function hdForgeSign(): HTMLCanvasElement {
+  const [c, ctx] = canvas(32, 24);
+  px(ctx, '#3b2716', 0, 0, 32, 2);
+  px(ctx, '#2b2b2b', 6, 2, 1, 4);
+  px(ctx, '#2b2b2b', 25, 2, 1, 4);
+  px(ctx, '#5a3a1e', 3, 6, 26, 17);
+  px(ctx, '#3e2814', 3, 6, 26, 2);
+  // Bigorna
+  px(ctx, '#9aa3b5', 8, 13, 16, 3);
+  px(ctx, '#6b7385', 12, 16, 8, 2);
+  px(ctx, '#545c6e', 10, 18, 12, 2);
+  px(ctx, '#cfd6e2', 8, 13, 16, 1);
+  // Martelo
+  px(ctx, '#8a5a2b', 19, 7, 2, 6);
+  px(ctx, '#cfd6e2', 16, 7, 8, 3);
+  // Faíscas
+  px(ctx, '#ffd36b', 7, 10, 1, 1);
+  px(ctx, '#ff8a3d', 25, 11, 1, 1);
+  return c;
+}
+
+/** Placa pendurada da Botica (frasco redondo com poção vermelha). */
+export function hdPotionSign(): HTMLCanvasElement {
+  const [c, ctx] = canvas(32, 24);
+  px(ctx, '#3b2716', 0, 0, 32, 2);
+  px(ctx, '#2b2b2b', 6, 2, 1, 4);
+  px(ctx, '#2b2b2b', 25, 2, 1, 4);
+  px(ctx, '#2f5a3a', 3, 6, 26, 17);
+  px(ctx, '#244a2e', 3, 6, 26, 2);
+  // Frasco
+  px(ctx, '#8a5a2b', 14, 8, 4, 2);
+  px(ctx, '#cfe6ff', 14, 10, 4, 3);
+  px(ctx, '#cfe6ff', 10, 13, 12, 8);
+  px(ctx, '#d12b4a', 11, 15, 10, 5);
+  px(ctx, '#ff6b81', 12, 15, 3, 2);
+  px(ctx, '#ffffff', 12, 13, 2, 1);
+  return c;
+}
+
 /** Estandarte com emblema (estrela de 4 pontas). */
 export function hdBanner(color: string, emblem = '#f2d27a'): HTMLCanvasElement {
   const [c, ctx] = canvas(16, 40);

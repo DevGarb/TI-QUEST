@@ -33,7 +33,7 @@ export const BLOCKING = new Set<number>([
   TILE.ROOF_PURPLE, TILE.ROOF_STONE, TILE.FENCE, TILE.ROCK, TILE.CAVE, TILE.FOUNTAIN, TILE.GATE,
 ]);
 
-export type PlaceId = 'taverna' | 'biblioteca' | 'torre' | 'academia' | 'arena' | 'masmorra';
+export type PlaceId = 'taverna' | 'biblioteca' | 'torre' | 'academia' | 'arena' | 'masmorra' | 'ferreiro' | 'botica';
 
 export type Place = {
   id: PlaceId;
@@ -125,8 +125,8 @@ export function buildVillage(): VillageMap {
     for (let i = x + 1; i < x + w - 1; i += 2) set(i, y + roofRows, TILE.WINDOW);
     const door = { x: x + Math.floor(w / 2), y: y + roofRows + wallRows - 1 };
     set(door.x, door.y, TILE.DOOR);
-    // Caminho da porta até a estrada principal.
-    vline(door.x, door.y + 1, 16, TILE.PATH);
+    // Caminho da porta até a estrada principal (prédios ao norte dela; os do sul ligam a uma rua própria).
+    if (door.y < 16) vline(door.x, door.y + 1, 16, TILE.PATH);
     places.push({ id, name, action, door });
     structures.push({ kind: 'building', placeId: id, x, y, w, roofRows, wallRows, roof, door });
   };
@@ -143,6 +143,14 @@ export function buildVillage(): VillageMap {
   set(gate.x, gate.y, TILE.GATE);
   vline(9, 18, 20, TILE.PATH);
   places.push({ id: 'arena', name: 'Arena dos Duelos', action: 'Entrar na Arena', door: gate });
+
+  // Rua dos Ofícios, ao sul da estrada: Forja do Ferreiro e Botica, com a fachada para a câmera e uma rua
+  // que passa na frente das portas e cruza a estrada que desce da praça.
+  building('ferreiro', 'Forja do Ferreiro', 'Entrar na Forja', 15, 22, 6, 3, 2, TILE.ROOF_STONE);
+  building('botica', 'Botica da Guilda', 'Entrar na Botica', 23, 22, 7, 3, 2, TILE.ROOF_RED);
+  vline(18, 27, 28, TILE.PATH);
+  vline(26, 27, 28, TILE.PATH);
+  hline(28, 18, 26, TILE.PATH);
 
   // Masmorra: rochedo com entrada de caverna ao norte.
   rect(39, 23, 7, 7, TILE.ROCK);

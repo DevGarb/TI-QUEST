@@ -167,6 +167,14 @@ ChatGPT)". Os scripts antigos (`build_wood_ui.py`, `build_power_icons.py`) ficam
 - **Vila**: o herói anda de casa em casa; uma folga de 0,1 s evita o quadro parado entre um passo e outro.
 - Conferir com `tools/preview/` (`foe=...` tem "andar quadro a quadro"; `preview-armas` tem `m=idle`).
 
+### Vila: Rua dos Ofícios e horário real (T84)
+- `villageMap.ts`: Forja do Ferreiro (pedra, telhado cinza) e Botica (enxaimel, telhado vermelho) ao sul da estrada,
+  com a rua passando na frente das portas. Porta + E abre o Ferreiro e a Botica.
+- `village3d.ts`: chaminé com fumaça (`smoke`), fornalha com luz que pulsa, bigorna, placas novas (`hdForgeSign`,
+  `hdPotionSign` em `hdArt.ts`); prédio translúcido com o herói atrás (`fadeOccluders`).
+- `dayCycle.ts`: luz do dia pela hora real (cor do céu e da névoa, luz ambiente, lua que vira sol, janelas e
+  lampiões, vagalumes e lanternas só de noite); `GameClock` na HUD. No modo teste, `?hora=18` fixa a hora.
+
 ### Poções e frascos
 Vêm do pacote **"RPG potions 16x16"** do OpenGameArt (Bonsaiheldin; frascos com máscara de líquido por Borka223;
 CC-BY-SA 3.0, créditos no jogo). O líquido é pintado na máscara com sombra e brilho:
