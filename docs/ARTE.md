@@ -157,6 +157,16 @@ das janelas (`gpt_panel`), título, botões (normal/cursor/pressionado), placas 
 ícones de habilidade (`ui/powers`, 40×40) e a capa da tela inicial. Crédito: "Time TI QUEST (arte gerada com
 ChatGPT)". Os scripts antigos (`build_wood_ui.py`, `build_power_icons.py`) ficam como reserva.
 
+### Fluidez (T83)
+- **Interpolação**: o motor anda a 60 passos/s; o desenho põe cada personagem e projétil entre o passo anterior e o
+  atual (`src/game/interp.ts`), então o movimento fica liso em qualquer tela.
+- **Andar pela distância**: o quadro de andar avança com a distância percorrida (passada proporcional ao tamanho) mais
+  um ritmo mínimo de 4 quadros/s. O pé não patina, e golem e chefes lentos não ficam parados num quadro.
+- **Respiração**: parado, o tronco (acima da cintura do quadro LPC) desce 1 pixel num ritmo calmo; arma e escudo vão
+  junto. Cada monstro respira no seu tempo.
+- **Vila**: o herói anda de casa em casa; uma folga de 0,1 s evita o quadro parado entre um passo e outro.
+- Conferir com `tools/preview/` (`foe=...` tem "andar quadro a quadro"; `preview-armas` tem `m=idle`).
+
 ### Poções e frascos
 Vêm do pacote **"RPG potions 16x16"** do OpenGameArt (Bonsaiheldin; frascos com máscara de líquido por Borka223;
 CC-BY-SA 3.0, créditos no jogo). O líquido é pintado na máscara com sombra e brilho:

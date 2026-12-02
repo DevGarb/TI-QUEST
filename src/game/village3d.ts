@@ -80,6 +80,7 @@ export class Village3D {
   private hiddenByOverlay = false;
   private frameDt = 0;
   private walkPhase = new Map<string, number>();
+  private movedAt = new Map<string, number>();
   private stepT = 0;
   private tiltShift: TiltShiftEffect | null = null;
   private moon!: THREE.DirectionalLight;
@@ -709,7 +710,10 @@ export class Village3D {
       const bob = v.sheet === 'mob' ? Math.abs(Math.sin(time * 3 + x)) * 0.06 : 0;
       v.mesh.position.set(x, size / 2 + v.lift + bob, z);
       v.shadow.position.set(x, 0.02, z + 0.05);
-      const moving = a.progress < 1;
+      // Entre uma casa e a próxima o passo chega a 1 por um instante: com folga de 0,1 s o pé não pisca no meio
+      // de uma caminhada contínua
+      if (a.progress < 1) this.movedAt.set(id, time);
+      const moving = time - (this.movedAt.get(id) ?? -9) < 0.1;
       // Passos do herói na vila
       if (id === PLAYER && moving) {
         this.stepT -= this.frameDt;

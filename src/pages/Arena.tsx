@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import { snapshot, withLerp, type Snapshot } from '../game/interp';
 import PxIcon, { type PxIconName } from '../components/PxIcon';
 import { canCast, canRoll, createArena, createHunt, mergeExtra, nearestEnemy, RULES, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
 import { sound } from '../game/audio';
@@ -226,6 +227,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
     let last = performance.now();
     let acc = 0;
     let hudT = 0;
+    // Posições antes do último passo: o desenho fica entre elas e as atuais (movimento liso em telas de 120/144 Hz)
+    let prev: Snapshot | null = null;
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
       const frame = Math.min(0.1, (now - last) / 1000);
@@ -236,6 +239,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
         while (acc >= DT) {
           acc -= DT;
           const inp = buildInput(renderer);
+          prev = snapshot(s);
           const events = step(s, inp, DT);
           pending.current = { cast: null, item: null, dodge: false };
           if (events.length) handleEvents(events, s, renderer, fx);
@@ -247,7 +251,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           setHud(hudOf(s));
         }
       }
-      renderer.render(s, now);
+      withLerp(s, pausedRef.current || s.phase !== 'fight' ? null : prev, acc / DT, () => renderer.render(s, now));
       // Tremor: deslocamento = trauma² × ruído suave; só no desenho.
       trauma.current = Math.max(0, trauma.current - frame * 1.6);
       const t2 = trauma.current * trauma.current;
