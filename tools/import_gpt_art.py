@@ -9,6 +9,10 @@ Originais em tools/art_src/gpt (prompts em docs/PASSAGEM.md):
   botoes.webp     botão normal, com o mouse por cima e pressionado
   icones_1..3     41 ícones de habilidade em grade (4×4, 4×4, 3×3)
   capa.webp       ilustração da tela inicial
+  barras.webp     moldura de barra, preenchimentos (vida, mana, XP, escudo) e medalhão de nível
+  icones_ui.webp  16 ícones pequenos (moeda, cadeado, pausa, play, fechar, +, −, vida, mana, escudo, XP, esquiva...)
+  brasoes.webp    10 brasões de classe
+  icones_menu.webp 12 ícones do menu da vila
 
 Passos:
   1. Fundo: só sai o verde ligado à borda (preenchimento a partir da borda), para não apagar ícones verdes.
@@ -245,8 +249,87 @@ def cover():
     return small.size
 
 
+def hue(im, deg):
+    """Gira a matiz (para tirar o verde do vigor a partir da barra dourada)."""
+    import colorsys
+    a = np.array(im).astype(float) / 255
+    out = a.copy()
+    for y in range(a.shape[0]):
+        for x in range(a.shape[1]):
+            if a[y, x, 3] == 0:
+                continue
+            h, l, sat = colorsys.rgb_to_hls(*a[y, x, :3])
+            out[y, x, :3] = colorsys.hls_to_rgb((h + deg / 360) % 1, l, sat)
+    return Image.fromarray((out * 255).astype(np.uint8), 'RGBA')
+
+
+def bars():
+    rgb, art = load('barras.webp')
+    boxes = pieces(art, 4000)
+    medal = max(boxes, key=lambda b: b[3])
+    rows = sorted([b for b in boxes if b is not medal], key=lambda b: b[1])
+    names = ['gpt_bar_frame', 'gpt_bar_hp', 'gpt_bar_mana', 'gpt_bar_xp', 'gpt_bar_shield']
+    out = {}
+    for n, b in zip(names, rows):
+        im = scaled(rgb, art, b, 6)
+        im.save(os.path.join(OUT, f'{n}.png'), optimize=True)
+        out[n] = im.size
+    hue(Image.open(os.path.join(OUT, 'gpt_bar_xp.png')).convert('RGBA'), 55).save(os.path.join(OUT, 'gpt_bar_stamina.png'), optimize=True)
+    scaled(rgb, art, medal, 6).save(os.path.join(OUT, 'gpt_medal.png'), optimize=True)
+    return out
+
+
+def grid_icons(file, cols, rows, names, size, sub=''):
+    """Ícones numa grade cols×rows (casas vazias são puladas)."""
+    rgb, art = load(file)
+    h, w = art.shape
+    dest = os.path.join(OUT, sub) if sub else OUT
+    os.makedirs(dest, exist_ok=True)
+    n = 0
+    for k, name in enumerate(names):
+        if not name:
+            continue
+        cx, cy = k % cols, k // cols
+        cell = (int(cx * w / cols), int(cy * h / rows), int((cx + 1) * w / cols), int((cy + 1) * h / rows))
+        subm = art[cell[1]:cell[3], cell[0]:cell[2]].copy()
+        parts = comps(subm)
+        big = max((c[4] for c in parts), default=0)
+        for (y1, x1, y2, x2, n_) in parts:
+            edge = y1 == 0 or x1 == 0 or y2 == subm.shape[0] or x2 == subm.shape[1]
+            if (edge and n_ < big * 0.2) or n_ < big * 0.01:
+                subm[y1:y2, x1:x2] = False
+        ys, xs = np.nonzero(subm)
+        if not len(xs):
+            continue
+        box = (cell[0] + xs.min(), cell[1] + ys.min(), cell[0] + xs.max() + 1, cell[1] + ys.max() + 1)
+        bw, bh = box[2] - box[0], box[3] - box[1]
+        k_ = max(bw, bh) / (size - 2)
+        mask = np.zeros_like(art)
+        mask[cell[1]:cell[3], cell[0]:cell[2]] = subm
+        im = shrink(rgb, mask, box, max(1, round(bw / k_)), max(1, round(bh / k_)))
+        canvas = Image.new('RGBA', (size, size))
+        canvas.alpha_composite(im, ((size - im.width) // 2, (size - im.height) // 2))
+        canvas.save(os.path.join(dest, f'{name}.png'), optimize=True)
+        n += 1
+    return n
+
+
+UI_ICONS = ['moeda', 'moedas', 'cadeado', 'cadeado_aberto', 'pausa', 'play', 'fechar', 'mais',
+            'menos', 'vida', 'mana', 'escudo', 'xp', 'esquiva', 'lutar', 'girar']
+CRESTS = ['arquimago', 'guardiao_firewall', 'cacador_bugs', 'ferreiro_codigo', 'druida_redes', 'paladino_suporte',
+          'alquimista_dados', 'arqueiro_nuvem', 'oraculo_ia', 'cavaleiro_hardware', '', '']
+MENU = ['inventario', 'ficha', 'missoes', 'grimorio', 'atributos', 'skills', 'loja', 'ferreiro', 'creditos', 'trocar',
+        'torre', 'arena']
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
+    print('barras:', bars())
+    print('ícones pequenos:', grid_icons('icones_ui.webp', 4, 4, UI_ICONS, 24, 'px'))
+    print('brasões:', grid_icons('brasoes.webp', 4, 3, CRESTS, 32, 'brasoes'))
+    print('menu:', grid_icons('icones_menu.webp', 4, 3, [f'icon_{n}' for n in MENU], 36))
+    if '--so-novos' in sys.argv:
+        return
     print('kit:', ui_kit())
     print('botões:', buttons())
     print('ícones:', icons())
