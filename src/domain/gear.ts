@@ -52,7 +52,7 @@ export type GearDef = {
 };
 
 /** Catálogo [PROPOSTO — balancear no piloto]. Cada espaço tem peças de todas as raridades; a comum tem 1 bônus, a rara 2 e a épica 3.
- * Bônus reduzidos a 60% em 02/12/2026 (T81): com as 7 peças épicas o chefe ficava fácil no nível 1. */
+ * Bônus reduzidos a 60% em 02/12/2026 (T89): com as 7 peças épicas o chefe ficava fácil no nível 1. */
 export const GEAR: Record<GearId, GearDef> = {
   capuz_plantao: {
     id: 'capuz_plantao', slot: 'elmo', rarity: 'comum', name: 'Capuz do Plantão', price: 40,

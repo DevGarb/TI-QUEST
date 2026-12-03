@@ -11,7 +11,7 @@ Estado em 03/12/2026, para continuar num chat novo. **Leia isto inteiro antes de
 | Branch de trabalho combinada com o time | `Gabriel-TI` no `DevGarb/TI-QUEST`, com PR para a `main` (ver `CLAUDE.md`) |
 
 O que está só no fork (commits em cima de `8f73154`, a `main` de 02/12):
-1. **Vigor da esquiva e monstros mais duros** (T81) + arte do ChatGPT na HUD, ícones, brasões e menu (T82).
+1. **Vigor da esquiva e monstros mais duros** (T89) + arte do ChatGPT na HUD, ícones, brasões e menu (T82).
 2. **Animação mais fluida** (T83): interpolação, passo pela distância, respiração.
 3. **Forja e Botica no mapa + dia/noite pelo horário real** (T84).
 4. **Vila maior e viva** (T85): mapa 62×46, fazenda, pasto, lago, pomar, moinho, bichos.
