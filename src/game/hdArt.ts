@@ -487,6 +487,28 @@ export function hdForgeSign(): HTMLCanvasElement {
 }
 
 /** Placa pendurada da Botica (frasco redondo com poção vermelha). */
+/** Placa da Biblioteca: livro aberto, no mesmo formato das outras placas penduradas. */
+export function hdBookSign(): HTMLCanvasElement {
+  const [c, ctx] = canvas(32, 24);
+  px(ctx, '#3b2716', 0, 0, 32, 2);
+  px(ctx, '#2b2b2b', 6, 2, 1, 4);
+  px(ctx, '#2b2b2b', 25, 2, 1, 4);
+  px(ctx, '#2f4f8f', 3, 6, 26, 17);
+  px(ctx, '#27417a', 3, 6, 26, 2);
+  // Livro aberto: lombada no meio e duas folhas
+  px(ctx, '#1f3566', 7, 19, 18, 1);
+  px(ctx, '#6b4a2a', 15, 10, 2, 9);
+  px(ctx, '#efe1bf', 7, 11, 8, 8);
+  px(ctx, '#efe1bf', 17, 11, 8, 8);
+  px(ctx, '#fff8e0', 7, 11, 8, 1);
+  px(ctx, '#fff8e0', 17, 11, 8, 1);
+  for (const y of [13, 15, 17]) {
+    px(ctx, '#b9a67e', 9, y, 5, 1);
+    px(ctx, '#b9a67e', 18, y, 5, 1);
+  }
+  return c;
+}
+
 export function hdPotionSign(): HTMLCanvasElement {
   const [c, ctx] = canvas(32, 24);
   px(ctx, '#3b2716', 0, 0, 32, 2);

@@ -17,6 +17,7 @@ import { CREATURE_IDS, creatureOfEnemy, creatureOfSummon, loadCreature, type Cre
 import type { WeaponId } from '../domain/types';
 import type { Rarity } from '../domain/weapons';
 import { SpellFx, type View } from './spellFx';
+import { piece, sceneryReady, TORCH_FRAMES } from './arenaScenery';
 
 export type Camera = { scale: number; ox: number; oy: number };
 
@@ -68,8 +69,9 @@ export class ArenaRenderer {
     const portrait = this.h > this.w * 1.1;
     const big = s.w > 20;
     // Arena da Torre: cabe inteira na tela. Celular e mapa de caça: a câmera segue o herói.
-    const viewW = portrait ? 9.5 : big ? 19 : s.w + 0.6;
-    const viewH = portrait ? (this.h / this.w) * viewW : big ? (this.h / this.w) * viewW : s.h + 1.4;
+    const viewW = portrait ? 9.5 : big ? 19 : s.w + 1.8;
+    // Sobra em volta do chão para a muralha caber inteira: 0,9 tile de cada lado, 1,7 acima e 0,7 abaixo.
+    const viewH = portrait ? (this.h / this.w) * viewW : big ? (this.h / this.w) * viewW : s.h + 2.4;
     const scale = Math.min(this.w / viewW, this.h / viewH);
     let cx = s.w / 2;
     let cy = s.h / 2;
@@ -78,12 +80,12 @@ export class ArenaRenderer {
       const halfW = this.w / scale / 2;
       const halfH = this.h / scale / 2;
       cx = Math.max(halfW - 0.3, Math.min(s.w - halfW + 0.3, s.hero.x));
-      cy = Math.max(halfH - 0.6, Math.min(s.h - halfH + 0.6, s.hero.y));
+      cy = Math.max(halfH - 1.7, Math.min(s.h - halfH + 0.6, s.hero.y));
       if (halfW * 2 > s.w + 0.6) cx = s.w / 2;
       if (halfH * 2 > s.h + 1.2) cy = s.h / 2;
     }
     if (Math.abs(scale - this.cam.scale) > 0.01) this.floor = null;
-    this.cam = { scale, ox: this.w / 2 - cx * scale, oy: this.h / 2 - cy * scale + (follow ? 0 : scale * 0.3) };
+    this.cam = { scale, ox: this.w / 2 - cx * scale, oy: this.h / 2 - cy * scale + (follow ? 0 : scale * 0.5) };
   }
 
   private view(): View {
@@ -102,6 +104,63 @@ export class ArenaRenderer {
 
   toWorld(px: number, py: number) {
     return { x: (px - this.cam.ox) / this.cam.scale, y: (py - this.cam.oy) / this.cam.scale };
+  }
+
+  /** Muralha de pedra em pixel art em volta do chão: cantos, muro, laterais, portão e dois estandartes. */
+  private rampart(s: ArenaState, o: { x: number; y: number }, sc: number) {
+    const g = this.g!;
+    const H = sc * 1.45;
+    const side = sc * 0.9;
+    const bot = sc * 0.7;
+    const top = o.y + sc * 0.3;
+    const left = o.x - side;
+    const right = o.x + s.w * sc + side;
+    const floorBottom = o.y + s.h * sc;
+    const muro = piece('muro');
+    const canto = piece('muro_canto');
+    const curto = piece('muro_curto');
+    const cw = canto ? (H * canto.naturalWidth) / canto.naturalHeight : 0;
+    /** Repete a peça dentro de um retângulo, cortando a última em vez de esticá-la. */
+    const strip = (img: HTMLImageElement, x: number, y: number, w: number, h: number, pw: number, ph: number) => {
+      if (w <= 0 || h <= 0) return;
+      g.save();
+      g.beginPath();
+      g.rect(x, y, w, h);
+      g.clip();
+      for (let ty = y; ty < y + h; ty += ph) for (let tx = x; tx < x + w; tx += pw) g.drawImage(img, tx, ty, pw, ph);
+      g.restore();
+    };
+    // Muro do fundo, entre os dois cantos
+    if (muro) strip(muro, left + cw, top - H, right - cw - (left + cw), H, (H * muro.naturalWidth) / muro.naturalHeight, H);
+    // Laterais: painel estreito repetido até o pé do chão
+    if (curto) {
+      const ch = (side * curto.naturalHeight) / curto.naturalWidth;
+      strip(curto, left, o.y, side, floorBottom + bot - o.y, side, ch);
+      strip(curto, o.x + s.w * sc, o.y, side, floorBottom + bot - o.y, side, ch);
+    }
+    // Frente: só a fiada de cima do muro aparece, o resto fica fora da tela
+    if (muro) strip(muro, left, floorBottom, right - left, bot, (H * muro.naturalWidth) / muro.naturalHeight, H);
+    if (canto) {
+      g.drawImage(canto, left, top - H, cw, H);
+      g.save();
+      g.translate(right, top - H);
+      g.scale(-1, 1);
+      g.drawImage(canto, 0, 0, cw, H);
+      g.restore();
+    }
+    const portao = piece('portao');
+    if (portao) {
+      const ph = sc * 1.6;
+      const pw = (ph * portao.naturalWidth) / portao.naturalHeight;
+      g.drawImage(portao, o.x + (s.w / 2) * sc - pw / 2, top - ph, pw, ph);
+    }
+    const flag = piece('estandarte');
+    if (flag) {
+      const fh = sc * 1.2;
+      const fw = (fh * flag.naturalWidth) / flag.naturalHeight;
+      for (const fx of [s.w * 0.26, s.w * 0.74])
+        g.drawImage(flag, o.x + fx * sc - fw / 2, top - H + sc * 0.08, fw, fh);
+    }
   }
 
   private buildFloor() {
@@ -177,16 +236,22 @@ export class ArenaRenderer {
     g.fillStyle = '#1a140f';
     g.fillRect(0, 0, this.w, this.h);
 
-    // Muralha em volta
+    // Muralha em volta (pixel art; enquanto as peças não chegam, a muralha antiga desenhada por código)
     const o = this.toScreen(0, 0);
     g.fillStyle = '#2d2620';
-    g.fillRect(o.x - sc * 0.5, o.y - sc * 1.1, s.w * sc + sc, s.h * sc + sc * 1.6);
-    g.fillStyle = '#3d342b';
-    for (let x = -0.5; x < s.w + 0.5; x += 1) g.fillRect(o.x + x * sc, o.y - sc * 1.1, sc * 0.9, sc * 0.55);
-    g.fillStyle = '#4a3f33';
-    g.fillRect(o.x - sc * 0.5, o.y - sc * 0.55, s.w * sc + sc, sc * 0.55);
-    // Tochas
-    for (const tx of [1.5, s.w / 2, s.w - 1.5]) {
+    g.fillRect(o.x - sc * 0.9, o.y - sc * 1.45, s.w * sc + sc * 1.8, s.h * sc + sc * 2.15);
+    const art = sceneryReady();
+    if (art) this.rampart(s, o, sc);
+    else {
+      g.fillStyle = '#3d342b';
+      for (let x = -0.5; x < s.w + 0.5; x += 1) g.fillRect(o.x + x * sc, o.y - sc * 1.1, sc * 0.9, sc * 0.55);
+      g.fillStyle = '#4a3f33';
+      g.fillRect(o.x - sc * 0.5, o.y - sc * 0.55, s.w * sc + sc, sc * 0.55);
+    }
+    // Tochas: com a arte, ladeiam o portão; o brilho no chão é o mesmo dos dois jeitos
+    const torches = art ? [1.5, s.w / 2 - 2.2, s.w / 2 + 2.2, s.w - 1.5] : [1.5, s.w / 2, s.w - 1.5];
+    const flame = piece(TORCH_FRAMES[Math.floor(now / 110) % 4]!);
+    for (const tx of torches) {
       const p = this.toScreen(tx, -0.6);
       const f = 0.75 + Math.sin(now / 90 + tx) * 0.15;
       const grd = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, sc * 2.2);
@@ -194,8 +259,15 @@ export class ArenaRenderer {
       grd.addColorStop(1, 'rgba(255,170,70,0)');
       g.fillStyle = grd;
       g.fillRect(p.x - sc * 2.2, p.y - sc * 2.2, sc * 4.4, sc * 4.4);
-      g.fillStyle = '#ffb347';
-      g.fillRect(p.x - sc * 0.08, p.y - sc * 0.22 * f, sc * 0.16, sc * 0.22 * f);
+      if (art && flame) {
+        // A chama cresce para cima: o quadro é encostado pela base, senão a tocha pula no lugar.
+        const h = sc * 1.15;
+        const w = (h * flame.naturalWidth) / flame.naturalHeight;
+        g.drawImage(flame, this.toScreen(tx, 0).x - w / 2, o.y - sc * 0.05 - h, w, h);
+      } else {
+        g.fillStyle = '#ffb347';
+        g.fillRect(p.x - sc * 0.08, p.y - sc * 0.22 * f, sc * 0.16, sc * 0.22 * f);
+      }
     }
     if (this.floor) g.drawImage(this.floor, o.x, o.y);
 

@@ -84,6 +84,8 @@ export type VillageMap = {
   mobArea: { x: number; y: number; w: number; h: number };
   props: Prop[];
   herds: Herd[];
+  /** Postes de lampião fora das portas (só visuais: não bloqueiam). */
+  lamps: Pos[];
 };
 
 export const VILLAGE_W = 48;
@@ -206,6 +208,58 @@ export function buildVillage(): VillageMap {
   prop('sign', 22, 18);
   prop('barrel', 45, 12);
   prop('crate', 45, 13);
+  prop('well', 11, 15, 2, 2);
+  prop('bench', 30, 16);
+  prop('bench', 30, 18);
+  prop('planter', 12, 12, 1, 1, 0);
+  prop('planter', 33, 11, 1, 1, 1);
+  prop('crate', 8, 20);
+  prop('barrel', 8, 19, 1, 1, 1);
+  prop('sign', 20, 12, 1, 1, 1);
+  prop('sign', 34, 13);
+  prop('bench', 45, 20);
+  prop('planter', 25, 29, 1, 1, 0);
+  prop('crate', 33, 28);
+  prop('barrel', 34, 28, 1, 1, 1);
+
+  /* ─────────── Lampiões da rua ─────────── */
+  // Ao longo da estrada principal (y 17) e da vertical (x 21), sempre do lado de fora da pista.
+  const lamps: Pos[] = [
+    { x: 7, y: 16 }, { x: 14, y: 16 }, { x: 31, y: 16 }, { x: 44, y: 16 },
+    { x: 20, y: 10 }, { x: 20, y: 23 }, { x: 20, y: 29 },
+  ];
+
+  /* ─────────── Arvoredo e pedras no gramado que sobrou ─────────── */
+  // Nada encosta em rua, porta, praça, poste, colega ou área de monstro: o bosque só preenche o vazio.
+  const keep = new Set<string>();
+  const hold = (x: number, y: number, pad: number) => {
+    for (let j = -pad; j <= pad; j++) for (let i = -pad; i <= pad; i++) keep.add(`${x + i},${y + j}`);
+  };
+  hold(21, 19, 2);
+  for (const l of lamps) hold(l.x, l.y, 1);
+  for (const q of [
+    { x: 31, y: 12 }, { x: 11, y: 19 }, { x: 8, y: 13 }, { x: 23, y: 10 }, { x: 17, y: 21 },
+    { x: 26, y: 20 }, { x: 14, y: 14 }, { x: 28, y: 16 }, { x: 19, y: 12 }, { x: 33, y: 20 },
+  ]) hold(q.x, q.y, 2);
+  for (let j = -1; j <= 5; j++) for (let i = -1; i <= 6; i++) keep.add(`${39 + i},${15 + j}`);
+  for (const place of places) hold(place.door.x, place.door.y, 2);
+  /** Só planta onde o quadrado de lado 2*pad+1 em volta é gramado puro. */
+  const clear = (x: number, y: number, pad: number) => {
+    for (let j = -pad; j <= pad; j++)
+      for (let i = -pad; i <= pad; i++) {
+        const v = t[y + j]?.[x + i];
+        if (v !== TILE.GRASS && v !== TILE.FLOWERS) return false;
+        if (keep.has(`${x + i},${y + j}`)) return false;
+      }
+    return true;
+  };
+  for (let y = 3; y < H - 2; y++)
+    for (let x = 3; x < W - 2; x++) {
+      if (!clear(x, y, 1)) continue;
+      const r = random();
+      if (r < 0.06) set(x, y, TILE.TREE);
+      else if (r < 0.08) set(x, y, TILE.ROCK);
+    }
 
   return {
     width: W,
@@ -222,6 +276,7 @@ export function buildVillage(): VillageMap {
     mobArea: { x: 39, y: 15, w: 6, h: 5 },
     props,
     herds,
+    lamps,
   };
 }
 

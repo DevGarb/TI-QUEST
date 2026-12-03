@@ -18,6 +18,8 @@ O que está só no fork (commits em cima de `8f73154`, a `main` de 02/12):
 5. **Bichos em pixel art** (T86): as 5 espécies viraram sprites da arte do ChatGPT, no lugar dos blocos.
 6. **Prédios com textura de pixel art e vila menor** (T87): 9 tiles de 32×32 nas paredes, telhados, porta e
    janela; mapa de volta a 48×34, sem os arredores de fazenda. Os objetos soltos voltaram ao voxel.
+7. **Arena murada e vila com arvoredo** (T88): muralha, portão, estandartes e tochas animadas em volta da arena;
+   bosque, pedras, postes de lampião e mais objetos de rua na vila; placa de livro na Biblioteca.
 
 ### Primeiro passo no chat novo: levar o fork para a `Gabriel-TI`
 
@@ -119,12 +121,8 @@ ChatGPT)" em `credits.json`.
    repositório junto com a volta ao voxel; a grade original continua em `tools/art_src/gpt/tiquest_vila_objetos.png`
    e `props()` ainda importa.
 
-2. **Encaixar na arena** a arte de cenário, que **já está no repositório**:
-   `tools/art_src/gpt/tiquest_arena_cenario.png` (muro reto, muro curto, canto, quatro quadros de tocha acesa,
-   portão de ferro gradeado e estandarte azul com engrenagem). Ainda não foi importada nem usada: falta uma função
-   no `import_gpt_art.py` para ela (as peças têm tamanhos bem diferentes, então o caminho é `pieces()` + `scaled()`,
-   como em `props()`) e o uso em `arenaRenderer.ts`. **Ainda faltam gerar**: faixas de vitória e derrota e os
-   retratos dos 7 chefes + golem e lobo (barra de vida do chefe e Torre).
+2. **Faltam ainda da arte do ChatGPT**: faixas de vitória e derrota e os retratos dos 7 chefes + golem e lobo
+   (para a barra de vida do chefe e a Torre). O cenário da arena já entrou (T88).
 
 3. **Skins de arma** (modelos alternativos do LPC: katana, rapieira, sabre, cimitarra, alabarda, tridente, foice,
    machado, mangual, cajados variados), vendidas no Ferreiro e escolhidas no Inventário; campo opcional no estado.

@@ -17,7 +17,7 @@ import { sound } from './audio';
 import { ARCHETYPES } from '../domain/monsters';
 import { daylightAt, nowHours, type Daylight } from './dayCycle';
 import { buildAnimals, buildCrops, buildOrchard, buildProps } from './villageProps';
-import { hdBanner, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, type WallStyle } from './hdArt';
+import { hdBanner, hdBookSign, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, type WallStyle } from './hdArt';
 import {
   CLASS_PALETTES, MOB_COLORS, TS, makeCharacterSheet, makeGlowSprite,
   makeLanternSprite, makeMobSheet, makeTileset, tileCanvas,
@@ -353,13 +353,6 @@ export class Village3D {
           g.add(turret, cap);
         }
       }
-      if (st.placeId === 'biblioteca') {
-        // Livro aberto sobre a porta.
-        const book = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.12), new THREE.MeshStandardMaterial({ color: '#efe1bf', emissive: new THREE.Color(1.4, 1.1, 0.6), emissiveIntensity: 0.6 }));
-        book.position.set(st.door.x - st.x - st.w / 2 + 0.5, rows - 0.15, depth / 2 + 0.12);
-        book.rotation.x = -0.15;
-        g.add(book);
-      }
     }
     // Placas e estandartes na fachada.
     const doorX = st.door.x - st.x - st.w / 2 + 0.5;
@@ -379,7 +372,13 @@ export class Village3D {
       this.animated.push((time) => { sign.rotation.x = Math.sin(time * 1.3) * 0.08; });
     }
     if (st.placeId === 'academia') for (const dx of [-1.5, 1.5]) decal(hdBanner('#5b3a8a'), 0.55, 1.4, doorX + dx, rows - 1.05);
-    if (st.placeId === 'biblioteca') for (const dx of [-1.5, 1.5]) decal(hdBanner('#2f4f8f', '#e8e1c8'), 0.5, 1.25, doorX + dx, rows - 1.1);
+    if (st.placeId === 'biblioteca') {
+      for (const dx of [-1.5, 1.5]) decal(hdBanner('#2f4f8f', '#e8e1c8'), 0.5, 1.25, doorX + dx, rows - 1.1);
+      // Antes era uma caixa branca acesa sobre a porta, que na tela virava um borrão sem desenho.
+      const sign = decal(hdBookSign(), 1.2, 0.9, doorX, rows - 0.85, 0.25);
+      sign.position.z += 0.25;
+      this.animated.push((time) => { sign.rotation.x = Math.sin(time * 1.25 + 3) * 0.07; });
+    }
     if (st.placeId === 'torre') decal(hdBanner('#8e2a1f'), 0.6, 1.5, doorX, rows - 1.3);
     if (st.placeId === 'ferreiro') {
       const sign = decal(hdForgeSign(), 1.1, 0.82, doorX + 1.3, rows - 0.9, 0.25);
@@ -613,9 +612,14 @@ export class Village3D {
 
   private buildLights() {
     const lampGlow = tex(makeGlowSprite('#ffb347'));
-    for (const place of this.data.map.places) {
-      const x = place.door.x + 1.5;
-      const z = place.door.y + 1.35;
+    // Um lampião na porta de cada lugar e os postes soltos da rua (`map.lamps`).
+    const spots = [
+      ...this.data.map.places.map((p) => ({ x: p.door.x + 1.5, z: p.door.y + 1.35 })),
+      ...this.data.map.lamps.map((l) => ({ x: l.x + 0.5, z: l.y + 0.5 })),
+    ];
+    for (const spot of spots) {
+      const x = spot.x;
+      const z = spot.z;
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.5, 6), new THREE.MeshStandardMaterial({ color: '#2b2118' }));
       post.position.set(x, 0.75, z);
       post.castShadow = true;

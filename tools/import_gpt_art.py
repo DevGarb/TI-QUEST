@@ -443,6 +443,31 @@ def animals():
     return len(ANIMALS)
 
 
+# Cenário da arena: muros, tochas, portão e estandarte, numa grade de 2 linhas.
+ARENA_PIECES = [
+    ['muro', 'muro_curto', 'muro_canto'],
+    ['tocha_0', 'tocha_1', 'tocha_2', 'tocha_3', 'portao', 'estandarte'],
+]
+
+
+def arena():
+    """Peças do `tiquest_arena_cenario.png`: tamanhos bem diferentes, então todas na mesma escala de pixel."""
+    rgb, art = load('tiquest_arena_cenario.png')
+    rows = rows_of(pieces(art, 4000))
+    dest = os.path.join(OUT, 'arena')
+    os.makedirs(dest, exist_ok=True)
+    # Escala comum: a maior peça (o muro reto) fica com 128 px de largura, e o resto acompanha.
+    widest = max(b[2] - b[0] for r in rows for b in r)
+    pixel = widest / 128
+    out = {}
+    for row, names in zip(rows, ARENA_PIECES):
+        for box, name in zip(row, names):
+            im = scaled(rgb, art, box, pixel)
+            im.save(os.path.join(dest, f'{name}.png'), optimize=True)
+            out[name] = im.size
+    return out
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     print('barras:', bars())
@@ -452,6 +477,7 @@ def main():
     print('bichos:', animals())
     print('tiles (emenda esq-dir, cima-baixo):', tiles())
     print('vila:', props())
+    print('arena:', arena())
     if '--so-novos' in sys.argv:
         return
     print('kit:', ui_kit())
