@@ -20,6 +20,8 @@ O que está só no fork (commits em cima de `8f73154`, a `main` de 02/12):
    janela; mapa de volta a 48×34, sem os arredores de fazenda. Os objetos soltos voltaram ao voxel.
 7. **Arena murada e vila com arvoredo** (T88): muralha, portão, estandartes e tochas animadas em volta da arena;
    bosque, pedras, postes de lampião e mais objetos de rua na vila; placa de livro na Biblioteca.
+8. **Retratos, faixas e HUD sem sobreposição** (T90): rosto do monstro na Torre e na barra do chefe, faixa de pano
+   no fim da luta, e os painéis de cima deixaram de se cobrir em tela estreita.
 
 ### Primeiro passo no chat novo: levar o fork para a `Gabriel-TI`
 
@@ -121,8 +123,9 @@ ChatGPT)" em `credits.json`.
    repositório junto com a volta ao voxel; a grade original continua em `tools/art_src/gpt/tiquest_vila_objetos.png`
    e `props()` ainda importa.
 
-2. **Faltam ainda da arte do ChatGPT**: faixas de vitória e derrota e os retratos dos 7 chefes + golem e lobo
-   (para a barra de vida do chefe e a Torre). O cenário da arena já entrou (T88).
+2. **Faltam ainda da arte do ChatGPT**: nada urgente. Cenário da arena (T88), retratos dos 7 chefes + golem e
+   espírito e as faixas de vitória e derrota (T90) já entraram. O que renderia agora é mais variedade de tile de
+   prédio (hoje toda parede de pedra é igual e a telha só tem 4 cores).
 
 3. **Skins de arma** (modelos alternativos do LPC: katana, rapieira, sabre, cimitarra, alabarda, tridente, foice,
    machado, mangual, cajados variados), vendidas no Ferreiro e escolhidas no Inventário; campo opcional no estado.

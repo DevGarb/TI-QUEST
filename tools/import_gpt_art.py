@@ -468,6 +468,46 @@ def arena():
     return out
 
 
+# Retratos: 3 por linha, na ordem dos chefes e das duas invocações com rosto próprio.
+PORTRAITS = [
+    ['impressora', 'autenticacao', 'bug'],
+    ['latencia', 'inventario', 'api503'],
+    ['esquecido', 'golem', 'espirito'],
+]
+PORTRAIT_PX = 48
+
+
+def portraits():
+    """Retratos do `tiquest_retratos.png`: um quadrado por criatura, todos do mesmo tamanho."""
+    rgb, art = load('tiquest_retratos.png')
+    rows = rows_of(pieces(art, 10000))
+    dest = os.path.join(OUT, 'retratos')
+    os.makedirs(dest, exist_ok=True)
+    n = 0
+    for row, names in zip(rows, PORTRAITS):
+        for box, name in zip(row, names):
+            shrink(rgb, art, box, PORTRAIT_PX, PORTRAIT_PX).save(os.path.join(dest, f'{name}.png'), optimize=True)
+            n += 1
+    return n, [len(r) for r in rows]
+
+
+def ribbons():
+    """As duas faixas do `tiquest_faixas.png`: vitória em cima, derrota embaixo, na mesma escala."""
+    rgb, art = load('tiquest_faixas.png')
+    rows = rows_of(pieces(art, 20000))
+    dest = os.path.join(OUT, 'faixas')
+    os.makedirs(dest, exist_ok=True)
+    widest = max(b[2] - b[0] for r in rows for b in r)
+    pixel = widest / 192
+    out = {}
+    for row, name in zip(rows, ['vitoria', 'derrota']):
+        box = max(row, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+        im = scaled(rgb, art, box, pixel)
+        im.save(os.path.join(dest, f'{name}.png'), optimize=True)
+        out[name] = im.size
+    return out
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     print('barras:', bars())
@@ -478,6 +518,8 @@ def main():
     print('tiles (emenda esq-dir, cima-baixo):', tiles())
     print('vila:', props())
     print('arena:', arena())
+    print('retratos:', portraits())
+    print('faixas:', ribbons())
     if '--so-novos' in sys.argv:
         return
     print('kit:', ui_kit())

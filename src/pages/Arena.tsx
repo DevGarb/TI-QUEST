@@ -17,6 +17,8 @@ import type { Character, Quest } from '../domain/types';
 import PowerIcon from '../components/PowerIcon';
 import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
+import MonsterFace from '../components/MonsterFace';
+import Ribbon from '../components/Ribbon';
 import { RARITY_COLOR, RARITY_LABEL, equippedWeapon, weaponStats } from '../domain/weapons';
 import { ArenaRenderer } from '../game/arenaRenderer';
 import { BattleVfx } from '../game/battleVfx';
@@ -663,7 +665,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
 
       {/* Chefe (Torre) ou placar da caça */}
       {hunting && hud?.hunt && (
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2 sm:pl-[calc(min(46vw,260px)+1.5rem)] sm:pr-[5.5rem]" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
           <div className="hud-frame w-full max-w-xl px-3 py-1.5">
             <div className="flex items-baseline justify-between gap-2">
               <p className="truncate font-tome text-sm font-bold">{field ? `Campo dos Chamados · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : 'Campos de Caça'}</p>
@@ -677,8 +679,9 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
         </div>
       )}
       {monster && quest && (
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
-        <div className="hud-frame w-full max-w-xl px-3 py-1.5">
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2 sm:pl-[calc(min(46vw,260px)+1.5rem)] sm:pr-[5.5rem]" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
+        <div className="hud-frame flex w-full max-w-xl items-center gap-2 px-3 py-1.5">
+          <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
             <p className="truncate font-tome text-sm font-bold">{monster.archetype.name}</p>
             <span className="shrink-0 font-tome text-xs text-gilt">{DIFFICULTY_LABEL[quest.difficulty]}{practice ? ' · treino' : ''}</span>
@@ -692,6 +695,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
             {ticket === 'pronto' && !practice ? ` · vale +${xpValue} XP` : ticket === 'aberto' ? ' · em andamento (treino)' : ticket === 'coletado' ? ' · XP já coletado' : ''}
             {hpMult < 1 && ` · enfraquecido (${Math.round(hpMult * 100)}% da vida)`}
           </p>
+          </div>
+          <MonsterFace id={monster.archetype.id} className="h-10 w-10" />
         </div>
       </div>
       )}
@@ -813,7 +818,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
         <Overlay>
           {result.hunt ? (
             <>
-              <p className="font-tome text-3xl font-bold text-gilt">{result.res === 'LOST' ? 'Você caiu' : result.res === 'WON' && field ? 'Campo limpo!' : 'Caçada encerrada'}</p>
+              <Ribbon win={result.res !== 'LOST'}>{result.res === 'LOST' ? 'Você caiu' : result.res === 'WON' && field ? 'Campo limpo!' : 'Encerrada'}</Ribbon>
+              <p className="mt-1 font-tome text-sm text-parchment/70">{result.res === 'LOST' ? 'A caçada acabou aqui.' : result.res === 'WON' && field ? 'Nenhum chamado de pé.' : 'Caçada encerrada.'}</p>
               {field && <p className="mt-2 font-tome text-2xl font-bold text-[#8affc1]">+{result.xp ?? 0} XP</p>}
               {field && <p className="text-sm text-parchment/80">{result.hunt.tickets} de {result.hunt.total ?? 0} chamados derrotados</p>}
               <p className="mt-2 text-[17px]"><b className="text-gilt">+{result.hunt.earned} pontos de habilidade</b> para distribuir em Skills.</p>
@@ -821,7 +827,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
             </>
           ) : (
             <>
-              <p className={`font-tome text-3xl font-bold ${result.res === 'WON' ? 'text-gilt' : 'text-[#ff9f6b]'}`}>{result.res === 'WON' ? 'Vitória!' : 'Derrota'}</p>
+              <Ribbon win={result.res === 'WON'}>{result.res === 'WON' ? 'Vitória!' : 'Derrota'}</Ribbon>
               <p className="mt-2 text-[17px]">{result.res === 'WON' ? `${monster?.archetype.name} foi derrotado.` : `${monster?.archetype.name} venceu desta vez.`}</p>
               {!!result.xp && <p className="mt-2 font-tome text-2xl font-bold text-[#8affc1]">+{result.xp} XP</p>}
             </>

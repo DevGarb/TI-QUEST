@@ -37,6 +37,7 @@ import TouchPad from '../components/TouchPad';
 import { sound } from '../game/audio';
 import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponStats } from '../domain/weapons';
 import { PlayerQuestActions, lastGmNote } from '../components/quests';
+import MonsterFace from '../components/MonsterFace';
 import { OPEN, PLAYER_TURN, isOverdue } from '../domain/missions';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
@@ -247,29 +248,31 @@ function WorldScreen() {
       </Suspense>
 
       {/* HUD: personagem */}
-      <div className="pointer-events-none absolute left-0 top-0 p-3 sm:p-4" style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
-        <div className="hud-frame pointer-events-auto flex items-center gap-3 px-3 py-2">
+      {/* HUD de cima: herói à esquerda e temporada à direita na MESMA linha, senão em tela estreita um cobre o outro */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3 sm:p-4" style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
+        <div className="hud-frame pointer-events-auto flex min-w-0 items-center gap-3 px-3 py-2">
           <div className="grid h-11 w-11 place-items-center rounded-md border-2 border-gilt/70 bg-black/40 font-tome text-lg font-bold text-gilt" aria-label={`Nível ${progress.level}`}>
             {progress.level}
           </div>
           <div className="min-w-0">
             <p className="truncate font-tome text-sm font-bold text-parchment">{active.employeeDisplayName}</p>
             <p className="truncate text-xs text-parchment/70">{cls.name}</p>
-            <div className="mt-1 h-1.5 w-36 overflow-hidden rounded-full bg-black/50 ring-1 ring-gilt/40" role="progressbar" aria-valuenow={progress.intoLevel} aria-valuemax={progress.needed} aria-label="Experiência">
+            <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-black/50 ring-1 ring-gilt/40 sm:w-36" role="progressbar" aria-valuenow={progress.intoLevel} aria-valuemax={progress.needed} aria-label="Experiência">
               <div className="h-full bg-gradient-to-r from-[#c9a24a] to-[#f6e3a1]" style={{ width: `${progress.ratio * 100}%` }} />
             </div>
           </div>
         </div>
-      </div>
 
-      {/* HUD: temporada e som */}
-      <div className="pointer-events-none absolute right-0 top-0 flex items-start gap-2 p-3 sm:p-4" style={{ paddingTop: 'max(12px, env(safe-area-inset-top))' }}>
+        {/* Temporada e som */}
+        <div className="flex max-w-[62%] shrink-0 flex-wrap items-start justify-end gap-2 sm:max-w-none">
         {TEST_MODE && <span className="hud-frame px-2 py-1 font-tome text-xs font-bold uppercase tracking-widest text-[#ff9f43]" title="Versão de teste: 9.999 moedas e raridade livre no Ferreiro">Modo teste</span>}
         <SoundToggle className="pointer-events-auto" />
         <div className="hud-frame px-3 py-2 text-right">
-          <p className="font-tome text-xs font-bold uppercase tracking-widest text-gilt">Season 1</p>
-          <p className="text-xs text-parchment/80">A Era das Guildas</p>
+          {/* Em tela de celular sobra só o relógio: o nome da temporada espremia o painel do herói */}
+          <p className="hidden font-tome text-xs font-bold uppercase tracking-widest text-gilt sm:block">Season 1</p>
+          <p className="hidden text-xs text-parchment/80 sm:block">A Era das Guildas</p>
           <GameClock />
+        </div>
         </div>
       </div>
 
@@ -767,7 +770,9 @@ function TowerPanel({ mobs, characterId, onFight, onField }: { mobs: Quest[]; ch
     const defeats = battles.filter((b) => b.questId === q.id && b.characterId === characterId && b.result === 'LOST' && !b.practice).length;
     return (
       <li key={q.id} className={`px-card flex items-center justify-between gap-3 p-1 ${isReady ? 'px-card-sel' : 'opacity-80'}`}>
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-2">
+          <MonsterFace id={a.id} className="h-12 w-12" />
+          <div className="min-w-0">
           <p className="truncate font-tome text-sm font-bold text-parchment">{a.name}</p>
           <p className="truncate text-sm text-parchment/70">{q.title}</p>
           <p className="text-xs text-parchment/60">
@@ -775,6 +780,7 @@ function TowerPanel({ mobs, characterId, onFight, onField }: { mobs: Quest[]; ch
             {isReady && <span className="text-gilt"> · vale +{ticketXpValue(q)} XP</span>}
             {isReady && defeats > 0 && <span className="text-[#8affc1]"> · enfraquecido ({defeats} derrota{defeats > 1 ? 's' : ''})</span>}
           </p>
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <span className={`rounded border px-2 py-0.5 font-tome text-xs ${diff === 'BOSS' ? 'border-[#b06be8] text-[#d3a8f5]' : 'border-gilt/50 text-gilt'}`}>{DIFFICULTY[diff]}</span>
