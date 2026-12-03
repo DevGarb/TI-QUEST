@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SERVER_MODE } from '../server/config';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { BarChart3, BookOpen, CalendarCheck, Crown, Gamepad2, Gift, GraduationCap, Home, ListChecks, LogOut, Network, RotateCcw, Swords, Trophy, Users } from 'lucide-react';
 import { useGame } from '../store/gameStore';
@@ -71,7 +72,7 @@ export default function Layout() {
           ))}
         </nav>
         <div className="space-y-2 border-t border-line p-3">
-          <button
+          {!SERVER_MODE && <button
             className={`w-full text-xs ${resetArmed ? 'btn-amber' : 'btn-ghost'}`}
             onClick={() => {
               // Confirmação em dois cliques (confirm() nativo não funciona em todos os ambientes).
@@ -82,8 +83,8 @@ export default function Layout() {
             }}
           >
             <RotateCcw className="h-3.5 w-3.5" /> {resetArmed ? 'Clique de novo para apagar' : 'Resetar demo'}
-          </button>
-          <p className="px-1 text-center text-xs text-slate-600">MVP local · dados fictícios</p>
+          </button>}
+          <p className="px-1 text-center text-xs text-slate-600">{SERVER_MODE ? 'Conectado ao servidor da guilda' : 'MVP local · dados fictícios'}</p>
         </div>
       </aside>
 

@@ -4,9 +4,8 @@ import { CLASS_BASE_ATTRS, COMBAT_ATTRS, COMBAT_ATTR_HINT, COMBAT_ATTR_LABEL, co
 import { SKILL_MAX, skillCost, skillCooldownMult, skillManaMult, skillMilestones, skillPowerMult, HUNT_RULES } from '../domain/skills';
 import { isUnlocked, powersOf } from '../domain/powers';
 import { equippedWeapon } from '../domain/weapons';
-import { levelFromXp, totalXp } from '../domain/progression';
 import PowerIcon from '../components/PowerIcon';
-import { CHECKIN_PACK, allExams, attrPointsEarned, attrPointsFree, progressOf, useGame, walletOf } from '../store/gameStore';
+import { CHECKIN_PACK, allExams, attrPointsEarned, attrPointsFree, progressOf, useGame, walletOf, heroLevel } from '../store/gameStore';
 import { TIER_LABEL, TRACKS, TRACK_IDS, insigniaBonus, insigniaTier, nextExam, type Tier } from '../domain/quiz';
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -121,10 +120,11 @@ function Stat({ label, a, b }: { label: string; a: string; b: string }) {
 export function SkillsPanel({ characterId }: { characterId: string }) {
   const character = useGame((s) => s.characters.find((c) => c.id === characterId))!;
   const ledger = useGame((s) => s.ledger);
+  const publicLevels = useGame((s) => s.publicLevels);
   const progress = useGame((s) => s.progress);
   const upgradeSkill = useGame((s) => s.upgradeSkill);
   const pr = progressOf(progress, characterId);
-  const level = levelFromXp(totalXp(ledger, characterId));
+  const level = heroLevel(ledger, publicLevels, characterId);
   const today = new Date().toISOString().slice(0, 10);
   const huntToday = pr.huntDay.date === today ? pr.huntDay.points : 0;
 

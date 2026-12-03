@@ -5,10 +5,9 @@ import {
   FlaskConical, GitPullRequest, GraduationCap, KeyRound, Landmark, Lightbulb, ListTodo, Lock, MessagesSquare, Network,
   Plug, Rocket, RotateCcw, ShieldCheck, Sparkles, Stethoscope, Users, Workflow, X,
 } from 'lucide-react';
-import { useGame } from '../store/gameStore';
+import { useGame, heroLevel } from '../store/gameStore';
 import { useCharacterProgress } from '../store/selectors';
 import { CLASSES, ATTRIBUTE_LABELS } from '../domain/classes';
-import { levelFromXp, totalXp } from '../domain/progression';
 import {
   ATTRIBUTE_BONUS_PER_RANK, availableSkillPoints, checkSkill, describeBlocker, rankOf, skillById, skillTreeOf,
   type SkillCategory, type SkillIcon, type SkillNode,
@@ -54,6 +53,7 @@ export default function SkillTreePage() {
 function SkillTreeChooser() {
   const characters = useGame((s) => s.characters);
   const ledger = useGame((s) => s.ledger);
+  const publicLevels = useGame((s) => s.publicLevels);
   return (
     <div className="space-y-6">
       <div>
@@ -62,7 +62,7 @@ function SkillTreeChooser() {
       </div>
       <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {characters.filter((c) => c.isActive).map((c) => {
-          const level = levelFromXp(totalXp(ledger, c.id));
+          const level = heroLevel(ledger, publicLevels, c.id);
           const learned = skillTreeOf(c.classId).filter((n) => rankOf(c, n.id) > 0).length;
           return (
             <li key={c.id}>

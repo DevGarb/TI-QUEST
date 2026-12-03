@@ -13,6 +13,14 @@ export class RealtimeHub {
   async start(url: string) {
     this.client = new pg.Client({ connectionString: url });
     this.client.on('notification', (n) => {
+      if (n.channel === 'tiquest_changes' && n.payload) {
+        try {
+          const { table, ids } = JSON.parse(n.payload) as { table: string; ids: (string | null)[] };
+          for (const id of new Set(ids.filter(Boolean) as string[])) this.send(id, 'changed', { table });
+          this.send('__gm__', 'changed', { table });
+        } catch { /* aviso inválido: ignora */ }
+        return;
+      }
       if (n.channel !== 'tiquest_tickets' || !n.payload) return;
       try {
         const { character_id, ticket_id } = JSON.parse(n.payload) as { character_id: string; ticket_id: string };
@@ -22,6 +30,7 @@ export class RealtimeHub {
     this.client.on('error', () => void this.restart(url));
     await this.client.connect();
     await this.client.query('listen tiquest_tickets');
+    await this.client.query('listen tiquest_changes');
     this.ping = setInterval(() => this.broadcastComment(), 25_000);   // mantém a conexão viva atrás do proxy
   }
 

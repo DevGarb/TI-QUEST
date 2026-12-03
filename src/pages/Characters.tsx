@@ -1,10 +1,11 @@
 import { useNavigate } from 'react-router-dom';
+import { SERVER_MODE } from '../server/config';
+import { serverMe } from '../server/sync';
 import { Crown, Plus, UserCircle2 } from 'lucide-react';
-import { useGame } from '../store/gameStore';
+import { useGame, heroLevel } from '../store/gameStore';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK } from '../domain/appearance';
 import SpritePreview from '../components/SpritePreview';
-import { levelFromXp, totalXp } from '../domain/progression';
 import { ClassBadge, Panel, classColor } from '../components/ui';
 import { GM_USER } from '../domain/seed';
 import capa from '../assets/ui/gpt_capa.png';
@@ -12,6 +13,7 @@ import capa from '../assets/ui/gpt_capa.png';
 export default function Characters() {
   const characters = useGame((s) => s.characters);
   const ledger = useGame((s) => s.ledger);
+  const publicLevels = useGame((s) => s.publicLevels);
   const session = useGame((s) => s.session);
   const loginAsPlayer = useGame((s) => s.loginAsPlayer);
   const loginAsGameMaster = useGame((s) => s.loginAsGameMaster);
@@ -25,14 +27,14 @@ export default function Characters() {
         <img src={capa} alt="Vila da guilda à noite, com o servidor-rack como altar na praça" className="block h-48 w-full object-cover [image-rendering:pixelated] sm:h-64" />
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-4 pb-3 pt-10">
           <h1 className="font-display text-4xl text-[#ffd36b] [text-shadow:0_3px_0_#000] sm:text-5xl">TI QUEST</h1>
-          <p className="text-sm text-parchment/85">Escolha seu herói. Perfis de demonstração: em produção a entrada virá do login corporativo (D08).</p>
+          <p className="text-sm text-parchment/85">{SERVER_MODE ? 'Os heróis da guilda. Você joga com o seu.' : 'Escolha seu herói. Perfis de demonstração: em produção a entrada virá do login corporativo (D08).'}</p>
         </div>
       </header>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {characters.map((c) => {
           const cls = CLASSES[c.classId];
-          const lvl = levelFromXp(totalXp(ledger, c.id));
+          const lvl = heroLevel(ledger, publicLevels, c.id);
           const selected = session.characterId === c.id;
           return (
             <article
@@ -52,7 +54,7 @@ export default function Characters() {
               <div className="mt-3"><ClassBadge classId={c.classId} /></div>
               {c.title && <p className="mt-2 text-xs text-slate-500">“{c.title}”</p>}
               <div className="mt-auto flex gap-2 pt-4">
-                <button
+                {(!SERVER_MODE || serverMe()?.characterId === c.id) && <button
                   className="px-btn flex-1 px-3 py-1 text-sm"
                   onClick={() => {
                     loginAsPlayer(c.id);
@@ -60,7 +62,7 @@ export default function Characters() {
                   }}
                 >
                   Jogar
-                </button>
+                </button>}
                 <button className="px-btn px-2 py-1" onClick={() => navigate(`/character/${c.id}`)} aria-label={`Ver perfil de ${c.employeeDisplayName}`}>
                   <UserCircle2 className="h-4 w-4" />
                 </button>
@@ -69,15 +71,15 @@ export default function Characters() {
           );
         })}
 
-        <button
+        {(!SERVER_MODE || (!serverMe()?.characterId && !serverMe()?.isMaster)) && <button
           onClick={() => navigate('/criar')}
           className="px-card grid min-h-[220px] place-items-center p-5 text-parchment/60 transition hover:text-[#ffd36b]"
         >
           <span className="flex flex-col items-center gap-2"><Plus className="h-8 w-8" /> Novo personagem</span>
-        </button>
+        </button>}
       </div>
 
-      <Panel title="Acesso de gestão">
+      {(!SERVER_MODE || serverMe()?.isMaster) && <Panel title="Acesso de gestão">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="grid h-12 w-12 place-items-center rounded-xl bg-neon-amber/15 text-neon-amber ring-2 ring-neon-amber/50">
@@ -98,7 +100,7 @@ export default function Characters() {
             {isGM ? 'Continuar como GM' : 'Entrar como Game Master'}
           </button>
         </div>
-      </Panel>
+      </Panel>}
 
     </div>
   );

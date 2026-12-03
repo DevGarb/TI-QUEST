@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ClipboardList, Eye, ShieldAlert } from 'lucide-react';
 import { EMPTY_TELEMETRY, PASS_SCORE, TIER_LABEL, TRACKS, autoScore, type Exam, type Telemetry } from '../domain/quiz';
 import { useGame } from '../store/gameStore';
+import { SERVER_MODE } from '../server/config';
+import { submitExamOnServer } from '../server/sync';
 
-type Phase = 'study' | 'exam' | 'done' | 'failed';
+type Phase = 'study' | 'exam' | 'sending' | 'done' | 'failed';
 
 /**
  * Prova de conhecimento. O registro de atenção (colar, copiar, sair da aba) só existe durante a prova,
@@ -96,6 +98,14 @@ export default function ExamScreen({ exam, characterId, onClose }: { exam: Exam;
       leftAt.current = null;
     }
     tel.current.totalMs = performance.now() - examStart.current;
+    if (SERVER_MODE) {
+      // Modo servidor (T82): o jogador não tem o gabarito; a nota vem do servidor.
+      setPhase('sending');
+      submitExamOnServer(exam.id, answers, tel.current)
+        .then((r) => { setScore(r.score); setPhase(r.passed ? 'done' : 'failed'); })
+        .catch(() => setPhase('exam'));
+      return;
+    }
     const sc = autoScore(exam, answers);
     setScore(sc);
     if (sc < PASS_SCORE) {
@@ -190,6 +200,7 @@ export default function ExamScreen({ exam, characterId, onClose }: { exam: Exam;
             </div>
           )}
 
+          {phase === 'sending' && <p className="py-6 text-center font-tome text-lg text-gilt" aria-live="polite">Enviando a prova ao Mestre…</p>}
           {phase === 'done' && (
             <div className="py-4 text-center">
               <p className="font-tome text-2xl font-bold text-gilt">Prova enviada!</p>

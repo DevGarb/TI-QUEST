@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { SERVER_MODE } from '../server/config';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { Character, ChecklistScore, ClassId, Quest, UserRole, WeeklyChecklist, XpLedgerEntry } from '../domain/types';
 import { CLASS_LOOK, normalizeAppearance, type Appearance } from '../domain/appearance';
@@ -84,6 +85,8 @@ import { SEED_EXAMS } from '../domain/examsSeed';
 
 /** Todas as provas: banco inicial + criadas pelo Mestre. */
 export function allExams(customExams: Exam[]): Exam[] {
+  // Modo servidor: as provas (padrão e do Mestre) vêm do servidor, sem gabarito para o jogador.
+  if (SERVER_MODE) return customExams;
   return [...SEED_EXAMS, ...customExams];
 }
 
@@ -162,6 +165,8 @@ type GameState = {
   examAttempts: Attempt[];
   /** Ids de eventos do GRTI já aplicados (webhook idempotente). */
   grtiProcessed: string[];
+  /** Modo servidor (T82): nível público de cada herói (o XP dos outros não vem para o navegador). */
+  publicLevels?: Record<string, number>;
   /** PDI de cada pessoa: a meta e os passos. Editado só pelo GM. */
   pdiPlans: PdiPlan[];
   pdiMilestones: PdiMilestone[];
@@ -243,12 +248,13 @@ type GameState = {
   resetDemo: () => void;
 };
 
+// No modo servidor (T82) o jogo começa vazio: tudo vem do servidor depois do login (nada de dados de demonstração).
 const initialData = () => ({
   session: { role: 'PLAYER' as UserRole, characterId: null },
-  characters: structuredClone(SEED_CHARACTERS),
-  quests: structuredClone(SEED_QUESTS),
-  ledger: buildSeedLedger(),
-  checklists: structuredClone(SEED_CHECKLISTS),
+  characters: SERVER_MODE ? [] : structuredClone(SEED_CHARACTERS),
+  quests: SERVER_MODE ? [] : structuredClone(SEED_QUESTS),
+  ledger: SERVER_MODE ? [] : buildSeedLedger(),
+  checklists: SERVER_MODE ? [] : structuredClone(SEED_CHECKLISTS),
   grimoire: structuredClone(SEED_GRIMOIRE),
   battles: [] as BattleRecord[],
   wallets: {} as Record<string, Wallet>,
@@ -260,8 +266,8 @@ const initialData = () => ({
   customExams: [] as Exam[],
   examAttempts: [] as Attempt[],
   grtiProcessed: [] as string[],
-  pdiPlans: structuredClone(SEED_PDI_PLANS),
-  pdiMilestones: structuredClone(SEED_PDI_MILESTONES),
+  pdiPlans: SERVER_MODE ? [] : structuredClone(SEED_PDI_PLANS),
+  pdiMilestones: SERVER_MODE ? [] : structuredClone(SEED_PDI_MILESTONES),
 });
 
 /** Início da integração por webhook (T47): o jogo começa "daqui pra frente". No servidor vem de tiquest.settings. */
@@ -697,7 +703,7 @@ export const useGame = create<GameState>()(
       resetDemo: () => set(initialData()),
     }),
     {
-      name: STORAGE_KEY,
+      name: SERVER_MODE ? `${STORAGE_KEY}:servidor` : STORAGE_KEY,
       version: STORAGE_VERSION,
       storage: createJSONStorage(() => localStorage),
       partialize: (s) => ({
@@ -793,4 +799,12 @@ if (typeof window !== 'undefined') {
       /* ignora gravações inválidas */
     }
   });
+}
+
+/**
+ * Nível do herói. Modo servidor: o próprio vem do XP (mais recente); os outros, do nível público enviado pelo
+ * servidor. Modo demonstração: sempre do XP.
+ */
+export function heroLevel(ledger: XpLedgerEntry[], publicLevels: Record<string, number> | undefined, characterId: string): number {
+  return Math.max(levelFromXp(totalXp(ledger, characterId)), publicLevels?.[characterId] ?? 1);
 }

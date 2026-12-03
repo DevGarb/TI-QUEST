@@ -213,3 +213,93 @@ describe('login único com o GRTI (GrtiAuth)', () => {
     expect(calls.some((c) => c.endsWith('/rest/v1/rpc/has_role_in_org'))).toBe(true);
   });
 });
+
+describe('jogo ligado ao servidor (T82): estado e comandos com as regras do domínio', () => {
+  const act = (token: string, name: string, ...args: unknown[]) => call('POST', `/api/actions/${name}`, token, { args });
+  let questId = '';
+
+  it('/api/config expõe só o que é público', async () => {
+    const r = (await call('GET', '/api/config')).json();
+    expect(Object.keys(r).sort()).toEqual(['grtiAnonKey', 'grtiUrl']);
+  });
+
+  it('Mestre cria missão; jogador não cria', async () => {
+    const input = { type: 'PDI', title: 'Guia de instalação padrão', description: 'Escrever e publicar o guia no Grimório.', region: 'Biblioteca', assignedCharacterIds: ['char_isabelle'], difficulty: 'MEDIUM', evidenceRequired: true };
+    expect((await act('tok_isa', 'createQuest', input)).statusCode).toBe(422);
+    const r = await act('tok_gm', 'createQuest', input);
+    expect(r.statusCode).toBe(200);
+    questId = r.json().id;
+    expect(questId).toMatch(/^q_\d{3}$/);
+  });
+
+  it('estado: jogador vê só o que é seu; o outro não vê a missão', async () => {
+    const isa = (await call('GET', '/api/state', 'tok_isa')).json();
+    expect(isa.me).toMatchObject({ characterId: 'char_isabelle', isMaster: false });
+    expect(isa.quests.some((q: { id: string }) => q.id === questId)).toBe(true);
+    expect(isa.quests.some((q: { id: string }) => q.id.startsWith('grti:'))).toBe(true);   // chamados viram missões
+    const fel = (await call('GET', '/api/state', 'tok_fel')).json();
+    expect(fel.quests.some((q: { id: string }) => q.id === questId)).toBe(false);
+    expect(fel.ledger.every((e: { characterId: string }) => e.characterId === 'char_felipe')).toBe(true);
+    expect(fel.characters.map((c: { id: string }) => c.id)).toContain('char_isabelle');     // nomes são públicos (vila)
+    expect(fel.levels.char_isabelle).toBeGreaterThanOrEqual(1);
+  });
+
+  it('fluxo da missão: iniciar, entregar, só o Mestre aprova, XP uma vez', async () => {
+    expect((await act('tok_fel', 'startQuest', questId)).statusCode).toBe(422);                // não é dele
+    expect((await act('tok_isa', 'startQuest', questId)).statusCode).toBe(200);
+    expect((await act('tok_isa', 'submitQuest', questId, 'curta')).statusCode).toBe(422);       // evidência curta
+    expect((await act('tok_isa', 'submitQuest', questId, 'Guia publicado no Grimório com passo a passo e prints.')).statusCode).toBe(200);
+    expect((await act('tok_isa', 'reviewQuest', questId, 'APPROVE', 'Ficou muito bom, aprovado.')).statusCode).toBe(422);
+    const before = (await call('GET', '/api/ledger', 'tok_isa')).json().total;
+    expect((await act('tok_gm', 'reviewQuest', questId, 'APPROVE', 'Ficou muito bom, aprovado.')).statusCode).toBe(200);
+    expect((await call('GET', '/api/ledger', 'tok_isa')).json().total).toBe(before + 200);
+    expect((await act('tok_gm', 'reviewQuest', questId, 'APPROVE', 'Ficou muito bom, aprovado.')).statusCode).toBe(422);
+    expect((await call('GET', '/api/ledger', 'tok_isa')).json().total).toBe(before + 200);
+  });
+
+  it('checklist: rascunho do Mestre não aparece para o jogador; validado aparece', async () => {
+    const scores = [{ criterionId: 'entregas', score: 3, applicable: true }];
+    expect((await act('tok_isa', 'saveChecklist', 'char_isabelle', '2026-11-30', scores, 'Semana boa de entregas.')).statusCode).toBe(422);
+    expect((await act('tok_gm', 'saveChecklist', 'char_isabelle', '2026-11-30', scores, 'Semana boa de entregas.')).statusCode).toBe(200);
+    expect((await call('GET', '/api/state', 'tok_isa')).json().checklists).toHaveLength(0);
+    expect((await act('tok_gm', 'validateChecklist', 'char_isabelle', '2026-11-30', scores, 'Semana boa de entregas.')).statusCode).toBe(200);
+    expect((await call('GET', '/api/state', 'tok_isa')).json().checklists).toHaveLength(1);
+  });
+
+  it('PDI: só o Mestre grava; a pessoa vê o seu', async () => {
+    const pdi = { characterId: 'char_isabelle', goal: 'Dominar automações com n8n', steps: [{ goal: 'Curso básico', month: '2027-01', status: 'PENDENTE' }, { goal: 'Primeiro fluxo em produção', status: 'PENDENTE' }] };
+    expect((await act('tok_isa', 'savePdi', pdi)).statusCode).toBe(403);
+    expect((await act('tok_gm', 'savePdi', pdi)).statusCode).toBe(200);
+    const st = (await call('GET', '/api/state', 'tok_isa')).json();
+    expect(st.pdiPlans[0].goal).toBe('Dominar automações com n8n');
+    expect(st.pdiMilestones).toHaveLength(2);
+    expect((await call('GET', '/api/state', 'tok_fel')).json().pdiMilestones).toHaveLength(0);
+  });
+
+  it('save recreativo: guarda só as chaves conhecidas e volta no estado', async () => {
+    expect((await call('POST', '/api/actions/naoexiste', 'tok_isa', { args: [] })).statusCode).toBe(404);
+    const r = await app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_isa', 'content-type': 'application/json' }, payload: JSON.stringify({ wallets: { char_isabelle: { gold: 77 } }, ledger: [{ hack: true }] }) });
+    expect(r.statusCode).toBe(200);
+    const st = (await call('GET', '/api/state', 'tok_isa')).json();
+    expect(st.save).toEqual({ wallets: { char_isabelle: { gold: 77 } } });
+  });
+
+  it('jogador não recebe gabarito pelo estado; o Mestre recebe', async () => {
+    const isa = (await call('GET', '/api/state', 'tok_isa')).json();
+    expect(JSON.stringify(isa.exams)).not.toContain('"select"');
+    const gm = (await call('GET', '/api/state', 'tok_gm')).json();
+    expect(JSON.stringify(gm.exams)).toContain('"select"');
+  });
+
+  it('tempo real: mudança de missão avisa o dono e o Mestre', async () => {
+    const got: Record<string, string> = { isa: '', gm: '' };
+    const fake = (k: string) => ({ raw: { write: (s: string) => { got[k] += s; return true; }, on: () => {} } });
+    hub.subscribe('char_isabelle', fake('isa') as never);
+    hub.subscribe('__gm__', fake('gm') as never);
+    const r = await act('tok_gm', 'createQuest', { type: 'GUILD', title: 'Revisar inventário da sala 2', description: 'Conferir patrimônio da sala 2 e atualizar a planilha.', region: 'Almoxarifado', assignedCharacterIds: ['char_isabelle'], difficulty: 'EASY', evidenceRequired: false });
+    expect(r.statusCode).toBe(200);
+    for (let i = 0; i < 40 && !(got.isa.includes('changed') && got.gm.includes('changed')); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(got.isa).toContain('event: changed');
+    expect(got.gm).toContain('event: changed');
+  });
+});

@@ -1,6 +1,17 @@
-# Imagem da API do TI QUEST. Construir a partir da RAIZ do repositório (precisa de src/domain):
+# Imagem do TI QUEST (T80/T82): a API e o próprio jogo, na mesma origem. Construir a partir da RAIZ do repositório:
 #   docker build -f server/api/Dockerfile -t tiquest-api .
-FROM node:22-alpine AS build
+
+# 1) O jogo (front) no modo servidor: login com a conta do GRTI e dados vindos da API.
+FROM node:22-alpine AS web
+WORKDIR /repo
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY index.html vite.config.ts tsconfig.json tsconfig.app.json tsconfig.node.json tailwind.config.js postcss.config.js ./
+COPY src ./src
+RUN VITE_SERVER=1 npx vite build --outDir /web
+
+# 2) A API (usa as regras de src/domain).
+FROM node:22-alpine AS api
 WORKDIR /repo/server/api
 COPY server/api/package.json server/api/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -8,13 +19,15 @@ COPY src/domain /repo/src/domain
 COPY server/api/ ./
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
+# 3) Imagem final, sem ferramentas de build.
 FROM node:22-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 COPY server/api/package.json ./
-COPY --from=build /repo/server/api/node_modules ./node_modules
-COPY --from=build /repo/server/api/dist ./dist
+COPY --from=api /repo/server/api/node_modules ./node_modules
+COPY --from=api /repo/server/api/dist ./dist
 COPY server/api/migrations ./migrations
+COPY --from=web /web ./public
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

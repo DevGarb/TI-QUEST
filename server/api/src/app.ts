@@ -8,12 +8,21 @@ import type { Db } from './db.js';
 import { autoScore, CLASSES, HUNT_RULES, monthPoints, PASS_SCORE, xpFromPoints, type Exam, type Question } from './domain.js';
 import { GrtiEvent, ingestGrtiEvent, verifySignature } from './grti.js';
 import type { RealtimeHub } from './realtime.js';
+import { CommandError, runCommand } from './commands.js';
+import { buildState, characterOf } from './state.js';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
 
 declare module 'fastify' {
   interface FastifyRequest { actor: Actor | null; rawBody?: string }
 }
 
-export type Deps = { db: Db; auth: AuthVerifier; config: Pick<Config, 'GRTI_EVENTS_SECRET' | 'CORS_ORIGINS' | 'TRUST_PROXY' | 'LOG_LEVEL'>; hub?: RealtimeHub; logger?: boolean };
+export type Deps = {
+  db: Db; auth: AuthVerifier; hub?: RealtimeHub; logger?: boolean;
+  config: Pick<Config, 'GRTI_EVENTS_SECRET' | 'CORS_ORIGINS' | 'TRUST_PROXY' | 'LOG_LEVEL'> & Partial<Pick<Config, 'GRTI_SUPABASE_URL' | 'GRTI_SUPABASE_ANON_KEY'>>;
+  /** Pasta com o jogo já construído (vite build). Servida na mesma origem da API: sem CORS. */
+  publicDir?: string;
+};
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 
@@ -72,7 +81,8 @@ export async function buildApp(deps: Deps) {
   });
 
   app.setErrorHandler((err, _req, reply) => {
-    if (err instanceof HttpError) return reply.status(err.status).send({ error: err.message });
+    if (err instanceof HttpError || err instanceof CommandError) return reply.status(err.status).send({ error: err.message });
+    if (err instanceof z.ZodError) return reply.status(400).send({ error: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') });
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status < 500) return reply.status(status).send({ error: (err as Error).message });
     app.log.error(err);
@@ -110,6 +120,31 @@ export async function buildApp(deps: Deps) {
   app.get('/health', async () => {
     await db.query('select 1');
     return { ok: true, sse: hub?.connections ?? 0 };
+  });
+
+  // ───────────── jogo ligado ao servidor (T82) ─────────────
+  // Configuração pública para o jogo entrar com a conta do GRTI (a anon key é pública, a mesma do front do GRTI).
+  app.get('/api/config', async () => ({ grtiUrl: config.GRTI_SUPABASE_URL ?? null, grtiAnonKey: config.GRTI_SUPABASE_ANON_KEY ?? null }));
+
+  app.get('/api/state', async (req) => buildState(db, needUser(req)));
+
+  app.post('/api/actions/:name', async (req) => {
+    const a = needUser(req);
+    const { name } = req.params as { name: string };
+    const { args } = parse(z.object({ args: z.array(z.unknown()).max(10) }), req.body);
+    return tx((c) => runCommand(c, a, name, args));
+  });
+
+  // Estado recreativo do herói (bolsa, arsenal, equipamentos, atributos, batalhas). Nunca vira XP.
+  const SAVE_KEYS = ['wallets', 'rewardDays', 'armory', 'gear', 'progress', 'battles', 'grimoireRead'] as const;
+  app.put('/api/save', async (req) => {
+    const a = needUser(req);
+    const me = await myCharacter(a);
+    const body = parse(z.record(z.unknown()), req.body);
+    const data = Object.fromEntries(SAVE_KEYS.filter((k) => k in body).map((k) => [k, body[k]]));
+    await db.query(`insert into saves (character_id, data) values ($1, $2)
+                    on conflict (character_id) do update set data = excluded.data, updated_at = now()`, [me, JSON.stringify(data)]);
+    return { ok: true };
   });
 
   // ───────────── sessão e herói ─────────────
@@ -206,7 +241,7 @@ export async function buildApp(deps: Deps) {
   // ───────────── tempo real (SSE) ─────────────
   app.get('/api/stream', async (req, reply) => {
     const a = needUser(req);
-    const me = await myCharacter(a);
+    const me = a.isMaster ? await characterOf(db, a.userId) : await myCharacter(a);
     reply.hijack();
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
@@ -215,7 +250,8 @@ export async function buildApp(deps: Deps) {
       'X-Accel-Buffering': 'no',                                        // Nginx não segura o stream
     });
     reply.raw.write(`event: hello\ndata: ${JSON.stringify({ characterId: me })}\n\n`);
-    hub?.subscribe(me, reply);
+    if (me) hub?.subscribe(me, reply);
+    if (a.isMaster) hub?.subscribe('__gm__', reply);
   });
 
   // ───────────── mês (pontos de atributo) ─────────────
@@ -322,6 +358,18 @@ export async function buildApp(deps: Deps) {
     if (!r.rowCount) throw new HttpError(404, 'tentativa não está pendente');
     return { ok: true };
   });
+
+  // ───────────── o próprio jogo (mesma origem) ─────────────
+  if (deps.publicDir && existsSync(deps.publicDir)) {
+    await app.register(fastifyStatic, { root: deps.publicDir, maxAge: '1h' });
+    // Rotas do jogo (React Router): GET de página (sem extensão) fora de /api devolve o index.html; arquivo que não
+    // existe continua 404 (não devolve HTML no lugar de um .js).
+    app.setNotFoundHandler((req, reply) => {
+      const path = req.url.split('?')[0] ?? '';
+      if (req.method === 'GET' && !path.startsWith('/api') && path !== '/health' && !/\.[a-z0-9]+$/i.test(path)) return reply.type('text/html').sendFile('index.html', { maxAge: 0 });
+      return reply.status(404).send({ error: 'não encontrado' });
+    });
+  }
 
   return app;
 }

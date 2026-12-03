@@ -1,10 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Award, Backpack, BookOpen, Coins, Dumbbell, GitBranch, Hammer, Compass, Lock, Network, ScrollText, Swords, User, X } from 'lucide-react';
-import { useGame } from '../store/gameStore';
+import { useGame, heroLevel } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { CLASSES } from '../domain/classes';
-import { levelFromXp, totalXp } from '../domain/progression';
 import type { Quest } from '../domain/types';
 import { gameBus, type InteractTarget } from '../game/bus';
 import { buildVillage } from '../game/villageMap';
@@ -82,6 +81,7 @@ function WorldScreen() {
   const gearState = useGame((s) => s.gear);
   const quests = useGame((s) => s.quests);
   const ledger = useGame((s) => s.ledger);
+  const publicLevels = useGame((s) => s.publicLevels);
   const logout = useGame((s) => s.logout);
   const progress = useCharacterProgress(active.id);
   const navigate = useNavigate();
@@ -130,7 +130,7 @@ function WorldScreen() {
     player: { id: active.id, name: active.employeeDisplayName, classId: active.classId, appearance: { ...(active.appearance ?? CLASS_LOOK[active.classId]), gear: gearOf(gearState, active.id).equipped } },
     npcs: characters
       .filter((c) => c.id !== active.id && c.isActive)
-      .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: levelFromXp(totalXp(ledger, c.id)), appearance: { ...(c.appearance ?? CLASS_LOOK[c.classId]), gear: gearOf(gearState, c.id).equipped } })),
+      .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: heroLevel(ledger, publicLevels, c.id), appearance: { ...(c.appearance ?? CLASS_LOOK[c.classId]), gear: gearOf(gearState, c.id).equipped } })),
     mobs: worldMobs,
   }));
   // Equipou ou tirou uma peça no Ferreiro: o herói na vila troca de visual na hora.
@@ -165,7 +165,7 @@ function WorldScreen() {
       } else if (t.kind === 'npc') {
         const c = characters.find((x) => x.id === t.id);
         if (!c) return;
-        const lvl = levelFromXp(totalXp(ledger, c.id));
+        const lvl = heroLevel(ledger, publicLevels, c.id);
         setDialog({
           speaker: c.employeeDisplayName,
           lines: [
@@ -207,7 +207,7 @@ function WorldScreen() {
         }
       }
     },
-    [characters, ledger, quests, startBattle, active.id, openField],
+    [characters, ledger, publicLevels, quests, startBattle, active.id, openField],
   );
   useEffect(() => gameBus.on('interact', onInteract), [onInteract]);
 
