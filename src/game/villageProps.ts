@@ -1,29 +1,16 @@
 /**
  * Vida da vila em voxel 3D (blocos), no mesmo estilo das árvores e cercas: plantações, pomar, objetos de rua
  * (barris, caixotes, feno, poço, bancos, barracas, placas, canteiros, espantalho, cocho, galinheiro, celeiro,
- * moinho).
+ * moinho) e bichos que andam sozinhos.
  *
- * Os bichos (vacas, ovelhas, porcos, galinhas e patos) não são blocos: são sprites em pixel art, no mesmo
- * formato dos bonecos (folha de 3 quadros por 4 direções, plano inclinado em direção à câmera).
+ * Os bichos (vacas, ovelhas, porcos, galinhas e patos) são sprites em pixel art, no mesmo formato dos bonecos
+ * (folha de 3 quadros por 4 direções, plano inclinado para a câmera): no HD-2D quem anda é sprite, o cenário é 3D.
  *
- * O resto é desenhado por código. As posições vêm do mapa (villageMap.ts: `props`, `herds`,
+ * O cenário é desenhado por código, em voxel. As posições vêm do mapa (villageMap.ts: `props`, `herds`,
  * tiles CROP e ORCHARD). Os bichos são só visuais: não bloqueiam ninguém.
  */
 import * as THREE from 'three';
-import { TILE, type AnimalKind, type FacingDir, type Herd, type Prop, type PropKind, type VillageMap } from './villageMap';
-import barrelArt from '../assets/ui/vila/barril.png';
-import crateArt from '../assets/ui/vila/caixote.png';
-import hayArt from '../assets/ui/vila/fardo_feno.png';
-import wellArt from '../assets/ui/vila/poco.png';
-import benchArt from '../assets/ui/vila/banco.png';
-import stallArt from '../assets/ui/vila/barraca.png';
-import signArt from '../assets/ui/vila/placa.png';
-import planterArt from '../assets/ui/vila/canteiro.png';
-import scarecrowArt from '../assets/ui/vila/espantalho.png';
-import troughArt from '../assets/ui/vila/cocho.png';
-import coopArt from '../assets/ui/vila/galinheiro.png';
-import barnArt from '../assets/ui/vila/celeiro.png';
-import windmillArt from '../assets/ui/vila/moinho.png';
+import { TILE, type AnimalKind, type FacingDir, type Herd, type Prop, type VillageMap } from './villageMap';
 import cowSheet from '../assets/ui/bichos/vaca.png';
 import sheepSheet from '../assets/ui/bichos/ovelha.png';
 import pigSheet from '../assets/ui/bichos/porco.png';
@@ -127,74 +114,166 @@ export function buildOrchard(map: VillageMap, scene: THREE.Scene) {
 /* ───────────────────────── objetos de rua ───────────────────────── */
 
 
-/** Arte de cada objeto da vila (pixel art do time, importada por `tools/import_gpt_art.py`). */
-const PROP_ART: Record<PropKind, string> = {
-  barrel: barrelArt, crate: crateArt, hay: hayArt, well: wellArt, bench: benchArt, stall: stallArt,
-  sign: signArt, planter: planterArt, scarecrow: scarecrowArt, trough: troughArt, coop: coopArt,
-  barn: barnArt, windmill: windmillArt,
-};
+const WOOD = '#7a4f28';
+const WOOD_D = '#5a3a1e';
+const WOOD_L = '#9a6a3a';
+const STONE = '#8c877d';
+const STONE_D = '#6e6a62';
 
-/** Quanto o objeto passa da área que ocupa no mapa: o telhado do celeiro e as pás do moinho avançam no ar. */
-const PROP_BLEED: Partial<Record<PropKind, number>> = { barn: 1.25, windmill: 1.3, stall: 1.15, coop: 1.15 };
-
-const propImages = new Map<PropKind, HTMLImageElement>();
-const propMaterials = new Map<PropKind, THREE.MeshStandardMaterial>();
-function propMaterial(kind: PropKind): { material: THREE.MeshStandardMaterial; image: HTMLImageElement } {
-  let img = propImages.get(kind);
-  if (!img) {
-    img = new Image();
-    img.src = PROP_ART[kind];
-    propImages.set(kind, img);
-  }
-  let material = propMaterials.get(kind);
-  if (!material) {
-    const t = new THREE.Texture(img);
-    t.magFilter = t.minFilter = THREE.NearestFilter;
-    t.generateMipmaps = false;
-    t.colorSpace = THREE.SRGBColorSpace;
-    if (img.complete) t.needsUpdate = true;
-    else img.addEventListener('load', () => { t.needsUpdate = true; }, { once: true });
-    // `transparent` junto com o recorte porque o prédio grande fica translúcido quando o herói passa atrás.
-    material = new THREE.MeshStandardMaterial({
-      map: t, alphaTest: 0.5, transparent: true, side: THREE.DoubleSide, roughness: 1,
-      emissiveMap: t, emissive: new THREE.Color(0.55, 0.55, 0.6),
-    });
-    propMaterials.set(kind, material);
-  }
-  return { material, image: img };
-}
-
-/**
- * Objeto da vila como um plano em pé, no mesmo estilo dos bonecos e dos bichos. A largura vem da área que ele
- * ocupa no mapa e a altura sai da proporção do desenho, que só se conhece quando a imagem carrega.
- */
-function makeProp(p: Prop): THREE.Group {
+function makeProp(p: Prop, animated: Animated[]): THREE.Group {
   const g = new THREE.Group();
-  const { material, image } = propMaterial(p.kind);
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
-  mesh.rotation.x = TILT;
-  mesh.castShadow = true;
-  g.add(mesh);
-  const fit = () => {
-    const w = p.w * (PROP_BLEED[p.kind] ?? 1);
-    const h = image.naturalWidth ? (w * image.naturalHeight) / image.naturalWidth : w;
-    mesh.scale.set(w, h, 1);
-    // Os pés do desenho ficam no chão, e o objeto nasce no meio da área que ocupa.
-    mesh.position.set(p.w / 2, h / 2 - 0.03, p.h / 2);
-  };
-  if (image.complete) fit();
-  else image.addEventListener('load', fit, { once: true });
+  const cx = p.w / 2;
+  const cz = p.h / 2;
+  switch (p.kind) {
+    case 'barrel': {
+      box(g, 0.5, 0.7, 0.5, p.variant ? '#6b4423' : WOOD, cx, 0, cz);
+      for (const y of [0.12, 0.5]) box(g, 0.54, 0.07, 0.54, '#3a3f4b', cx, y, cz);
+      box(g, 0.42, 0.04, 0.42, WOOD_L, cx, 0.7, cz);
+      break;
+    }
+    case 'crate': {
+      box(g, 0.62, 0.55, 0.62, WOOD_L, cx, 0, cz);
+      box(g, 0.66, 0.08, 0.66, WOOD_D, cx, 0, cz);
+      box(g, 0.66, 0.08, 0.66, WOOD_D, cx, 0.47, cz);
+      box(g, 0.08, 0.55, 0.66, WOOD_D, cx, 0, cz);
+      break;
+    }
+    case 'hay': {
+      box(g, 0.8, 0.5, 0.6, '#e3c35a', cx, 0, cz);
+      box(g, 0.82, 0.06, 0.62, '#b8932e', cx, 0.15, cz);
+      box(g, 0.82, 0.06, 0.62, '#b8932e', cx, 0.33, cz);
+      break;
+    }
+    case 'well': {
+      box(g, 0.95, 0.5, 0.95, STONE, cx, 0, cz);
+      box(g, 0.7, 0.04, 0.7, '#2a5a9a', cx, 0.48, cz, '#1d4f9a');
+      for (const dx of [-0.38, 0.38]) box(g, 0.1, 1.0, 0.1, WOOD_D, cx + dx, 0.5, cz);
+      box(g, 1.1, 0.12, 0.7, '#8e2a1f', cx, 1.45, cz);
+      box(g, 0.8, 0.06, 0.06, WOOD, cx, 1.15, cz);
+      const bucket = box(g, 0.18, 0.18, 0.18, WOOD_L, cx, 0.75, cz);
+      animated.push((t) => { bucket.position.y = 0.84 + Math.sin(t * 0.8) * 0.12; });
+      break;
+    }
+    case 'bench': {
+      box(g, 0.9, 0.08, 0.36, WOOD_L, cx, 0.3, cz);
+      box(g, 0.9, 0.3, 0.06, WOOD, cx, 0.38, cz - 0.17);
+      for (const dx of [-0.38, 0.38]) box(g, 0.08, 0.3, 0.3, WOOD_D, cx + dx, 0, cz);
+      break;
+    }
+    case 'stall': {
+      const awn = p.variant ? ['#2f6fb0', '#e8e1c8'] : ['#d12b4a', '#f4f1e8'];
+      box(g, p.w * 0.95, 0.55, 0.7, WOOD, cx, 0, cz);
+      for (const dx of [-p.w / 2 + 0.12, p.w / 2 - 0.12]) box(g, 0.08, 1.3, 0.08, WOOD_D, cx + dx, 0.55, cz - 0.3);
+      for (let i = 0; i < 6; i++) box(g, (p.w * 1.05) / 6, 0.08, 0.95, awn[i % 2]!, cx - (p.w * 1.05) / 2 + ((p.w * 1.05) / 6) * (i + 0.5), 1.8, cz - 0.05);
+      // Mercadorias em cima do balcão
+      const goods = p.variant ? ['#f2c94c', '#ff8a3d', '#d12b4a'] : ['#7cc65a', '#d12b4a', '#cfe6ff'];
+      goods.forEach((c, i) => box(g, 0.2, 0.16, 0.2, c, cx - 0.5 + i * 0.5, 0.55, cz));
+      break;
+    }
+    case 'sign': {
+      box(g, 0.1, 1.1, 0.1, WOOD_D, cx, 0, cz);
+      const a = box(g, 0.7, 0.2, 0.06, WOOD_L, cx + 0.2, 0.85, cz);
+      const b = box(g, 0.6, 0.18, 0.06, WOOD_L, cx - 0.18, 0.6, cz + 0.02);
+      a.rotation.y = p.variant ? 0.5 : -0.3;
+      b.rotation.y = p.variant ? -0.4 : 0.5;
+      break;
+    }
+    case 'planter': {
+      box(g, 0.8, 0.3, 0.8, STONE_D, cx, 0, cz);
+      box(g, 0.68, 0.06, 0.68, '#5a3a1e', cx, 0.3, cz);
+      const flowers = p.variant ? ['#ff6b81', '#ffd36b', '#ffffff'] : ['#b066ff', '#5ab0ff', '#ffd36b'];
+      for (let i = 0; i < 5; i++) {
+        const ax = cx - 0.25 + (i % 3) * 0.25;
+        const az = cz - 0.15 + Math.floor(i / 3) * 0.3;
+        box(g, 0.04, 0.22, 0.04, '#3e8a3a', ax, 0.36, az);
+        box(g, 0.12, 0.1, 0.12, flowers[i % 3]!, ax, 0.56, az);
+      }
+      break;
+    }
+    case 'scarecrow': {
+      box(g, 0.1, 1.5, 0.1, WOOD_D, cx, 0, cz);
+      box(g, 1.1, 0.1, 0.1, WOOD_D, cx, 1.0, cz);
+      box(g, 0.45, 0.55, 0.3, '#8e2a1f', cx, 0.75, cz);
+      box(g, 0.3, 0.3, 0.3, '#e3c35a', cx, 1.35, cz);
+      box(g, 0.5, 0.08, 0.5, '#6b4423', cx, 1.62, cz);
+      box(g, 0.28, 0.2, 0.28, '#6b4423', cx, 1.7, cz);
+      for (const dx of [-0.55, 0.55]) box(g, 0.14, 0.14, 0.14, '#e3c35a', cx + dx, 0.95, cz);
+      break;
+    }
+    case 'trough': {
+      box(g, p.w * 0.9, 0.35, 0.5, WOOD, cx, 0, cz);
+      box(g, p.w * 0.8, 0.05, 0.38, p.variant ? '#e3c35a' : '#3a78c2', cx, 0.32, cz);
+      break;
+    }
+    case 'coop': {
+      box(g, p.w * 0.85, 0.9, p.h * 0.75, '#e6d5ad', cx, 0.25, cz);
+      for (const [dx, dz] of [[-0.6, -0.5], [0.6, -0.5], [-0.6, 0.5], [0.6, 0.5]] as const) box(g, 0.1, 0.25, 0.1, WOOD_D, cx + dx, 0, cz + dz);
+      const roofA = box(g, p.w * 0.95, 0.1, p.h * 0.5, '#8e2a1f', cx, 1.2, cz - 0.3);
+      const roofB = box(g, p.w * 0.95, 0.1, p.h * 0.5, '#8e2a1f', cx, 1.2, cz + 0.3);
+      roofA.rotation.x = 0.45;
+      roofB.rotation.x = -0.45;
+      box(g, 0.3, 0.35, 0.05, '#2a1c12', cx, 0.35, cz + p.h * 0.38);
+      box(g, 0.12, 0.5, 0.5, WOOD_L, cx + 0.15, 0, cz + p.h * 0.55).rotation.x = -0.6;
+      break;
+    }
+    case 'barn': {
+      // Celeiro vermelho com faixas brancas, porta grande em X e telhado de duas águas (degraus de blocos)
+      const d = p.h * 0.9;
+      box(g, p.w, 2.2, d, '#a8382c', cx, 0, cz);
+      box(g, p.w + 0.04, 0.1, d + 0.04, '#f4f1e8', cx, 0, cz);
+      const fz = cz + d / 2 + 0.03;
+      box(g, 1.8, 1.7, 0.06, '#7a2a20', cx, 0, fz);
+      box(g, 1.8, 0.1, 0.07, '#f4f1e8', cx, 1.6, fz);
+      const x1 = box(g, 2.3, 0.1, 0.07, '#f4f1e8', cx, 0.8, fz);
+      const x2 = box(g, 2.3, 0.1, 0.07, '#f4f1e8', cx, 0.8, fz);
+      x1.rotation.z = 0.75;
+      x2.rotation.z = -0.75;
+      // Empena (triângulo de frente) em degraus e telhado cinza em degraus por cima
+      for (let i = 0; i < 4; i++) {
+        const w = p.w * (1 - i * 0.24);
+        box(g, w, 0.38, d, '#a8382c', cx, 2.2 + i * 0.38, cz);
+        box(g, w + 0.3, 0.12, d + 0.3, '#5a5550', cx, 2.2 + i * 0.38 + 0.36, cz);
+      }
+      box(g, 0.6, 0.5, 0.06, '#f4f1e8', cx, 2.45, fz);
+      box(g, 0.42, 0.34, 0.07, '#2a1c12', cx, 2.53, fz);
+      break;
+    }
+    case 'windmill': {
+      // Torre de pedra afunilando, telhado e pás que giram
+      box(g, 2.2, 1.4, 2.2, STONE, cx, 0, cz);
+      box(g, 1.8, 1.4, 1.8, '#9a958b', cx, 1.4, cz);
+      box(g, 1.4, 1.2, 1.4, STONE, cx, 2.8, cz);
+      box(g, 1.7, 0.5, 1.7, '#8e2a1f', cx, 4.0, cz);
+      box(g, 1.1, 0.5, 1.1, '#8e2a1f', cx, 4.5, cz);
+      box(g, 0.6, 0.9, 0.06, '#2a1c12', cx, 0, cz + 1.12);
+      box(g, 0.4, 0.4, 0.06, '#ffd36b', cx, 2.3, cz + 0.92, '#ffb347');
+      const hub = new THREE.Group();
+      hub.position.set(cx, 3.6, cz + 0.95);
+      for (let i = 0; i < 4; i++) {
+        const arm = new THREE.Group();
+        arm.rotation.z = (i * Math.PI) / 2;
+        box(arm, 0.12, 2.0, 0.08, WOOD_D, 0, 0.1, 0);
+        box(arm, 0.5, 1.5, 0.04, '#e8e1c8', 0.3, 0.55, 0);
+        hub.add(arm);
+      }
+      box(hub, 0.3, 0.3, 0.2, WOOD_D, 0, -0.15, 0);
+      g.add(hub);
+      animated.push((t) => { hub.rotation.z = t * 0.6; });
+      break;
+    }
+  }
   return g;
 }
 
-export function buildProps(map: VillageMap, scene: THREE.Scene): { g: THREE.Group; p: Prop }[] {
+/** Objetos grandes (celeiro, moinho) devolvidos para ficarem translúcidos com o herói atrás, como os prédios. */
+export function buildProps(map: VillageMap, scene: THREE.Scene, animated: Animated[]): { g: THREE.Group; p: Prop }[] {
   const big: { g: THREE.Group; p: Prop }[] = [];
   for (const p of map.props) {
-    const g = makeProp(p);
+    const g = makeProp(p, animated);
     g.position.set(p.x, 0, p.y);
     scene.add(g);
     if (p.kind === 'barn' || p.kind === 'windmill') {
-      // Material próprio: ficar translúcido não pode afetar os outros objetos do mesmo tipo
+      // Material próprio: ficar translúcido não pode afetar outros objetos da mesma cor
       g.traverse((o) => {
         const m = o as THREE.Mesh;
         if (m.isMesh) m.material = (m.material as THREE.MeshStandardMaterial).clone();

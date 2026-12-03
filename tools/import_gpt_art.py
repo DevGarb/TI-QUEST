@@ -321,6 +321,48 @@ CRESTS = ['arquimago', 'guardiao_firewall', 'cacador_bugs', 'ferreiro_codigo', '
 MENU = ['inventario', 'ficha', 'missoes', 'grimorio', 'atributos', 'skills', 'loja', 'ferreiro', 'creditos', 'trocar',
         'torre', 'arena']
 
+# Texturas dos prédios 3D: a célula inteira é a textura, que se repete na parede e no telhado.
+TILES = [
+    ['parede_timber', 'parede_stone', 'parede_tower'],
+    ['telha_red', 'telha_blue', 'telha_purple'],
+    ['telha_stone', 'porta', 'janela'],
+]
+TILE_PX = 32
+
+
+def seam(im):
+    """Quanto as bordas opostas destoam, de 0 a 255: diz se a textura repete sem emenda."""
+    a = np.asarray(im.convert('RGB'), dtype=int)
+    lr = np.abs(a[:, 0] - a[:, -1]).mean()
+    tb = np.abs(a[0, :] - a[-1, :]).mean()
+    return round(lr, 1), round(tb, 1)
+
+
+def tiles():
+    """Grade 3×3 de texturas: cada célula é um quadrado cheio que vira um tile de `TILE_PX`.
+
+    Aqui não se recorta peça: a textura ocupa a célula inteira, então só se acha a parte que não é fundo e se
+    reduz para o tamanho do tile. Devolve também a emenda de cada uma, para conferir antes de usar na parede.
+    """
+    rgb, art = load('tiquest_tiles_predios.png')
+    h, w = art.shape
+    dest = os.path.join(OUT, 'predios')
+    os.makedirs(dest, exist_ok=True)
+    out = {}
+    for r, row in enumerate(TILES):
+        for c, name in enumerate(row):
+            x1, y1 = int(c * w / 3), int(r * h / 3)
+            x2, y2 = int((c + 1) * w / 3), int((r + 1) * h / 3)
+            ys, xs = np.nonzero(art[y1:y2, x1:x2])
+            if not len(xs):
+                continue
+            box = (x1 + xs.min(), y1 + ys.min(), x1 + xs.max() + 1, y1 + ys.max() + 1)
+            im = shrink(rgb, art, box, TILE_PX, TILE_PX)
+            im.save(os.path.join(dest, f'{name}.png'), optimize=True)
+            out[name] = seam(im)
+    return out
+
+
 # Objetos da vila, na ordem em que aparecem na imagem (da esquerda para a direita, de cima para baixo).
 VILLAGE_PROPS = [
     ['barril', 'caixote', 'fardo_feno', 'poco', 'banco', 'barraca'],
@@ -408,6 +450,7 @@ def main():
     print('brasões:', grid_icons('brasoes.webp', 4, 3, CRESTS, 32, 'brasoes'))
     print('menu:', grid_icons('icones_menu.webp', 4, 3, [f'icon_{n}' for n in MENU], 36))
     print('bichos:', animals())
+    print('tiles (emenda esq-dir, cima-baixo):', tiles())
     print('vila:', props())
     if '--so-novos' in sys.argv:
         return

@@ -86,8 +86,8 @@ export type VillageMap = {
   herds: Herd[];
 };
 
-export const VILLAGE_W = 62;
-export const VILLAGE_H = 46;
+export const VILLAGE_W = 48;
+export const VILLAGE_H = 34;
 
 /** PRNG determinístico (mulberry32) — o mapa é sempre o mesmo. */
 function rng(seed: number) {
@@ -115,9 +115,7 @@ export function buildVillage(): VillageMap {
   const hline = (y: number, x1: number, x2: number, v: number) => rect(x1, y, x2 - x1 + 1, 1, v);
 
   const random = rng(20261122);
-  // Flores na área antiga (mesma semente: a vila de antes não muda) e depois na área nova
-  for (let y = 0; y < 34; y++) for (let x = 0; x < 48; x++) if (random() < 0.07) set(x, y, TILE.FLOWERS);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((x >= 46 || y >= 32) && random() < 0.07) set(x, y, TILE.FLOWERS);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (random() < 0.07) set(x, y, TILE.FLOWERS);
 
   // Floresta nas bordas (a do sul, de frente para a câmera, é mais rala e afastada: não esconde o herói).
   rect(0, 0, W, 2, TILE.TREE);
@@ -182,64 +180,14 @@ export function buildVillage(): VillageMap {
   vline(42, 18, 22, TILE.PATH);
   places.push({ id: 'masmorra', name: 'Masmorra dos Incidentes', action: 'Descer à Masmorra', door: cave });
 
-  /* ─────────── Arredores: fazenda, pasto, celeiro, lago, pomar e moinho ─────────── */
+  /* ─────────── Vida nas ruas ─────────── */
   const props: Prop[] = [];
+  // Sem fazenda: a vila é só as casas e as ruas, e `herds` fica vazio (o render dos bichos continua pronto).
   const herds: Herd[] = [];
   const prop = (kind: PropKind, x: number, y: number, w = 1, h = 1, variant = 0) => {
     rect(x, y, w, h, TILE.PROP);
     props.push({ kind, x, y, w, h, variant });
   };
-  const fenceBox = (x: number, y: number, w: number, h: number) => {
-    hline(y, x, x + w - 1, TILE.FENCE);
-    hline(y + h - 1, x, x + w - 1, TILE.FENCE);
-    vline(x, y, y + h - 1, TILE.FENCE);
-    vline(x + w - 1, y, y + h - 1, TILE.FENCE);
-  };
-
-  // Estradas que levam aos arredores
-  vline(21, 30, H - 4, TILE.PATH);
-  hline(17, 44, W - 4, TILE.PATH);
-  vline(53, 18, H - 5, TILE.PATH);
-
-  // Plantação cercada a sudoeste: fileiras de plantas e terra arada, com espantalho e uma abertura para a estrada
-  fenceBox(3, 32, 16, 10);
-  for (let y = 33; y <= 40; y++) for (let x = 4; x <= 17; x++) set(x, y, y % 2 ? TILE.CROP : TILE.SOIL);
-  rect(18, 36, 1, 1, TILE.SOIL);
-  hline(36, 19, 20, TILE.DIRT);
-  prop('scarecrow', 10, 37);
-  prop('trough', 4, 42, 2, 1);
-
-  // Celeiro, feno e pasto cercado com vacas, ovelhas e porcos
-  prop('barn', 23, 31, 6, 4);
-  prop('hay', 29, 33);
-  prop('hay', 30, 34);
-  prop('hay', 29, 34);
-  fenceBox(23, 36, 12, 7);
-  prop('trough', 30, 37, 2, 1, 1);
-  herds.push({ kind: 'cow', count: 3, area: { x: 24, y: 38, w: 10, h: 4 } });
-  herds.push({ kind: 'sheep', count: 4, area: { x: 24, y: 38, w: 10, h: 4 } });
-  herds.push({ kind: 'pig', count: 2, area: { x: 24, y: 37, w: 5, h: 2 } });
-  // Galinhas soltas no quintal do celeiro
-  prop('coop', 31, 31, 2, 2);
-  herds.push({ kind: 'chicken', count: 6, area: { x: 22, y: 29, w: 10, h: 2 } });
-  prop('well', 33, 29);
-
-  // Lago a sudeste, com patos e bancos
-  rect(41, 33, 8, 6, TILE.WATER);
-  structures.push({ kind: 'water', x: 41, y: 33, w: 8, h: 6 });
-  herds.push({ kind: 'duck', count: 4, area: { x: 41.6, y: 33.6, w: 6.8, h: 4.8 } });
-  hline(40, 40, 53, TILE.DIRT);
-  prop('bench', 43, 40);
-  prop('bench', 46, 40);
-
-  // Pomar a nordeste e moinho com galinheiro
-  for (let y = 4; y <= 13; y += 3) for (let x = 48; x <= 58; x += 3) set(x, y, TILE.ORCHARD);
-  hline(15, 47, 59, TILE.DIRT);
-  prop('windmill', 55, 20, 3, 3);
-  fenceBox(55, 26, 5, 6);
-  herds.push({ kind: 'sheep', count: 3, area: { x: 56, y: 27, w: 3, h: 4 } });
-  herds.push({ kind: 'chicken', count: 4, area: { x: 47, y: 19, w: 5, h: 8 } });
-  prop('coop', 48, 23, 2, 2, 1);
 
   // Vida nas ruas: feira na praça, barris e caixotes nas portas, bancos, canteiros e placas
   prop('stall', 25, 14, 2, 1, 0);
@@ -256,7 +204,6 @@ export function buildVillage(): VillageMap {
   prop('planter', 23, 16, 1, 1, 0);
   prop('planter', 19, 16, 1, 1, 1);
   prop('sign', 22, 18);
-  prop('sign', 52, 16, 1, 1, 1);
   prop('barrel', 45, 12);
   prop('crate', 45, 13);
 

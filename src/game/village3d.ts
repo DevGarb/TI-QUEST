@@ -17,7 +17,7 @@ import { sound } from './audio';
 import { ARCHETYPES } from '../domain/monsters';
 import { daylightAt, nowHours, type Daylight } from './dayCycle';
 import { buildAnimals, buildCrops, buildOrchard, buildProps } from './villageProps';
-import { hdBanner, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, type WallStyle } from './hdArt';
+import { hdBanner, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, type WallStyle } from './hdArt';
 import {
   CLASS_PALETTES, MOB_COLORS, TS, makeCharacterSheet, makeGlowSprite,
   makeLanternSprite, makeMobSheet, makeTileset, tileCanvas,
@@ -33,8 +33,23 @@ const KEYS: Record<string, FacingDir> = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
 };
 
+/**
+ * Texturas feitas de canvas do `hdArt`. A arte em pixel art do time chega por `Image`, depois que a cena já está
+ * montada: quando chega, o `hdArt` repinta os canvas e avisa aqui, e cada textura precisa ser marcada como suja
+ * para a placa de vídeo reenviar a imagem.
+ */
+const canvasTextures = new Set<THREE.CanvasTexture>();
+let watchingHdArt = false;
+
 function tex(source: HTMLCanvasElement, repeat?: [number, number]): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(source);
+  canvasTextures.add(t);
+  if (!watchingHdArt) {
+    watchingHdArt = true;
+    onHdArtLoad(() => {
+      for (const x of canvasTextures) x.needsUpdate = true;
+    });
+  }
   t.magFilter = THREE.NearestFilter;
   t.minFilter = THREE.NearestFilter;
   t.generateMipmaps = false;
@@ -199,7 +214,7 @@ export class Village3D {
     // Vida da vila em voxel: plantação, pomar, objetos de rua e bichos (villageProps.ts)
     buildCrops(map, s);
     buildOrchard(map, s);
-    for (const { g, p } of buildProps(map, s)) this.occluders.push({ g, x1: p.x - 1.1, x2: p.x + p.w + 1.1, y1: p.y - 3.5, y2: p.y + p.h - 1, k: 1 });
+    for (const { g, p } of buildProps(map, s, this.animated)) this.occluders.push({ g, x1: p.x - 1.1, x2: p.x + p.w + 1.1, y1: p.y - 3.5, y2: p.y + p.h - 1, k: 1 });
     buildAnimals(map, s, this.animated);
     this.buildFences();
     this.buildRocks();
@@ -1100,7 +1115,10 @@ export class Village3D {
       m.geometry?.dispose();
       const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
       for (const mat of mats) {
-        for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
+        for (const v of Object.values(mat)) if (v instanceof THREE.Texture) {
+          if (v instanceof THREE.CanvasTexture) canvasTextures.delete(v);
+          v.dispose();
+        }
         mat.dispose();
       }
     });

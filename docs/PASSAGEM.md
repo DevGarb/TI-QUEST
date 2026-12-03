@@ -1,6 +1,6 @@
 # Passagem de trabalho — equipamentos, combate, arte em pixel e vila
 
-Estado em 02/12/2026, para continuar num chat novo. **Leia isto inteiro antes de mexer.**
+Estado em 03/12/2026, para continuar num chat novo. **Leia isto inteiro antes de mexer.**
 
 ## Onde está o trabalho
 
@@ -15,7 +15,9 @@ O que está só no fork (commits em cima de `8f73154`, a `main` de 02/12):
 2. **Animação mais fluida** (T83): interpolação, passo pela distância, respiração.
 3. **Forja e Botica no mapa + dia/noite pelo horário real** (T84).
 4. **Vila maior e viva** (T85): mapa 62×46, fazenda, pasto, lago, pomar, moinho, bichos.
-5. **Vila em pixel art** (T86): os 13 objetos e os 5 bichos viraram sprites da arte do ChatGPT, no lugar dos blocos.
+5. **Bichos em pixel art** (T86): as 5 espécies viraram sprites da arte do ChatGPT, no lugar dos blocos.
+6. **Prédios com textura de pixel art e vila menor** (T87): 9 tiles de 32×32 nas paredes, telhados, porta e
+   janela; mapa de volta a 48×34, sem os arredores de fazenda. Os objetos soltos voltaram ao voxel.
 
 ### Primeiro passo no chat novo: levar o fork para a `Gabriel-TI`
 
@@ -63,8 +65,9 @@ usuário; atualizada até o commit `9816809`).
 cenários, retratos, faixas, ícones), **diga ao usuário e mande um prompt pronto para o ChatGPT** (modelo abaixo).
 Ele gera, entrega, e a sessão importa. Desenho por código só para coisas simples que combinam (efeitos, brilhos).
 
-O próprio usuário apontou que os prédios e bichos da vila em voxel/blocos (T85) quebram o padrão: **trocar** por arte
-do ChatGPT é a próxima tarefa (ver Pendente 1).
+Cuidado com **o que é sprite e o que é 3D**: em HD-2D só personagem e bicho são plano inclinado; cenário, objeto
+solto e construção continuam em 3D, e o pixel art entra neles como **textura**. Converter os objetos da vila em
+sprite (T87) foi erro e teve de ser desfeito.
 
 ### Como pedir ao ChatGPT (o usuário cola no chat dele)
 
@@ -109,11 +112,12 @@ ChatGPT)" em `credits.json`.
 
 ## Pendente (em ordem)
 
-1. **Fachadas das casas em pixel art.** Os objetos soltos e os bichos já trocaram (T86), mas a Forja, a Botica,
-   a taverna, a biblioteca e a academia continuam como prédio 3D com textura desenhada por código (`hdArt.ts`).
-   Prompt sugerido para o ChatGPT:
-   - "Mesmas regras. Fachadas frontais de casas medievais em pixel art, sem telhado, de frente: forja de pedra com
-     fornalha acesa, botica em enxaimel com vitrine de poções, taverna, biblioteca, academia arcana."
+1. **Mais variedade de tile de prédio.** As casas já usam os 9 tiles de 32×32 de `src/assets/ui/predios`
+   (T87), mas são poucos: toda parede de pedra é igual, e a telha só tem 4 cores. Vale pedir ao ChatGPT uma
+   grade nova com parede de tijolo, parede de taipa, telha de palha, porta de taverna e janela com vitral, e
+   acrescentar os nomes em `TILES` no `import_gpt_art.py`. Os 13 PNGs de `src/assets/ui/vila` saíram do
+   repositório junto com a volta ao voxel; a grade original continua em `tools/art_src/gpt/tiquest_vila_objetos.png`
+   e `props()` ainda importa.
 
 2. **Encaixar na arena** a arte de cenário, que **já está no repositório**:
    `tools/art_src/gpt/tiquest_arena_cenario.png` (muro reto, muro curto, canto, quatro quadros de tocha acesa,
