@@ -122,7 +122,7 @@ export async function buildApp(deps: Deps) {
     return { ok: true, sse: hub?.connections ?? 0 };
   });
 
-  // ───────────── jogo ligado ao servidor (T82) ─────────────
+  // ───────────── jogo ligado ao servidor (T91) ─────────────
   // Configuração pública para o jogo entrar com a conta do GRTI (a anon key é pública, a mesma do front do GRTI).
   app.get('/api/config', async () => ({ grtiUrl: config.GRTI_SUPABASE_URL ?? null, grtiAnonKey: config.GRTI_SUPABASE_ANON_KEY ?? null }));
 

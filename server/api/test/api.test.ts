@@ -214,7 +214,7 @@ describe('login único com o GRTI (GrtiAuth)', () => {
   });
 });
 
-describe('jogo ligado ao servidor (T82): estado e comandos com as regras do domínio', () => {
+describe('jogo ligado ao servidor (T91): estado e comandos com as regras do domínio', () => {
   const act = (token: string, name: string, ...args: unknown[]) => call('POST', `/api/actions/${name}`, token, { args });
   let questId = '';
 

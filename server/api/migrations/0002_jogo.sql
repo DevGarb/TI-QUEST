@@ -1,5 +1,5 @@
 -- ============================================================================
--- TI QUEST — jogo ligado ao servidor (T82). Missões, checklist e PDI (regras do Danilo) passam a morar no banco;
+-- TI QUEST — jogo ligado ao servidor (T91). Missões, checklist e PDI (regras do Danilo) passam a morar no banco;
 -- o servidor roda as MESMAS funções de src/domain. O "save" guarda o estado recreativo de cada herói
 -- (bolsa, arsenal, equipamentos, atributos, habilidades, batalhas), para valer em qualquer computador.
 -- ============================================================================

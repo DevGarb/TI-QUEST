@@ -38,6 +38,10 @@ Deploy: `server/vps/DEPLOY.md`.
 
 ## Padrões visuais (pedidos do usuário)
 
+- **Não improvisar arte por código que destoe do padrão.** Se uma peça pede desenho (casas, animais, cenário,
+  retratos, ícones), diga ao usuário e mande um prompt pronto para o ChatGPT; ele gera e entrega, e a sessão importa
+  com `tools/import_gpt_art.py` (modelo de prompt em `docs/PASSAGEM.md`).
+
 - Pixel art medieval com referências de TI (nomes como "Elmo do Deploy de Sexta", "Manto do CIO").
 - **Fonte única**: Jersey 15 (embutida). Nada de itálico/negrito falso; mínimo 12 px.
 - Janelas em madeira escura (`.hud-frame`), títulos `.px-title`, botões `.px-btn`, espaços `.px-slot`, e

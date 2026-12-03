@@ -18,7 +18,7 @@ Autenticação: `Authorization: Bearer <access token do GRTI>` (no SSE, `?token=
 |---|---|---|
 | `GET /health` | todos | banco no ar e conexões SSE |
 | `GET /api/config` | todos | URL e anon key do GRTI (públicas) para o login do jogo |
-| `GET /api/state` | logado | tudo o que a pessoa pode ver (T82) |
+| `GET /api/state` | logado | tudo o que a pessoa pode ver (T91) |
 | `POST /api/actions/:nome` | logado | ações do jogo com as regras de `src/domain` (missões, checklist, PDI, herói, provas do Mestre) |
 | `PUT /api/save` | dono | estado recreativo do herói |
 | `GET /api/me` | logado | usuário, se é Mestre e o herói |

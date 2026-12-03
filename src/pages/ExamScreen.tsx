@@ -99,7 +99,7 @@ export default function ExamScreen({ exam, characterId, onClose }: { exam: Exam;
     }
     tel.current.totalMs = performance.now() - examStart.current;
     if (SERVER_MODE) {
-      // Modo servidor (T82): o jogador não tem o gabarito; a nota vem do servidor.
+      // Modo servidor (T91): o jogador não tem o gabarito; a nota vem do servidor.
       setPhase('sending');
       submitExamOnServer(exam.id, answers, tel.current)
         .then((r) => { setScore(r.score); setPhase(r.passed ? 'done' : 'failed'); })

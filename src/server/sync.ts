@@ -4,7 +4,7 @@ import { accessToken } from './auth';
 import { API_BASE } from './config';
 
 /**
- * Sincronização do jogo com o servidor (T82).
+ * Sincronização do jogo com o servidor (T91).
  *
  * - Estado: GET /api/state traz tudo o que a pessoa pode ver e substitui o que está no navegador.
  * - Ações: a regra roda no navegador (resposta na hora) e a mesma ação vai ao servidor, que roda a MESMA regra

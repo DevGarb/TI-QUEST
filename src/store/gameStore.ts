@@ -165,7 +165,7 @@ type GameState = {
   examAttempts: Attempt[];
   /** Ids de eventos do GRTI já aplicados (webhook idempotente). */
   grtiProcessed: string[];
-  /** Modo servidor (T82): nível público de cada herói (o XP dos outros não vem para o navegador). */
+  /** Modo servidor (T91): nível público de cada herói (o XP dos outros não vem para o navegador). */
   publicLevels?: Record<string, number>;
   /** PDI de cada pessoa: a meta e os passos. Editado só pelo GM. */
   pdiPlans: PdiPlan[];
@@ -248,7 +248,7 @@ type GameState = {
   resetDemo: () => void;
 };
 
-// No modo servidor (T82) o jogo começa vazio: tudo vem do servidor depois do login (nada de dados de demonstração).
+// No modo servidor (T91) o jogo começa vazio: tudo vem do servidor depois do login (nada de dados de demonstração).
 const initialData = () => ({
   session: { role: 'PLAYER' as UserRole, characterId: null },
   characters: SERVER_MODE ? [] : structuredClone(SEED_CHARACTERS),

@@ -1,4 +1,4 @@
-# Imagem do TI QUEST (T80/T82): a API e o próprio jogo, na mesma origem. Construir a partir da RAIZ do repositório:
+# Imagem do TI QUEST (T80/T91): a API e o próprio jogo, na mesma origem. Construir a partir da RAIZ do repositório:
 #   docker build -f server/api/Dockerfile -t tiquest-api .
 
 # 1) O jogo (front) no modo servidor: login com a conta do GRTI e dados vindos da API.

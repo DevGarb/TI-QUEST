@@ -8,7 +8,7 @@ import {
 import { characterOf, ledgerEntry, questActor } from './state.js';
 
 /**
- * Comandos do jogo (T82): o servidor roda as MESMAS regras de src/domain que o navegador. O navegador mostra o
+ * Comandos do jogo (T91): o servidor roda as MESMAS regras de src/domain que o navegador. O navegador mostra o
  * resultado na hora; aqui é a versão que vale (quem pode, o que muda e o XP gravado).
  */
 export class CommandError extends Error {

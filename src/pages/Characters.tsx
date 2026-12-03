@@ -1,7 +1,8 @@
 import { useNavigate } from 'react-router-dom';
 import { SERVER_MODE } from '../server/config';
 import { serverMe } from '../server/sync';
-import { Crown, Plus, UserCircle2 } from 'lucide-react';
+import { Crown, UserCircle2 } from 'lucide-react';
+import PxIcon from '../components/PxIcon';
 import { useGame, heroLevel } from '../store/gameStore';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK } from '../domain/appearance';
@@ -75,7 +76,7 @@ export default function Characters() {
           onClick={() => navigate('/criar')}
           className="px-card grid min-h-[220px] place-items-center p-5 text-parchment/60 transition hover:text-[#ffd36b]"
         >
-          <span className="flex flex-col items-center gap-2"><Plus className="h-8 w-8" /> Novo personagem</span>
+          <span className="flex flex-col items-center gap-2"><PxIcon name="mais" className="h-8 w-8" /> Novo personagem</span>
         </button>}
       </div>
 

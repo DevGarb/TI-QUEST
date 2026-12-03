@@ -7,7 +7,7 @@ import { useGame } from '../store/gameStore';
 type Phase = 'checking' | 'login' | 'loading' | 'ready' | 'offline';
 
 /**
- * Modo servidor (T82): entrada com a conta do GRTI e carga do estado antes de abrir o jogo.
+ * Modo servidor (T91): entrada com a conta do GRTI e carga do estado antes de abrir o jogo.
  * Quem ainda não tem herói vai direto para a criação.
  */
 export function ServerGate({ children }: { children: ReactNode }) {
