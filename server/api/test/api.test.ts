@@ -9,6 +9,7 @@ import { GrtiAuth } from '../src/auth';
 import { createPool, migrate, type Db } from '../src/db';
 import { RealtimeHub } from '../src/realtime';
 import { LiveHub, LIVE_MAX_PER_SECOND } from '../src/live';
+import { MONSTER_STATS } from '../../../src/domain/monsters';
 
 const BASE = process.env.TEST_DATABASE_URL ?? 'postgres://postgres@localhost:5433/postgres?host=/tmp';
 const SECRET = 'segredo-de-teste-com-mais-de-32-caracteres';
@@ -379,5 +380,89 @@ describe('vila ao vivo (T92)', () => {
     expect(Number(fel.inbox.find((m) => m.t === 'welcome')!.maintenance)).toBeGreaterThan(50);
     expect((await call('GET', '/api/version')).json()).toMatchObject({ version: 'v-teste' });
     isa.ws.terminate(); fel.ws.terminate();
+  });
+});
+
+describe('raid em grupo (T93)', () => {
+  type Msg = Record<string, unknown> & { t: string };
+  const connect = async (token: string) => {
+    const ws = await app.injectWS('/api/live');
+    const inbox: Msg[] = [];
+    ws.on('message', (d: Buffer) => inbox.push(JSON.parse(String(d))));
+    ws.send(JSON.stringify({ t: 'hello', token, pos: { x: 10, y: 10, f: 'down' } }));
+    return { ws, inbox, send: (m: object) => ws.send(JSON.stringify(m)), last: (t: string) => [...inbox].reverse().find((m) => m.t === t) };
+  };
+  const until = async (fn: () => boolean) => { for (let i = 0; i < 80 && !fn(); i++) await new Promise((r) => setTimeout(r, 25)); };
+  const xpOf = async (token: string) => (await call('GET', '/api/ledger', token)).json().total as number;
+
+  it('dono chama com os próprios chamados; outro entra; dano somado; XP só do dono, uma vez', async () => {
+    await webhook(scored('2001', USERS.tok_isa!.userId, 10));
+    await webhook(scored('2002', USERS.tok_isa!.userId, 3));
+    await webhook(scored('2003', USERS.tok_fel!.userId, 5));
+    const isa = await connect('tok_isa');
+    const fel = await connect('tok_fel');
+    await until(() => !!isa.last('welcome') && !!fel.last('welcome'));
+
+    // não dá para chamar com chamado de outra pessoa
+    isa.send({ t: 'raidCreate', tickets: ['2001', '2003'] });
+    await until(() => !!isa.last('raidError'));
+    expect(String(isa.last('raidError')!.error)).toContain('seus chamados');
+
+    isa.send({ t: 'raidCreate', tickets: ['2001', '2002'] });
+    await until(() => !!isa.last('raidLobby') && !!fel.last('raidInvite'));
+    const invite = fel.last('raidInvite')!.raid as { raidId: string; host: string; monsters: { ticketId: string; difficulty: string; xp: number }[] };
+    expect(invite.host).toBe('char_isabelle');
+    expect(invite.monsters.map((m) => [m.ticketId, m.difficulty, m.xp])).toEqual(expect.arrayContaining([['2001', 'BOSS', 100], ['2002', 'MEDIUM', 30]]));
+
+    fel.send({ t: 'raidStart' });                                         // só o dono começa
+    await until(() => !!fel.last('raidError'));
+    fel.send({ t: 'raidJoin', raidId: invite.raidId });
+    await until(() => (isa.last('raidLobby')!.raid as { members: string[] }).members.length === 2);
+    isa.send({ t: 'raidStart' });
+    await until(() => !!isa.last('raidStart') && !!fel.last('raidStart'));
+    const started = fel.last('raidStart')!.raid as { monsters: { ticketId: string; maxHp: number; hp: number }[] };
+    const boss = started.monsters.find((m) => m.ticketId === '2001')!;
+    expect(boss.maxHp).toBe(Math.round(Math.round(MONSTER_STATS.BOSS.maxHp * 0.6) * 1.6));  // vida de chefe × 0,6 do campo × (1 + 0,6 por ajudante)
+
+    const before = await xpOf('tok_isa');
+    const felBefore = await xpOf('tok_fel');
+    fel.send({ t: 'raidHit', ticketId: '2001', amount: 99999 });           // golpe absurdo: recusado
+    let left = boss.hp;
+    const hitters = [isa, fel];
+    for (let i = 0; left > 0; i++) {
+      const amount = Math.min(2000, left);
+      hitters[i % 2]!.send({ t: 'raidHit', ticketId: '2001', amount });
+      left -= amount;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    await until(() => !!isa.inbox.find((m) => m.t === 'raidKill' && m.ticketId === '2001'));
+    const kill = isa.inbox.find((m) => m.t === 'raidKill' && m.ticketId === '2001')!;
+    expect(kill).toMatchObject({ owner: 'char_isabelle', xp: 100 });
+    expect(await xpOf('tok_isa')).toBe(before + 100);
+    expect(await xpOf('tok_fel')).toBe(felBefore);                          // quem ajudou não ganha XP de chamado alheio
+    expect((await call('POST', '/api/tickets/2001/claim', 'tok_isa')).json().alreadyClaimed).toBe(true);
+
+    const small = started.monsters.find((m) => m.ticketId === '2002')!;
+    isa.send({ t: 'raidHit', ticketId: '2002', amount: small.hp });
+    await until(() => !!isa.last('raidEnd') && !!fel.last('raidEnd'));
+    expect(fel.last('raidEnd')).toMatchObject({ result: 'won' });
+    expect(await xpOf('tok_isa')).toBe(before + 130);
+    isa.ws.terminate(); fel.ws.terminate();
+  });
+
+  it('dono sai antes de começar: raid cancelada e o convite some', async () => {
+    await webhook(scored('2004', USERS.tok_isa!.userId, 2));
+    const isa = await connect('tok_isa');
+    const fel = await connect('tok_fel');
+    await until(() => !!isa.last('welcome') && !!fel.last('welcome'));
+    isa.send({ t: 'raidCreate', tickets: ['2004'] });
+    await until(() => !!fel.last('raidInvite'));
+    const raidId = (fel.last('raidInvite')!.raid as { raidId: string }).raidId;
+    isa.ws.terminate();
+    await until(() => fel.inbox.some((m) => m.t === 'raidGone' && m.raidId === raidId));
+    fel.send({ t: 'raidJoin', raidId });
+    await until(() => !!fel.last('raidError'));
+    expect(String(fel.last('raidError')!.error)).toContain('cancelada');
+    fel.ws.terminate();
   });
 });

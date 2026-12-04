@@ -294,7 +294,7 @@ export type Summon = { id: number; kind: 'automato' | 'golem' | 'espirito'; x: n
 export type Pickup = { id: number; x: number; y: number; kind: 'gold' | ItemId; amount: number; born: number };
 
 export type ArenaEvent =
-  | { t: 'hit'; x: number; y: number; amount: number; target: 'enemy' | 'hero'; crit?: boolean; weak?: boolean; absorbed?: number; dot?: boolean }
+  | { t: 'hit'; x: number; y: number; amount: number; target: 'enemy' | 'hero'; crit?: boolean; weak?: boolean; absorbed?: number; dot?: boolean; questId?: string }
   /** Golpe ou disparo no instante do impacto (depois do preparo da arma). */
   | { t: 'attack'; x: number; y: number; dir: Vec; melee: boolean; color: string; reach: number; step: number; weapon: WeaponId; hit: boolean }
   | { t: 'hitstop'; secs: number; scale: number }
@@ -598,7 +598,7 @@ function damageEnemy(s: ArenaState, e: EnemyState, base: number, element: Elemen
   e.hp = Math.max(0, e.hp - dealt);
   e.hitFlash = 0.12;
   e.aggro = true;
-  s.events.push({ t: 'hit', x: e.x, y: e.y - e.r, amount: dealt, target: 'enemy', crit, weak });
+  s.events.push({ t: 'hit', x: e.x, y: e.y - e.r, amount: dealt, target: 'enemy', crit, weak, ...(e.questId ? { questId: e.questId } : {}) });
   if (crit && (e.kind === 'boss' || e.kind === 'elite')) s.events.push({ t: 'hitstop', secs: 0.045, scale: 0.05 });
   if (e.hp <= 0) killEnemy(s, e);
   return dealt;
@@ -1129,7 +1129,7 @@ function showDot(s: ArenaState, e: EnemyState) {
     const amount = Math.floor(e.dotAcc);
     e.dotAcc -= amount;
     e.dotShowAt = s.t + 0.4;
-    s.events.push({ t: 'hit', x: e.x, y: e.y - e.r, amount, target: 'enemy', dot: true });
+    s.events.push({ t: 'hit', x: e.x, y: e.y - e.r, amount, target: 'enemy', dot: true, ...(e.questId ? { questId: e.questId } : {}) });
   }
 }
 

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AuthVerifier } from './auth.js';
 import type { Db } from './db.js';
 import { characterOf } from './state.js';
+import { RaidManager, RaidMsg } from './raid.js';
 
 /**
  * Vila ao vivo (T92): cada jogador online abre um WebSocket. O servidor guarda onde cada herói está (casa e direção)
@@ -29,8 +30,13 @@ export class LiveHub {
   private watchers = new Set<WebSocket>();                              // Mestre sem herói: vê, mas não aparece
   private maintenanceAt: number | null = null;
   private pinger: NodeJS.Timeout;
+  readonly raids: RaidManager;
 
   constructor(private db: Db, private auth: AuthVerifier, readonly version: string) {
+    this.raids = new RaidManager(db, {
+      sendTo: (id, msg) => { const p = this.peers.get(id); if (p) this.send(p.socket, msg); },
+      broadcast: (msg, except) => this.broadcast(msg, except),
+    });
     this.pinger = setInterval(() => {
       for (const p of this.peers.values()) p.socket.ping();
       for (const w of this.watchers) w.ping();
@@ -74,10 +80,22 @@ export class LiveHub {
         return;
       }
       if (!joined) return;
+      const kind = (msg as { t?: unknown })?.t;
+      // Raid (T93): golpes têm limite próprio, no gerenciador; o resto conta no limite geral.
+      if (kind === 'raidHit' || kind === 'raidCreate' || kind === 'raidJoin' || kind === 'raidLeave' || kind === 'raidStart') {
+        const rm = RaidMsg.safeParse(msg);
+        if (rm.success) void this.raids.handle(joined.characterId, rm.data).catch(() => {});
+        return;
+      }
       const now = Date.now();
       joined.window = joined.window.filter((t) => now - t < 1000);
       if (joined.window.length >= LIVE_MAX_PER_SECOND) return;            // excesso: ignora (não derruba)
       joined.window.push(now);
+      if (kind === 'raidPos') {
+        const rm = RaidMsg.safeParse(msg);
+        if (rm.success) void this.raids.handle(joined.characterId, rm.data);
+        return;
+      }
       const m = Move.safeParse(msg);
       if (!m.success) return;
       joined.pos = { x: m.data.x, y: m.data.y, f: m.data.f };
@@ -89,6 +107,7 @@ export class LiveHub {
       this.watchers.delete(socket);
       if (joined && this.peers.get(joined.characterId)?.socket === socket) {
         this.peers.delete(joined.characterId);
+        this.raids.leave(joined.characterId);
         this.broadcast({ t: 'leave', id: joined.characterId });
       }
     });
@@ -99,7 +118,7 @@ export class LiveHub {
     if (!actor) return 'denied';
     const me = await characterOf(this.db, actor.userId);
     const welcome = (you: string | null) => this.send(socket, {
-      t: 'welcome', you, version: this.version, online: this.online.filter((p) => p.id !== you),
+      t: 'welcome', you, version: this.version, online: this.online.filter((p) => p.id !== you), raids: this.raids.openLobbies(),
       ...(this.maintenanceAt ? { maintenance: Math.max(0, Math.round((this.maintenanceAt - Date.now()) / 1000)) } : {}),
     });
     if (!me) {

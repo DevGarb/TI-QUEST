@@ -24,6 +24,7 @@ import { ArenaRenderer } from '../game/arenaRenderer';
 import { BattleVfx } from '../game/battleVfx';
 import { allExams, useGame, walletOf } from '../store/gameStore';
 import { insigniaBonus } from '../domain/quiz';
+import { onRaidEvent, raidActions, type RaidInfo } from '../server/live';
 
 export type ArenaResult = 'WON' | 'LOST' | 'FLED';
 
@@ -58,13 +59,15 @@ const hudOf = (s: ArenaState): Hud => {
 /** Id usado nas batalhas do Campo dos Chamados (para contar derrotas e enfraquecer os monstros). */
 export const FIELD_BATTLE_ID = 'campo:chamados';
 
-export default function ArenaScreen({ quest, tickets = [], field = false, character, level, practice, onExit }: {
+export default function ArenaScreen({ quest, tickets = [], field = false, raid = null, character, level, practice, onExit }: {
   /** Monstro de um chamado (Torre) ou null para o mapa de caça. */
   quest: Quest | null;
   /** Caça: chamados abertos da pessoa, que viram elites no mapa. */
   tickets?: Quest[];
   /** Campo dos Chamados: `tickets` são os chamados fechados da pessoa; cada abate dá o XP da pontuação. */
   field?: boolean;
+  /** Raid em grupo (T93): os monstros são chamados de quem chamou; a vida vem do servidor. */
+  raid?: RaidInfo | null;
   character: Character; level: number; practice: boolean; onExit: (result: ArenaResult) => void;
 }) {
   const wallets = useGame((s) => s.wallets);
@@ -133,6 +136,11 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
   const trauma = useRef(0);
   const pausedRef = useRef(false);
   const ended = useRef(false);
+  // Raid em grupo (T93)
+  const raidXp = useRef(0);
+  const raidOpen = useRef(false);
+  const raidPosT = useRef(0);
+  const allies = useRef(new Map<string, { x: number; y: number; name: string }>());
   const [joyView, setJoyView] = useState<{ ox: number; oy: number; x: number; y: number } | null>(null);
 
   pausedRef.current = paused || !!result;
@@ -148,7 +156,11 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
         const day = today();
         addHuntPoints(character.id, s.hunt.earned, s.hunt.progress, day);
         let xp = 0;
-        if (s.hunt.field) {
+        if (raid) {
+          // Raid: o XP dos chamados é dado pelo servidor (só ao dono), ao derrotar cada monstro.
+          xp = raidXp.current;
+          if (raidOpen.current) { raidOpen.current = false; raidActions.leave(); }
+        } else if (s.hunt.field) {
           // Campo dos Chamados: o XP de cada chamado derrotado vale mesmo se o herói cair depois.
           for (const qid of s.hunt.ticketKills) xp += claimTicketXp(character.id, qid);
           if (res !== 'FLED') recordBattle({ characterId: character.id, questId: FIELD_BATTLE_ID, result: res, turns: Math.round(s.t), practice: false });
@@ -179,11 +191,21 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
       if (res === 'FLED') onExit('FLED');
       else window.setTimeout(() => setResult({ res, loot, daily, xp }), 900);
     },
-    [practice, claimDailyReward, character.id, quest, settleLoot, recordBattle, onExit, addHuntPoints, ticket, claimTicketXp, monster?.difficulty],
+    [practice, claimDailyReward, character.id, quest, settleLoot, recordBattle, onExit, addHuntPoints, ticket, claimTicketXp, monster?.difficulty, raid],
   );
 
   // Laço do jogo
   /** Chamados ainda prontos (relido a cada rodada, para não repetir os já coletados). */
+  /** Monstros da raid: os chamados de quem chamou, com o XP e a força da pontuação. */
+  const raidTickets = (r: RaidInfo) => ({
+    field: true,
+    tickets: r.monsters.filter((m) => !m.dead).map((m) => ({
+      ...monsterFromQuest({ id: m.questId, title: m.title, region: m.region, difficulty: m.difficulty, points: m.points }),
+      xp: m.xp,
+    })),
+    rewardable: [] as string[],
+  });
+
   const fieldTickets = () => {
     const st = useGame.getState();
     const ready = tickets.filter((t) => ticketState(st.quests.find((q) => q.id === t.id) ?? t, st.ledger, character.id) === 'pronto');
@@ -207,14 +229,40 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           ...common,
           capLeft: HUNT_RULES.dailyCap - huntToday,
           progress: progress?.skillProgress ?? 0,
-          ...(field ? fieldTickets() : {
+          ...(raid ? raidTickets(raid) : field ? fieldTickets() : {
             tickets: tickets.map((t) => monsterFromQuest(t)),
             rewardable: tickets.filter((t) => rewardDays[`${character.id}:hunt:${t.id}`] !== day).map((t) => t.id),
           }),
         });
     stateRef.current = s;
+    if (raid) {
+      // Vida dos monstros da raid = a do servidor (já somando o dano de quem bateu antes).
+      for (const e of s.enemies) {
+        const m = e.questId ? raid.monsters.find((x) => x.questId === e.questId) : undefined;
+        if (m) { e.maxHp = m.maxHp; e.hp = m.dead ? 0 : m.hp; }
+      }
+      raidOpen.current = true;
+    }
+    const offRaid = raid ? onRaidEvent((ev) => {
+      if (ev.t === 'raidPos') {
+        const c = useGame.getState().characters.find((x) => x.id === ev.id);
+        allies.current.set(ev.id, { x: ev.x, y: ev.y, name: c?.employeeDisplayName ?? 'Aliado' });
+        return;
+      }
+      if (ev.t === 'raidEnd') {
+        raidOpen.current = false;
+        if (ev.result !== 'won' && s.phase === 'fight') finish(s, 'FLED');
+        return;
+      }
+      const e = s.enemies.find((x) => x.questId === `grti:${ev.ticketId}`);
+      if (ev.t === 'raidHp' && e && e.hp > 0) e.hp = Math.min(e.hp, ev.hp);
+      if (ev.t === 'raidKill') {
+        if (e && e.hp > 0) e.hp = 0;
+        if (ev.owner === character.id && ev.xp > 0) raidXp.current += ev.xp;
+      }
+    }) : () => {};
     tiredAt.t = -9;                                                     // luta nova: o aviso de "sem vigor" da luta anterior não vale aqui
-    if (import.meta.env.DEV) (window as unknown as { __tiquestArena?: ArenaState }).__tiquestArena = s;
+    if (import.meta.env.DEV || import.meta.env.VITE_MODO_TESTE === '1') (window as unknown as { __tiquestArena?: ArenaState }).__tiquestArena = s;
     setHud(hudOf(s));
     const renderer = new ArenaRenderer(canvas, appearance);
     const fx = new BattleVfx(fxCanvas, (p) => {
@@ -248,6 +296,11 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           if (events.length) handleEvents(events, s, renderer, fx);
           if (s.phase !== 'fight') break;
         }
+        if (raid) {
+          raidPosT.current += frame;
+          if (raidPosT.current > 0.15) { raidPosT.current = 0; raidActions.pos(s.hero.x, s.hero.y); }
+          renderer.allies = [...allies.current.values()];
+        }
         hudT += frame;
         if (hudT > 0.1) {
           hudT = 0;
@@ -266,6 +319,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
       fx.destroy();
+      offRaid();
     };
     // A arena é recriada só ao abrir ou em "lutar de novo".
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -410,6 +464,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
   }
 
   function handleEvents(events: ArenaEvent[], s: ArenaState, r: ArenaRenderer, fx: BattleVfx) {
+    // Raid: cada golpe num monstro de chamado vai para o servidor (a vida de verdade é a de lá).
+    if (raid) for (const e of events) if (e.t === 'hit' && e.target === 'enemy' && e.questId && e.amount > 0) raidActions.hit(e.questId.replace(/^grti:/, ''), e.amount);
     const sc = r.cam.scale;
     const at = (x: number, y: number) => r.toScreen(x, y);
     // Números de dano no mesmo alvo no mesmo passo viram um só (golpes em área, combos).
@@ -669,7 +725,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2 sm:pl-[calc(min(46vw,260px)+1.5rem)] sm:pr-[5.5rem]" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
           <div className="hud-frame w-full max-w-xl px-3 py-1.5">
             <div className="flex items-baseline justify-between gap-2">
-              <p className="truncate font-tome text-sm font-bold">{field ? `Campo dos Chamados · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : 'Campos de Caça'}</p>
+              <p className="truncate font-tome text-sm font-bold">{raid ? `Raid em grupo · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : field ? `Campo dos Chamados · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : 'Campos de Caça'}</p>
               <span className="shrink-0 font-tome text-xs text-gilt">+{hud.hunt.earned} pontos · restam hoje {hud.hunt.capLeft}</span>
             </div>
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Próximo ponto de habilidade" aria-valuenow={Math.round(hud.hunt.progress * 100)} aria-valuemax={100}>
@@ -819,7 +875,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
         <Overlay>
           {result.hunt ? (
             <>
-              <Ribbon win={result.res !== 'LOST'}>{result.res === 'LOST' ? 'Você caiu' : result.res === 'WON' && field ? 'Campo limpo!' : 'Encerrada'}</Ribbon>
+              <Ribbon win={result.res !== 'LOST'}>{result.res === 'LOST' ? 'Você caiu' : result.res === 'WON' && raid ? 'Raid vencida!' : result.res === 'WON' && field ? 'Campo limpo!' : 'Encerrada'}</Ribbon>
               <p className="mt-1 font-tome text-sm text-parchment/70">{result.res === 'LOST' ? 'A caçada acabou aqui.' : result.res === 'WON' && field ? 'Nenhum chamado de pé.' : 'Caçada encerrada.'}</p>
               {field && <p className="mt-2 font-tome text-2xl font-bold text-[#8affc1]">+{result.xp ?? 0} XP</p>}
               {field && <p className="text-sm text-parchment/80">{result.hunt.tickets} de {result.hunt.total ?? 0} chamados derrotados</p>}
@@ -846,7 +902,11 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
             </div>
           )}
           <p className="mt-3 text-xs text-parchment/65">
-            {result.hunt && field
+            {result.hunt && raid
+              ? raid.host === character.id
+                ? 'Raid encerrada. O XP dos seus chamados derrotados já está na sua ficha (os aliados ganham moedas e pontos de habilidade).'
+                : 'Raid encerrada. Os chamados eram de quem chamou, então o XP é dele; você leva as moedas, os itens e os pontos de habilidade.'
+              : result.hunt && field
               ? result.res === 'WON'
                 ? 'Todos os seus chamados prontos foram derrotados. O XP já está na sua ficha.'
                 : 'O XP dos chamados derrotados já está na sua ficha. Os que sobraram continuam esperando, e a cada queda o campo volta 25% mais fraco (até a metade).'
@@ -863,7 +923,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
                       : 'Treino: sem XP.'}
           </p>
           <div className="mt-4 flex justify-center gap-2">
-{!(field && result.res === 'WON') && (
+{!raid && !(field && result.res === 'WON') && (
             <button onClick={() => { setRound((r) => r + 1); setPaused(false); }} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10">
               <PxIcon name="lutar" className="h-4 w-4" /> {hunting ? 'Caçar de novo' : 'Lutar de novo'}
             </button>

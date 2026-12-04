@@ -218,6 +218,32 @@ export class ArenaRenderer {
   private heroDist = 0;
   private heroLast = { x: 0, y: 0 };
 
+  /** Raid em grupo (T93): onde estão os aliados (posição vinda do servidor). */
+  allies: { x: number; y: number; name: string }[] = [];
+
+  /** Aliado da raid: anel no chão e o nome (sem desenho novo de personagem). */
+  private ally(a: { x: number; y: number; name: string }) {
+    const g = this.g;
+    if (!g) return;
+    const sc = this.cam.scale;
+    const p = this.toScreen(a.x, a.y);
+    g.save();
+    g.strokeStyle = 'rgba(138, 255, 193, 0.9)';
+    g.fillStyle = 'rgba(138, 255, 193, 0.18)';
+    g.lineWidth = Math.max(2, sc * 0.06);
+    g.beginPath();
+    g.ellipse(p.x, p.y, sc * 0.42, sc * 0.2, 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.font = `${Math.round(sc * 0.32)}px "Jersey 15", sans-serif`;
+    g.textAlign = 'center';
+    g.fillStyle = '#000';
+    g.fillText(a.name, p.x + 1, p.y - sc * 0.55 + 1);
+    g.fillStyle = '#8affc1';
+    g.fillText(a.name, p.x, p.y - sc * 0.55);
+    g.restore();
+  }
+
   render(s: ArenaState, now: number) {
     this.lastNow = now;
     const g = this.g;
@@ -327,6 +353,7 @@ export class ArenaRenderer {
     for (const k of this.corpses) list.push({ y: k.y - 0.2, draw: () => this.corpse(k, s.t) });
     for (const m of s.summons) list.push({ y: m.y, draw: () => this.summon(m, s, now) });
     list.push({ y: s.hero.y, draw: () => this.hero(s, now) });
+    for (const a of this.allies) list.push({ y: a.y, draw: () => this.ally(a) });
     list.sort((a, b) => a.y - b.y);
     for (const d of list) d.draw();
 

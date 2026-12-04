@@ -10,6 +10,16 @@ import { flushSave } from './sync';
  * o jogo salva e recarrega sozinho.
  */
 export type LivePeer = LiveSpot & { id: string };
+
+/** Raid em grupo (T93): monstro (chamado do dono) com a vida guardada no servidor. */
+export type RaidMonster = { ticketId: string; questId: string; title: string; region: string; points: number; difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'BOSS'; xp: number; maxHp: number; hp: number; dead: boolean };
+export type RaidInfo = { raidId: string; host: string; state: 'lobby' | 'fight' | 'done'; members: string[]; monsters: RaidMonster[] };
+export type RaidEvent =
+  | { t: 'raidHp'; ticketId: string; hp: number; maxHp: number; by: string }
+  | { t: 'raidKill'; ticketId: string; by: string; owner: string; xp: number }
+  | { t: 'raidPos'; id: string; x: number; y: number }
+  | { t: 'raidEnd'; raidId: string; result: 'won' | 'cancelled' | 'abandoned' };
+
 type LiveState = {
   connected: boolean;
   online: Record<string, LivePeer>;
@@ -19,9 +29,28 @@ type LiveState = {
   reloading: boolean;
   /** O mesmo herói foi aberto em outra aba (esta sai da vila). */
   elsewhere: boolean;
+  /** Convites de raid abertos (de outros heróis). */
+  invites: Record<string, RaidInfo>;
+  /** Raid em que estou (saguão ou luta). */
+  raid: RaidInfo | null;
+  raidError: string | null;
 };
 
-export const useLive = create<LiveState>(() => ({ connected: false, online: {}, maintenanceAt: null, reloading: false, elsewhere: false }));
+export const useLive = create<LiveState>(() => ({ connected: false, online: {}, maintenanceAt: null, reloading: false, elsewhere: false, invites: {}, raid: null, raidError: null }));
+
+const raidListeners = new Set<(e: RaidEvent) => void>();
+/** A arena da raid escuta vida, abates, aliados e fim. */
+export const onRaidEvent = (fn: (e: RaidEvent) => void) => { raidListeners.add(fn); return () => void raidListeners.delete(fn); };
+
+export const raidActions = {
+  create: (tickets: string[]) => { useLive.setState({ raidError: null }); send({ t: 'raidCreate', tickets }); },
+  join: (raidId: string) => { useLive.setState({ raidError: null }); send({ t: 'raidJoin', raidId }); },
+  leave: () => { send({ t: 'raidLeave' }); useLive.setState({ raid: null }); },
+  start: () => send({ t: 'raidStart' }),
+  hit: (ticketId: string, amount: number) => send({ t: 'raidHit', ticketId, amount: Math.max(1, Math.min(2000, Math.round(amount))) }),
+  pos: (x: number, y: number) => send({ t: 'raidPos', x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }),
+  dismissInvite: (raidId: string) => useLive.setState((s) => { const invites = { ...s.invites }; delete invites[raidId]; return { invites }; }),
+};
 
 const BUILD_ID = import.meta.env.VITE_BUILD_ID ?? '';
 let ws: WebSocket | null = null;
@@ -80,7 +109,9 @@ async function connect() {
       if (BUILD_ID && m.version && m.version !== 'dev' && m.version !== BUILD_ID) return reloadForNewVersion(String(m.version));
       const online: Record<string, LivePeer> = {};
       for (const p of (m.online as LivePeer[]) ?? []) online[p.id] = p;
-      useLive.setState({ online, maintenanceAt: typeof m.maintenance === 'number' ? Date.now() + m.maintenance * 1000 : null });
+      const invites: Record<string, RaidInfo> = {};
+      for (const r of (m.raids as RaidInfo[]) ?? []) if (r.host !== m.you) invites[r.raidId] = r;
+      useLive.setState({ online, invites, maintenanceAt: typeof m.maintenance === 'number' ? Date.now() + m.maintenance * 1000 : null });
     } else if (m.t === 'join' || m.t === 'pos') {
       const p = { id: String(m.id), x: Number(m.x), y: Number(m.y), f: m.f as LiveSpot['f'] };
       useLive.setState((s) => ({ online: { ...s.online, [p.id]: p } }));
@@ -91,13 +122,26 @@ async function connect() {
         delete online[String(m.id)];
         return { online };
       });
+    } else if (m.t === 'raidInvite' || m.t === 'raidUpdate') {
+      const r = m.raid as RaidInfo;
+      if (useLive.getState().raid?.raidId !== r.raidId) useLive.setState((s) => ({ invites: m.t === 'raidUpdate' && !s.invites[r.raidId] ? s.invites : { ...s.invites, [r.raidId]: r } }));
+    } else if (m.t === 'raidGone') {
+      raidActions.dismissInvite(String(m.raidId));
+    } else if (m.t === 'raidLobby' || m.t === 'raidStart' || m.t === 'raidMembers') {
+      const r = m.raid as RaidInfo;
+      useLive.setState((s) => { const invites = { ...s.invites }; delete invites[r.raidId]; return { raid: r, invites }; });
+    } else if (m.t === 'raidError') {
+      useLive.setState({ raidError: String(m.error) });
+    } else if (m.t === 'raidHp' || m.t === 'raidKill' || m.t === 'raidPos' || m.t === 'raidEnd') {
+      if (m.t === 'raidEnd') useLive.setState({ raid: null });
+      raidListeners.forEach((fn) => fn(m as unknown as RaidEvent));
     } else if (m.t === 'maintenance') {
       useLive.setState({ maintenanceAt: Date.now() + Number(m.seconds) * 1000 });
     }
   };
   ws.onclose = (ev) => {
     ws = null;
-    useLive.setState({ connected: false, online: {} });
+    useLive.setState({ connected: false, online: {}, invites: {} });
     if (ev.code === 4004) return useLive.setState({ elsewhere: true });   // outra aba assumiu
     // Recusado (herói ainda sendo criado, token renovando): tenta de novo com calma.
     if (ev.code === 4003) retry = Math.max(retry, 5000);
