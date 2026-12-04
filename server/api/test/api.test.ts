@@ -172,9 +172,9 @@ describe('mês, caça e provas', () => {
     expect((await call('GET', '/api/months', 'tok_isa')).json()[0].points).toBe(20);
   });
 
-  it('caça: o limite diário de 30 pontos vale no servidor', async () => {
-    expect((await call('POST', '/api/hunt', 'tok_fel', { points: 25, progress: 0.4 })).json().awarded).toBe(25);
-    expect((await call('POST', '/api/hunt', 'tok_fel', { points: 25, progress: 0.5 })).json()).toMatchObject({ awarded: 5, usedToday: 30 });
+  it('caça: o limite diário (12 pontos, T95) vale no servidor', async () => {
+    expect((await call('POST', '/api/hunt', 'tok_fel', { points: 10, progress: 0.4 })).json().awarded).toBe(10);
+    expect((await call('POST', '/api/hunt', 'tok_fel', { points: 10, progress: 0.5 })).json()).toMatchObject({ awarded: 2, usedToday: 12 });
     expect((await call('POST', '/api/hunt', 'tok_fel', { points: 99, progress: 0.5 })).statusCode).toBe(400);
   });
 

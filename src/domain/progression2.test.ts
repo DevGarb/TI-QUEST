@@ -120,12 +120,12 @@ describe('caça', () => {
     expect(s.hunt!.earned).toBeLessThanOrEqual(3);
   });
 
-  it('ritmo: ~2–4 pontos por minuto (limite de 30/dia sai em 10–15 min)', () => {
+  it('ritmo (T95): ~0,3–1 ponto por minuto para quem joga bem (12/dia em ~25–30 min)', () => {
     for (const cls of ['arquimago', 'cavaleiro_hardware'] as const) {
       const s = hunter(createHunt({ character: char(cls), level: 3, capLeft: 999, seed: 7 }), 300);
       const perMin = s.hunt!.earned / (s.t / 60);
-      expect(perMin, cls).toBeGreaterThan(1.5);
-      expect(perMin, cls).toBeLessThan(5);
+      expect(perMin, cls).toBeGreaterThan(0.3);
+      expect(perMin, cls).toBeLessThan(1);
     }
   }, 60000);
 });

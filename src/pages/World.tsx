@@ -633,8 +633,8 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: () =>
         Atrás da Masmorra ficam os Campos de Caça: monstros comuns reaparecem sem parar e elites surgem de tempos em tempos. Nenhum monstro ataca sozinho: só reage quem você atacar. Aqui você treina e ganha pontos de habilidade; os seus chamados ficam na ponte da Torre.
       </p>
       <ul className="space-y-1 text-sm text-parchment/80">
-        <li>• Cada monstro comum enche {Math.round(HUNT_RULES.commonProgress * 100)}% da barra de habilidade (~{Math.ceil(1 / HUNT_RULES.commonProgress)} abates = 1 ponto), com {Math.round(HUNT_RULES.luckyChance * 100)}% de chance de ponto extra.</li>
-        <li>• Elite: 1 ponto.</li>
+        <li>• Cada monstro comum enche {Math.round(HUNT_RULES.commonProgress * 100)}% da barra de habilidade (~{Math.ceil(1 / HUNT_RULES.commonProgress)} abates = 1 ponto), com {(HUNT_RULES.luckyChance * 100).toLocaleString('pt-BR')}% de chance de ponto extra.</li>
+        <li>• Elite: meia barra.</li>
         <li>• Limite diário: {HUNT_RULES.dailyCap} pontos. Depois disso a caça vale moedas e itens.</li>
       </ul>
       <p className="font-tome text-sm text-gilt">Hoje: {used}/{HUNT_RULES.dailyCap} pontos</p>

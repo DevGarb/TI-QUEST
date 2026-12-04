@@ -24,7 +24,8 @@ import { ArenaRenderer } from '../game/arenaRenderer';
 import { BattleVfx } from '../game/battleVfx';
 import { allExams, useGame, walletOf } from '../store/gameStore';
 import { insigniaBonus } from '../domain/quiz';
-import { onRaidEvent, raidActions, type RaidInfo } from '../server/live';
+import { onRaidEvent, raidActions, useLive, type RaidInfo } from '../server/live';
+import { saveInterrupted } from '../server/interrupted';
 
 export type ArenaResult = 'WON' | 'LOST' | 'FLED';
 
@@ -141,6 +142,9 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
   const raidOpen = useRef(false);
   const raidPosT = useRef(0);
   const allies = useRef(new Map<string, { x: number; y: number; name: string }>());
+  // Atualização do servidor (T96): perto do fim da contagem, a luta é encerrada e tudo o que foi ganho é guardado.
+  const interrupted = useRef(false);
+  const maintenanceAt = useLive((st) => st.maintenanceAt);
   const [joyView, setJoyView] = useState<{ ox: number; oy: number; x: number; y: number } | null>(null);
 
   pausedRef.current = paused || !!result;
@@ -169,6 +173,10 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
         }
         settleLoot(character.id, loot, s.used);
         const hu = s.hunt;
+        if (interrupted.current) saveInterrupted({
+          where: raid ? 'raid' : hu.field ? 'Campo dos Chamados' : 'caça', gold: loot.gold, items: loot.items,
+          skillPoints: hu.earned, xp, kills: hu.kills.common + hu.kills.elite + hu.kills.ticket,
+        });
         window.setTimeout(() => setResult({ res, loot, daily, xp, hunt: { earned: hu.earned, kills: hu.kills.common, elites: hu.kills.elite, tickets: hu.kills.ticket, total: hu.field?.total } }), res === 'FLED' ? 0 : 900);
         return;
       }
@@ -188,11 +196,25 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
         settleLoot(character.id, loot, s.used);
       }
       if (quest) recordBattle({ characterId: character.id, questId: quest.id, result: res, turns: Math.round(s.t), practice });
+      if (interrupted.current && !practice) saveInterrupted({ where: 'Torre do Arauto', gold: loot.gold, items: loot.items, skillPoints: 0, xp, kills: 0 });
       if (res === 'FLED') onExit('FLED');
       else window.setTimeout(() => setResult({ res, loot, daily, xp }), 900);
     },
     [practice, claimDailyReward, character.id, quest, settleLoot, recordBattle, onExit, addHuntPoints, ticket, claimTicketXp, monster?.difficulty, raid],
   );
+
+  // Atualização chegando: 2 s antes do fim da contagem, encerra a luta contabilizando tudo (fica no servidor).
+  useEffect(() => {
+    if (!maintenanceAt) return;
+    const t = window.setTimeout(() => {
+      const st = stateRef.current;
+      if (st && st.phase === 'fight' && !ended.current) {
+        interrupted.current = true;
+        finish(st, 'FLED');
+      }
+    }, Math.max(0, maintenanceAt - Date.now() - 2000));
+    return () => window.clearTimeout(t);
+  }, [maintenanceAt, finish]);
 
   // Laço do jogo
   /** Chamados ainda prontos (relido a cada rodada, para não repetir os já coletados). */

@@ -81,10 +81,18 @@ export function scaleEffect(fx: PowerEffect, lvl: number, mult: number): PowerEf
  * Cada abate comum enche 15% da barra (~7 abates = 1 ponto) e tem 5% de chance de ponto extra na hora.
  * Elite = 1 ponto; chamado = 2. Calibrado com o caçador automático para ~2–3 pontos/min (limite diário 30).
  */
+/**
+ * Ritmo dos pontos de habilidade na caça (T95). Meta: ~0,5 ponto por minuto para quem joga bem (o robô de testes
+ * mata 12–18 comuns por minuto), 12 por dia (~25–30 min de caça). Uma habilidade no nível 10 (21 pontos) leva
+ * ~2 dias; as quatro, ~7 dias de quem farma todo dia.
+ */
 export const HUNT_RULES = {
-  commonProgress: 0.15,
-  luckyChance: 0.05,
-  elitePoints: 1,
+  /** Barra por monstro comum (~33 abates = 1 ponto). */
+  commonProgress: 0.03,
+  /** Chance de um ponto extra na hora, por abate de comum. */
+  luckyChance: 0.005,
+  /** Elite: meia barra. */
+  eliteProgress: 0.5,
   ticketPoints: 2,
-  dailyCap: 30,
+  dailyCap: 12,
 } as const;

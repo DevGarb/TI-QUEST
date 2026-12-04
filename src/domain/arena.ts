@@ -121,6 +121,8 @@ export type HeroState = {
   shieldMax: number;
   reflect: number;
   aim: Vec;
+  /** Ponto mirado agora (clique ou monstro mais próximo): onde o frasco cai. */
+  aimAt: Vec;
   dir: Dir;
   moving: boolean;
   attackCd: number;
@@ -276,6 +278,8 @@ export type Projectile = {
   homing: boolean;
   hit: string[];
   explode?: number;
+  /** Arremessado em arco (frasco): passa por cima de quem está no caminho e só explode onde cai. */
+  lob?: boolean;
   dot?: { dps: number; secs: number };
   slow?: { mult: number; secs: number };
   root?: number;
@@ -466,6 +470,7 @@ export function createArena(opts: {
       shieldMax: 0,
       reflect: 0,
       aim: { x: 1, y: 0 },
+      aimAt: { x: 0, y: 0 },
       dir: 'right',
       moving: false,
       attackCd: 0,
@@ -787,9 +792,13 @@ function releaseAttack(s: ArenaState) {
     }
   } else {
     const speed = w.projectile === 'flecha' || w.projectile === 'virote' ? 13 : 10;
+    // Frasco: cai no ponto mirado (até o alcance da arma), sem colidir no caminho, e explode lá.
+    const lob = w.projectile === 'frasco';
+    const throwDist = lob ? clamp(Math.hypot(h.aimAt.x - h.x, h.aimAt.y - h.y), 1.2, w.reach) : w.reach;
     s.projectiles.push({
       id: id(s), owner: 'hero', kind: w.projectile ?? 'orbe', color: cls.hex, x: h.x + d.x * 0.4, y: h.y + d.y * 0.4 - 0.3,
-      vx: d.x * speed, vy: d.y * speed, r: finisher ? 0.34 : 0.22, life: w.reach / speed, damage: w.damage * c.mult * h.basicMult, element: cls.element,
+      vx: d.x * speed, vy: d.y * speed, r: finisher ? 0.34 : 0.22, life: throwDist / speed, damage: w.damage * c.mult * h.basicMult, element: cls.element,
+      ...(lob ? { lob: true } : {}),
       pierce: finisher || (w.epic && (w.id === 'arco_longo' || w.id === 'besta')), homing: false, hit: [],
       ...(w.projectile === 'frasco' ? { explode: (finisher ? 1.6 : 1.1) + (w.epic ? 0.5 : 0) } : {}),
       ...(w.epic && w.id === 'cajado' ? { explode: 0.9 } : {}),
@@ -1394,13 +1403,16 @@ function huntReward(s: ArenaState, e: EnemyState) {
   const hu = s.hunt!;
   let points = 0;
   let lucky = false;
-  if (e.kind === 'common') {
-    hu.kills.common += 1;
-    hu.progress += HUNT_RULES.commonProgress;
-    if (hu.progress >= 1 - 1e-9) {
+  const fill = (amount: number) => {
+    hu.progress += amount;
+    while (hu.progress >= 1 - 1e-9) {
       hu.progress -= 1;
       points += 1;
     }
+  };
+  if (e.kind === 'common') {
+    hu.kills.common += 1;
+    fill(HUNT_RULES.commonProgress);
     if (rand(s) < HUNT_RULES.luckyChance) {
       points += 1;
       lucky = true;
@@ -1422,7 +1434,7 @@ function huntReward(s: ArenaState, e: EnemyState) {
       }
     } else {
       hu.kills.elite += 1;
-      points += HUNT_RULES.elitePoints;
+      fill(HUNT_RULES.eliteProgress);
     }
   }
   if (points <= 0) return;
@@ -1557,6 +1569,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
 
   // Mira
   const target = aimPoint(s, input);
+  h.aimAt = target;
   const ad = norm({ x: target.x - h.x, y: target.y - h.y });
   if (len(ad) > 0) h.aim = ad;
   const busy = h.anim.name !== 'none' && h.anim.name !== 'hurt' && s.t < h.anim.start + h.anim.dur;
@@ -1599,6 +1612,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
     p.life -= dt;
     if (p.owner === 'hero') {
       for (const e of [...s.enemies]) {
+        if (p.lob) break;                                                 // frasco no ar: só explode ao cair
         if (e.hp <= 0 || p.hit.includes(e.id) || dist(p, e) > e.r + p.r) continue;
         p.hit.push(e.id);
         if (p.explode) {

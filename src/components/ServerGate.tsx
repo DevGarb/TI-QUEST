@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { signIn, signOut, signedEmail, accessToken } from '../server/auth';
 import { onSyncError, startServerSync } from '../server/sync';
 import { startLive, useLive } from '../server/live';
+import { takeInterrupted, type InterruptedSummary } from '../server/interrupted';
+import { ITEMS, type ItemId } from '../domain/items';
 import { useGame } from '../store/gameStore';
 
 type Phase = 'checking' | 'login' | 'loading' | 'ready' | 'offline';
@@ -51,6 +53,7 @@ export function ServerGate({ children }: { children: ReactNode }) {
       <>
         {children}
         <LiveNotices />
+        <InterruptedSummaryModal />
         {warn && (
           <div role="alert" className="fixed inset-x-0 top-2 z-[60] mx-auto w-fit max-w-[92vw] rounded border border-[#ff9f6b]/70 bg-black/85 px-4 py-2 text-sm text-[#ffcfb0]">
             Não deu para salvar no servidor: {warn}. O jogo recarregou a versão do servidor.
@@ -150,9 +153,55 @@ function LiveNotices() {
       : 'Atualizando o TI QUEST… o jogo volta sozinho em instantes.';
   }
   if (!text) return null;
+  // Contagem no fim (ou versão nova chegando): tela cheia, ninguém começa nada novo; o progresso já está salvo.
+  if (reloading || (at && at - now <= 0)) {
+    return (
+      <div role="status" aria-live="polite" className="fixed inset-0 z-[80] grid place-items-center bg-black/80 p-4">
+        <div className="hud-frame max-w-md px-6 py-5 text-center">
+          <p className="px-title font-tome text-xl text-gilt">{reloading ? 'Versão nova no ar!' : 'Atualizando o TI QUEST'}</p>
+          <p className="mt-2 text-sm text-parchment/85">Seu progresso está salvo. O jogo volta sozinho em instantes, na vila.</p>
+        </div>
+      </div>
+    );
+  }
   return (
     <div role="status" aria-live="polite" className="hud-frame fixed inset-x-0 top-2 z-[70] mx-auto w-fit max-w-[92vw] px-4 py-2 text-center font-tome text-sm text-gilt">
       {text}
+    </div>
+  );
+}
+
+const WHERE_TEXT: Record<InterruptedSummary['where'], string> = {
+  'caça': 'na caça', 'Campo dos Chamados': 'no Campo dos Chamados', raid: 'numa raid', 'Torre do Arauto': 'na Torre do Arauto',
+};
+
+/** Voltou depois de uma atualização que interrompeu a luta: mostra o que foi garantido (T96). */
+function InterruptedSummaryModal() {
+  const [sum, setSum] = useState<InterruptedSummary | null>(null);
+  const maintenanceAt = useLive((s) => s.maintenanceAt);
+  // Na volta: depois de recarregar (versão nova) ou quando a atualização termina sem precisar recarregar.
+  useEffect(() => { if (!maintenanceAt) setSum((cur) => cur ?? takeInterrupted()); }, [maintenanceAt]);
+  if (!sum) return null;
+  const items = Object.entries(sum.items).filter(([, n]) => n > 0);
+  return (
+    <div className="fixed inset-0 z-[75] grid place-items-center bg-black/60 p-4" role="dialog" aria-label="Progresso garantido">
+      <div className="hud-frame w-full max-w-md px-6 py-5">
+        <p className="px-title font-tome text-xl text-gilt">Progresso garantido</p>
+        <p className="mt-2 text-sm text-parchment/85">
+          O TI QUEST foi atualizado enquanto você estava {WHERE_TEXT[sum.where]}. A luta foi encerrada e tudo o que você conquistou ficou salvo:
+        </p>
+        <ul className="mt-3 space-y-1 text-sm">
+          {sum.xp > 0 && <li className="text-[#8affc1]">+{sum.xp} XP de chamados</li>}
+          {sum.skillPoints > 0 && <li className="text-gilt">+{sum.skillPoints} ponto(s) de habilidade</li>}
+          {sum.gold > 0 && <li className="text-[#ffd36b]">+{sum.gold} moedas</li>}
+          {items.map(([id, n]) => <li key={id}>+{n} {ITEMS[id as ItemId]?.name ?? id}</li>)}
+          {sum.kills > 0 && <li className="text-parchment/70">{sum.kills} monstro(s) derrotado(s)</li>}
+          {!sum.xp && !sum.skillPoints && !sum.gold && items.length === 0 && <li className="text-parchment/70">Nada de novo nessa luta, mas nada foi perdido.</li>}
+        </ul>
+        <div className="mt-4 flex justify-end">
+          <button onClick={() => setSum(null)} className="px-btn px-4 py-1.5 text-sm">Continuar</button>
+        </div>
+      </div>
     </div>
   );
 }
