@@ -32,7 +32,7 @@ async function tokenRequest(grant: 'password' | 'refresh_token', body: object): 
   const r = await fetch(`${c.grtiUrl}/auth/v1/token?grant_type=${grant}`, {
     method: 'POST', headers: { apikey: c.grtiAnonKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
-  if (!r.ok) throw new Error(r.status === 400 ? 'E-mail ou senha incorretos.' : 'Não foi possível entrar agora.');
+  if (!r.ok) throw new Error(r.status === 400 ? 'Usuário ou senha incorretos.' : 'Não foi possível entrar agora.');
   return (await r.json()) as TokenResponse;
 }
 
@@ -42,8 +42,19 @@ const store = (t: TokenResponse, email: string) => {
   return s;
 };
 
-export async function signIn(email: string, password: string) {
-  return store(await tokenRequest('password', { email: email.trim(), password }), email.trim());
+/**
+ * O GRTI entra com o USUÁRIO (ex.: gabriel.porto) e, por baixo, usa o e-mail interno `usuario@grti.local`
+ * (src/contexts/AuthContext.tsx do GRTI). Aqui é igual: usuário vira esse e-mail; quem digitar um e-mail completo
+ * também entra.
+ */
+export function grtiLoginEmail(login: string): string {
+  const u = login.toLowerCase().trim();
+  return u.includes('@') ? u : `${u}@grti.local`;
+}
+
+export async function signIn(login: string, password: string) {
+  const email = grtiLoginEmail(login);
+  return store(await tokenRequest('password', { email, password }), email);
 }
 
 let refreshing: Promise<Session | null> | null = null;

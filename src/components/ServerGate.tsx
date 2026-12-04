@@ -79,7 +79,7 @@ function Center({ children }: { children: ReactNode }) {
 }
 
 function LoginScreen({ onDone }: { onDone: () => void }) {
-  const [email, setEmail] = useState(signedEmail() ?? '');
+  const [email, setEmail] = useState((signedEmail() ?? '').replace(/@grti\.local$/, ''));
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,11 +102,11 @@ function LoginScreen({ onDone }: { onDone: () => void }) {
   return (
     <Center>
       <h1 className="px-title font-tome text-2xl text-gilt">TI QUEST</h1>
-      <p className="mt-2 text-sm text-parchment/80">Entre com a sua conta do GRTI.</p>
+      <p className="mt-2 text-sm text-parchment/80">Entre com o mesmo usuário e senha do GRTI.</p>
       <form onSubmit={(e) => void submit(e)} className="mt-4 space-y-3 text-left">
         <label className="block text-sm">
-          E-mail
-          <input type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)}
+          Usuário do GRTI
+          <input type="text" required autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="ex.: gabriel.porto" value={email} onChange={(e) => setEmail(e.target.value)}
             className="mt-1 w-full rounded border border-gilt/40 bg-black/40 px-3 py-2 text-parchment outline-none focus:border-gilt" />
         </label>
         <label className="block text-sm">
