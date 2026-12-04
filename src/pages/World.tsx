@@ -27,6 +27,9 @@ import { armoryOf, gearOf, TEST_MODE, walletOf } from '../store/gameStore';
 import { AttributesPanel, ExamsSection, MonthCheckin, RespecSection, SkillsPanel } from './ProgressPanels';
 import { HUNT_RULES } from '../domain/skills';
 import { allExams } from '../store/gameStore';
+import { SERVER_MODE } from '../server/config';
+import { useLive } from '../server/live';
+import type { LiveHero } from '../game/bus';
 import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
 import GearSection from './GearPanel';
@@ -131,7 +134,8 @@ function WorldScreen() {
   const [worldData] = useState<WorldData>(() => ({
     map: buildVillage(),
     player: { id: active.id, name: active.employeeDisplayName, classId: active.classId, appearance: { ...(active.appearance ?? CLASS_LOOK[active.classId]), gear: gearOf(gearState, active.id).equipped } },
-    npcs: characters
+    // Modo servidor (T92): a vila mostra só quem está online, ao vivo. Demonstração: colegas passeando sozinhos.
+    npcs: SERVER_MODE ? [] : characters
       .filter((c) => c.id !== active.id && c.isActive)
       .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: heroLevel(ledger, publicLevels, c.id), appearance: { ...(c.appearance ?? CLASS_LOOK[c.classId]), gear: gearOf(gearState, c.id).equipped } })),
     mobs: worldMobs,
@@ -149,6 +153,26 @@ function WorldScreen() {
     if (firstMobs.current) { firstMobs.current = false; return; }
     gameBus.emit('mobs', worldMobs);
   }, [worldMobs]);
+
+  // Vila ao vivo (T92): quem está online vira herói no mapa. Muda a lista só quando alguém entra ou sai;
+  // os passos vão direto para a vila (livePos).
+  const liveOnline = useLive((s) => s.online);
+  const rosterKey = Object.keys(liveOnline).filter((id) => id !== active.id).sort().join(',');
+  const roster = useMemo<LiveHero[]>(() => {
+    if (!SERVER_MODE) return [];
+    return rosterKey ? rosterKey.split(',').flatMap((id) => {
+      const c = characters.find((x) => x.id === id);
+      const p = useLive.getState().online[id];
+      if (!c || !p) return [];
+      return [{ ...p, name: c.employeeDisplayName, classId: c.classId, level: heroLevel(ledger, publicLevels, c.id),
+        appearance: { ...(c.appearance ?? CLASS_LOOK[c.classId]), gear: gearOf(gearState, c.id).equipped } }];
+    }) : [];
+  }, [rosterKey, characters, ledger, publicLevels, gearState]);
+  useEffect(() => {
+    if (!SERVER_MODE) return;
+    gameBus.emit('liveRoster', roster);
+    return gameBus.on('villageReady', () => gameBus.emit('liveRoster', roster));
+  }, [roster]);
 
   const paused = panel !== null || dialog !== null || battle !== null || exam !== null;
   const startBattle = useCallback((questId: string, practice: boolean) => {
@@ -267,6 +291,7 @@ function WorldScreen() {
         <div className="flex max-w-[62%] shrink-0 flex-wrap items-start justify-end gap-2 sm:max-w-none">
         {TEST_MODE && <span className="hud-frame px-2 py-1 font-tome text-xs font-bold uppercase tracking-widest text-[#ff9f43]" title="Versão de teste: 9.999 moedas e raridade livre no Ferreiro">Modo teste</span>}
         <SoundToggle className="pointer-events-auto" />
+        {SERVER_MODE && <LiveCount meId={active.id} />}
         <div className="hud-frame px-3 py-2 text-right">
           {/* Em tela de celular sobra só o relógio: o nome da temporada espremia o painel do herói */}
           <p className="hidden font-tome text-xs font-bold uppercase tracking-widest text-gilt sm:block">Season 1</p>
@@ -907,5 +932,17 @@ function PowerBar({ classId, level }: { classId: Parameters<typeof powersOf>[0];
         })}
       </div>
     </>
+  );
+}
+
+/** Quantos heróis estão na vila agora (vila ao vivo, T92). */
+function LiveCount({ meId }: { meId: string }) {
+  const n = useLive((s) => Object.keys(s.online).filter((id) => id !== meId).length);
+  const connected = useLive((s) => s.connected);
+  return (
+    <div className="hud-frame px-3 py-2 text-right" title={connected ? 'Heróis online na vila agora' : 'Reconectando à vila…'}>
+      <p className="font-tome text-xs font-bold uppercase tracking-widest text-gilt">{connected ? `${n + 1} online` : 'Reconectando'}</p>
+      <p className="hidden text-xs text-parchment/80 sm:block">{connected ? (n ? `você + ${n}` : 'só você') : 'vila ao vivo'}</p>
+    </div>
   );
 }

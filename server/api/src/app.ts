@@ -12,13 +12,17 @@ import { CommandError, runCommand } from './commands.js';
 import { buildState, characterOf } from './state.js';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
+import { timingSafeEqual } from 'node:crypto';
+import fastifyWebsocket from '@fastify/websocket';
+import type { LiveHub } from './live.js';
 
 declare module 'fastify' {
   interface FastifyRequest { actor: Actor | null; rawBody?: string }
 }
 
 export type Deps = {
-  db: Db; auth: AuthVerifier; hub?: RealtimeHub; logger?: boolean;
+  db: Db; auth: AuthVerifier; hub?: RealtimeHub; live?: LiveHub; logger?: boolean;
+  deployToken?: string;
   config: Pick<Config, 'GRTI_EVENTS_SECRET' | 'CORS_ORIGINS' | 'TRUST_PROXY' | 'LOG_LEVEL'> & Partial<Pick<Config, 'GRTI_SUPABASE_URL' | 'GRTI_SUPABASE_ANON_KEY'>>;
   /** Pasta com o jogo já construído (vite build). Servida na mesma origem da API: sem CORS. */
   publicDir?: string;
@@ -145,6 +149,26 @@ export async function buildApp(deps: Deps) {
     await db.query(`insert into saves (character_id, data) values ($1, $2)
                     on conflict (character_id) do update set data = excluded.data, updated_at = now()`, [me, JSON.stringify(data)]);
     return { ok: true };
+  });
+
+  // ───────────── vila ao vivo e aviso de atualização (T92) ─────────────
+  await app.register(fastifyWebsocket, { options: { maxPayload: 4096 } });
+  app.get('/api/live', { websocket: true }, (socket) => {
+    if (!deps.live) return socket.close(1013, 'indisponível');
+    deps.live.accept(socket);
+  });
+  app.get('/api/version', async () => ({ version: deps.live?.version ?? 'dev', online: deps.live?.online.length ?? 0 }));
+
+  // Chamado pelo deploy.sh (de dentro do container): todo mundo vê a contagem regressiva antes da atualização.
+  app.post('/api/admin/maintenance', async (req, reply) => {
+    const token = String(req.headers['x-deploy-token'] ?? '');
+    const want = deps.deployToken ?? '';
+    const ok = want.length > 0 && token.length === want.length && timingSafeEqual(Buffer.from(token), Buffer.from(want));
+    if (!ok) return reply.status(404).send({ error: 'não encontrado' });
+    const { seconds } = parse(z.object({ seconds: z.number().int().min(5).max(900) }), req.body);
+    deps.live?.announceMaintenance(seconds);
+    hub?.broadcastAll('maintenance', { seconds });
+    return { ok: true, seconds, online: deps.live?.online.length ?? 0 };
   });
 
   // ───────────── sessão e herói ─────────────

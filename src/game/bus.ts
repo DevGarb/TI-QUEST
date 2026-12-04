@@ -26,7 +26,19 @@ type Events = {
   padInteract: null;
   /** React → jogo: aparência nova do herói (equipou ou tirou uma peça no Ferreiro). */
   look: Appearance;
+  /** Jogo → React (vila ao vivo, T92): o herói deu um passo ou virou. */
+  heroMoved: LiveSpot;
+  /** Jogo → React: a vila acabou de montar (pede a lista de quem está online). */
+  villageReady: null;
+  /** React → jogo: quem está online agora (entra quem chegou, sai quem saiu). */
+  liveRoster: LiveHero[];
+  /** React → jogo: um colega online andou. */
+  livePos: LiveSpot & { id: string };
 };
+
+export type LiveSpot = { x: number; y: number; f: 'up' | 'down' | 'left' | 'right' };
+/** Colega online na vila: o que aparece (nome, nível, visual) e onde está. */
+export type LiveHero = LiveSpot & { id: string; name: string; classId: string; level: number; appearance?: Appearance };
 
 type Handler<T> = (payload: T) => void;
 

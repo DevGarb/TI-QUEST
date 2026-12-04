@@ -6,9 +6,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BloomEffect, EffectComposer, EffectPass, RenderPass, VignetteEffect, type TiltShiftEffect, type Effect } from 'postprocessing';
-import { gameBus, type InteractTarget } from './bus';
+import { gameBus, type InteractTarget, type LiveHero } from './bus';
 import { GridWorld, type Target } from './gridWorld';
-import { TILE, type FacingDir, type Pos, type Structure } from './villageMap';
+import { TILE, isWalkable, type FacingDir, type Pos, type Structure } from './villageMap';
 import type { WorldData, WorldMob } from './types';
 import type { Appearance } from '../domain/appearance';
 import { LPC_COLS, LPC_H, LPC_ROWS, LPC_W, composeSheet } from './lpcComposer';
@@ -151,6 +151,8 @@ export class Village3D {
     this.camTarget.set(p.x + 0.5, 0, p.y + 0.5);
     this.world.onPlayerChange = () => this.updateHint();
     this.world.onArrive = (pos) => this.emitInteract(pos);
+    this.emitHeroMoved();
+    queueMicrotask(() => gameBus.emit('villageReady', null));
     this.disposers.push(gameBus.on('cast', ({ color }) => this.castPower(color)));
     // Só no modo de teste: atalho para fotografar a vila (teletransporta o herói para uma casa livre)
     if (import.meta.env.VITE_MODO_TESTE === '1') {
@@ -723,7 +725,7 @@ export class Village3D {
     this.world.add({ id: PLAYER, kind: 'player', pos: { ...map.spawn }, speed: 4.5 });
     if (import.meta.env.DEV) (window as unknown as { __tiquestTeleport?: (x: number, y: number) => void }).__tiquestTeleport = (x, y) => { const e = this.world.get(PLAYER); if (e) e.pos = { x, y }; };
     // Herói com aparência LPC: a folha é montada no navegador e desenhada quando fica pronta.
-    const look = (appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => {
+    const look = (this.look = (appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => {
       const kind = id === PLAYER ? 'player' : 'npc';
       if (!appearance) {
         addView(id, kind, sheet(classId, () => makeCharacterSheet(CLASS_PALETTES[classId] ?? CLASS_PALETTES.default!)), 3, 4, 1.25 * CHAR_SCALE, label);
@@ -745,7 +747,7 @@ export class Village3D {
       void paint(appearance);
       // O herói troca de visual na hora ao equipar ou tirar uma peça no Ferreiro.
       if (id === PLAYER) this.disposers.push(gameBus.on('look', (a) => void paint(a)));
-    };
+    });
     look(player.appearance, player.classId, undefined, PLAYER);
 
     for (const [i, npc] of npcs.entries()) {
@@ -761,6 +763,39 @@ export class Village3D {
     mobs.forEach((mob, i) => this.spawnMob(mob, i));
     // Chamado pontuado no GRTI (webhook → Realtime) entra na ponte sem recarregar a vila.
     this.disposers.push(gameBus.on('mobs', (list) => this.syncMobs(list)));
+    // Vila ao vivo (T92): colegas online entram, andam e saem conforme o servidor.
+    this.disposers.push(gameBus.on('liveRoster', (list) => this.syncRemote(list)));
+    this.disposers.push(gameBus.on('livePos', (p) => this.world.moveRemote(`npc:${p.id}`, { x: p.x, y: p.y }, p.f)));
+  }
+
+  private look: ((appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => void) | null = null;
+  private remote = new Set<string>();
+  private heroKey = '';
+
+  /** Colegas online: entra quem chegou (já no lugar em que está), sai quem fechou o jogo. */
+  private syncRemote(list: LiveHero[]) {
+    const ids = new Set(list.map((h) => `npc:${h.id}`));
+    for (const id of [...this.remote]) if (!ids.has(id)) { this.removeMob(id); this.remote.delete(id); }
+    for (const h of list) {
+      const id = `npc:${h.id}`;
+      if (this.remote.has(id) || !this.look) continue;
+      // Posição ainda desconhecida (acabou de entrar): aparece na praça e anda quando o primeiro passo chegar.
+      const at = isWalkable(this.data.map, h) ? { x: h.x, y: h.y } : { ...this.data.map.spawn };
+      this.world.add({ id, kind: 'npc', pos: at, facing: h.f, speed: 4.5, ghost: true });
+      this.look(h.appearance, h.classId, `${h.name} · Nv ${h.level}`, id);
+      this.remote.add(id);
+    }
+    this.data = { ...this.data, npcs: list.map(({ id, name, classId, level, appearance }) => ({ id, name, classId, level, appearance })) };
+  }
+
+  /** O herói deu um passo ou virou: avisa (a vila ao vivo manda para o servidor). */
+  private emitHeroMoved() {
+    const a = this.world.get(PLAYER);
+    if (!a) return;
+    const k = `${a.pos.x},${a.pos.y},${a.facing}`;
+    if (k === this.heroKey) return;
+    this.heroKey = k;
+    gameBus.emit('heroMoved', { x: a.pos.x, y: a.pos.y, f: a.facing });
   }
 
   private addView: ((id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc?: boolean) => void) | null = null;
@@ -1013,6 +1048,7 @@ export class Village3D {
       }
       this.world.update(dt / steps);
     }
+    this.emitHeroMoved();
     this.hintTimer -= dt;
     if (this.hintTimer <= 0) {
       this.hintTimer = 0.25;

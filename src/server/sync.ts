@@ -127,6 +127,13 @@ function watchSave() {
   window.addEventListener('pagehide', () => { if (saveTimer) void pushSave(); });
 }
 
+/** Salva já o que estiver pendente (antes de recarregar por versão nova). */
+export async function flushSave() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  await pushSave().catch(report);
+}
+
 async function pushSave() {
   saveTimer = null;
   const id = me?.characterId;
