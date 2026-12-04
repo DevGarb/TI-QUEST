@@ -519,3 +519,46 @@ describe('monstros passivos (caça e Campo dos Chamados)', () => {
     expect(b!.aggro).toBe(false);
   });
 });
+
+describe('frasco do Alquimista (cai no ponto mirado)', () => {
+  const alq = (): Character => ({ ...hero('alquimista_dados'), weapon: 'frascos' });
+  const arena = () => {
+    const s = createArena({ character: alq(), level: 1, monster: monsterFromQuest(quest('EASY')), seed: 4 });
+    s.hero.x = 4; s.hero.y = 5; s.hero.mana = s.hero.maxMana;
+    return s;
+  };
+
+  it('voa por cima de quem está no caminho e explode no ponto do clique', () => {
+    const s = arena();
+    const boss = s.enemies.find((e) => e.kind === 'boss')!;
+    boss.x = 7; boss.y = 5; boss.attackCd = 99; boss.speed = 0;            // parado, 3 casas à frente
+    const aim = { x: 9, y: 5 };                                            // clique atrás dele, a 5 casas
+    const hp0 = boss.hp;
+    for (let i = 0; i < 60; i++) {
+      step(s, { ...IDLE_INPUT, aim, attack: i === 0 }, DT);
+      if (s.projectiles.length === 0 && i > 5) break;
+    }
+    expect(boss.hp).toBe(hp0);                                             // passou por cima: não acertou no caminho
+    expect(s.projectiles.filter((p) => p.lob)).toHaveLength(0);           // já caiu e explodiu
+  });
+
+  it('cai no alvo mirado e acerta (perto do clique)', () => {
+    const s = arena();
+    const boss = s.enemies.find((e) => e.kind === 'boss')!;
+    boss.x = 8; boss.y = 5; boss.attackCd = 99; boss.speed = 0;
+    const hp0 = boss.hp;
+    for (let i = 0; i < 60; i++) step(s, { ...IDLE_INPUT, aim: { x: 8, y: 5 }, attack: i === 0 }, DT);
+    expect(boss.hp).toBeLessThan(hp0);
+  });
+
+  it('não passa do alcance da arma, mesmo com clique longe', () => {
+    const s = arena();
+    for (const e of s.enemies) { e.x = 1; e.y = 1; e.attackCd = 99; e.speed = 0; }
+    step(s, { ...IDLE_INPUT, aim: { x: 17, y: 5 }, attack: true }, DT);
+    for (let i = 0; i < 20 && s.projectiles.length === 0; i++) step(s, { ...IDLE_INPUT, aim: { x: 17, y: 5 } }, DT);
+    const p = s.projectiles.find((x) => x.lob)!;
+    expect(p).toBeTruthy();
+    const landX = p.x + p.vx * p.life;
+    expect(landX).toBeLessThanOrEqual(4 + 6 + 0.5);
+  });
+});

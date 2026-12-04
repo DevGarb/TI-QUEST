@@ -28,10 +28,13 @@ alter table quest.outbox add column if not exists request_id bigint;      -- id 
 alter table quest.outbox add column if not exists attempts int not null default 0;
 alter table quest.outbox add column if not exists delivered_at timestamptz;
 
--- Pontuação do chamado: a mesma regra do fechamento (0001) — nota da categoria, ou story points em Projeto.
+-- Pontuação do chamado. Fonte principal: a AVALIAÇÃO do tipo 'meta' (evaluations.score), onde o GRTI grava os pontos
+-- tanto no fechamento manual quanto no da IA (close-approved-tickets-ai) e na reavaliação da IA. Sem avaliação,
+-- vale a nota da categoria; em Projeto, os story points.
 create or replace function quest.ticket_points(t public.tickets) returns int
 language sql stable set search_path = public as $$
   select coalesce(
+    (select e.score from evaluations e where e.ticket_id = t.id and e.type = 'meta' order by e.created_at desc limit 1),
     (select c.score from categories c where c.id = t.category_id),
     case when t.type = 'Projeto' then t.story_points end,
     0)::int
@@ -84,6 +87,33 @@ begin
   if oid is not null then perform quest.deliver(oid); end if;
   return new;
 end $$;
+
+-- A IA (e o técnico) gravam os pontos na avaliação, às vezes depois de fechar, e a IA pode reavaliar um chamado já
+-- fechado mudando só a avaliação. Este gatilho cobre esses casos: avaliação nova ou alterada → mesmo evento.
+create or replace function quest.on_evaluation_change() returns trigger
+language plpgsql security definer set search_path = public, quest as $$
+declare cfg quest.webhook_config; t public.tickets; pts int; oid bigint;
+begin
+  if new.type is distinct from 'meta' then return new; end if;
+  select * into cfg from quest.webhook_config;
+  if not found or not cfg.enabled then return new; end if;
+  select * into t from public.tickets where id = new.ticket_id;
+  if not found or t.status <> 'Fechado' or t.assigned_to is null then return new; end if;
+  if coalesce(t.closed_at, now()) < cfg.go_live_at then return new; end if;
+  pts := quest.ticket_points(t);
+  if pts <= 0 then return new; end if;
+  insert into quest.outbox (event_id, event_type, organization_id, user_id, payload)
+  values ('ticket:'||t.id||':scored:'||pts, 'ticket.scored', t.organization_id, t.assigned_to,
+          quest.ticket_meta(t) || jsonb_build_object('points', pts))
+  on conflict (event_id) do nothing
+  returning id into oid;
+  if oid is not null then perform quest.deliver(oid); end if;
+  return new;
+end $$;
+
+drop trigger if exists quest_evaluation_scored on public.evaluations;
+create trigger quest_evaluation_scored after insert or update of score, type on public.evaluations
+for each row execute function quest.on_evaluation_change();
 
 drop trigger if exists quest_ticket_scored on public.tickets;
 -- category_id e story_points cobrem a pontuação manual e a da IA (que classifica a categoria ao fechar).

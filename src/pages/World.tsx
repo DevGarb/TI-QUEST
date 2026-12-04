@@ -28,7 +28,7 @@ import { AttributesPanel, ExamsSection, MonthCheckin, RespecSection, SkillsPanel
 import { HUNT_RULES } from '../domain/skills';
 import { allExams } from '../store/gameStore';
 import { SERVER_MODE } from '../server/config';
-import { useLive } from '../server/live';
+import { raidActions, useLive, type RaidInfo } from '../server/live';
 import type { LiveHero } from '../game/bus';
 import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
@@ -50,7 +50,7 @@ const ExamScreen = lazy(() => import('./ExamScreen'));
 type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja' | 'ferreiro' | 'atributos' | 'arvore' | 'inventario';
 type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }> };
 /** hunt = mapa aberto; field = Campo dos Chamados (os chamados prontos do herói, todos juntos). */
-type BattleSetup = { questId: string; practice: boolean; hunt?: boolean; field?: boolean };
+type BattleSetup = { questId: string; practice: boolean; hunt?: boolean; field?: boolean; raid?: RaidInfo };
 
 const DIFFICULTY: Record<Quest['difficulty'], string> = { EASY: 'Fraco', MEDIUM: 'Comum', HARD: 'Perigoso', BOSS: 'Chefe' };
 const STATUS: Partial<Record<Quest['status'], string>> = {
@@ -379,12 +379,14 @@ function WorldScreen() {
           <PanelContent id={panel} characterId={active.id} mobs={mobs} onOpen={(id) => setPanel(id)} onFight={(id) => startBattle(id, false)} onExam={(id) => { setPanel(null); setExam(id); }} onHunt={() => { setPanel(null); setBattle({ questId: '', practice: false, hunt: true }); }} onField={openField} />
         </PanelWindow>
       )}
+      {SERVER_MODE && !battle && <RaidLayer meId={active.id} onStart={(r) => { setPanel(null); setDialog(null); setBattle({ questId: '', practice: false, hunt: true, field: true, raid: r }); }} />}
       {battle?.hunt && (
-        <Suspense fallback={<div className="fixed inset-0 z-30 grid place-items-center bg-black/80 font-tome text-xl text-gilt">{battle.field ? 'Abrindo o Campo dos Chamados…' : 'Saindo para a caça…'}</div>}>
+        <Suspense fallback={<div className="fixed inset-0 z-30 grid place-items-center bg-black/80 font-tome text-xl text-gilt">{battle.raid ? 'Entrando na raid…' : battle.field ? 'Abrindo o Campo dos Chamados…' : 'Saindo para a caça…'}</div>}>
           <ArenaScreen
             quest={null}
             tickets={battle.field ? fieldQuests : []}
             field={!!battle.field}
+            raid={battle.raid ?? null}
             character={active}
             level={progress.level}
             practice={false}
@@ -631,8 +633,8 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: () =>
         Atrás da Masmorra ficam os Campos de Caça: monstros comuns reaparecem sem parar e elites surgem de tempos em tempos. Nenhum monstro ataca sozinho: só reage quem você atacar. Aqui você treina e ganha pontos de habilidade; os seus chamados ficam na ponte da Torre.
       </p>
       <ul className="space-y-1 text-sm text-parchment/80">
-        <li>• Cada monstro comum enche {Math.round(HUNT_RULES.commonProgress * 100)}% da barra de habilidade (~{Math.ceil(1 / HUNT_RULES.commonProgress)} abates = 1 ponto), com {Math.round(HUNT_RULES.luckyChance * 100)}% de chance de ponto extra.</li>
-        <li>• Elite: 1 ponto.</li>
+        <li>• Cada monstro comum enche {Math.round(HUNT_RULES.commonProgress * 100)}% da barra de habilidade (~{Math.ceil(1 / HUNT_RULES.commonProgress)} abates = 1 ponto), com {(HUNT_RULES.luckyChance * 100).toLocaleString('pt-BR')}% de chance de ponto extra.</li>
+        <li>• Elite: meia barra.</li>
         <li>• Limite diário: {HUNT_RULES.dailyCap} pontos. Depois disso a caça vale moedas e itens.</li>
       </ul>
       <p className="font-tome text-sm text-gilt">Hoje: {used}/{HUNT_RULES.dailyCap} pontos</p>
@@ -833,6 +835,7 @@ function TowerPanel({ mobs, characterId, onFight, onField }: { mobs: Quest[]; ch
           </button>
         </div>
       )}
+      {SERVER_MODE && ready.length > 0 && <RaidCall ready={ready} />}
       <section>
         <h3 className="font-tome text-xs uppercase tracking-widest text-gilt">Prontos para derrotar ({ready.length})</h3>
         {ready.length === 0 ? <p className="py-2 text-sm text-parchment/60">Nenhum chamado fechado esperando por você.</p> : <ul className="space-y-2">{ready.map((q) => row(q, true))}</ul>}
@@ -943,6 +946,113 @@ function LiveCount({ meId }: { meId: string }) {
     <div className="hud-frame px-3 py-2 text-right" title={connected ? 'Heróis online na vila agora' : 'Reconectando à vila…'}>
       <p className="font-tome text-xs font-bold uppercase tracking-widest text-gilt">{connected ? `${n + 1} online` : 'Reconectando'}</p>
       <p className="hidden text-xs text-parchment/80 sm:block">{connected ? (n ? `você + ${n}` : 'só você') : 'vila ao vivo'}</p>
+    </div>
+  );
+}
+
+const DIFF_SHORT: Record<string, string> = { EASY: 'Fraco', MEDIUM: 'Comum', HARD: 'Perigoso', BOSS: 'Chefe' };
+
+/** Raid em grupo (T93): escolher 1 ou mais dos seus monstros prontos e chamar quem estiver online. */
+function RaidCall({ ready }: { ready: Quest[] }) {
+  const connected = useLive((s) => s.connected);
+  const others = useLive((s) => Object.keys(s.online).length);
+  const raid = useLive((s) => s.raid);
+  const error = useLive((s) => s.raidError);
+  const [picked, setPicked] = useState<string[]>([]);
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 5 ? p : [...p, id]));
+  const xp = ready.filter((q) => picked.includes(q.id)).reduce((n, q) => n + ticketXpValue(q), 0);
+  return (
+    <div className="px-card p-3">
+      <p className="font-tome text-sm font-bold text-gilt">Raid em grupo</p>
+      <p className="mt-1 text-sm text-parchment/80">
+        Escolha até 5 dos seus monstros e chame quem está online para lutar junto. O XP dos chamados é seu; quem ajudar
+        ganha moedas, itens e pontos de habilidade.
+      </p>
+      <ul className="mt-2 space-y-1" aria-label="Monstros para a raid">
+        {ready.map((q) => {
+          const diff = q.points !== undefined ? difficultyFromPoints(q.points) : q.difficulty;
+          return (
+            <li key={q.id}>
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input type="checkbox" checked={picked.includes(q.id)} onChange={() => toggle(q.id)} disabled={!!raid} />
+                <span className="min-w-0 flex-1 truncate">{q.title}</span>
+                <span className="shrink-0 text-xs text-parchment/70">{DIFF_SHORT[diff]} · +{ticketXpValue(q)} XP</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {error && <p role="alert" className="mt-2 text-sm text-[#ff9f6b]">{error}</p>}
+      <button
+        disabled={!connected || picked.length === 0 || !!raid}
+        onClick={() => raidActions.create(picked.map((id) => id.replace(/^grti:/, '')))}
+        className="px-btn mt-2 px-4 py-1.5 text-sm disabled:opacity-50"
+      >
+        {raid ? 'Raid chamada' : `Chamar raid${picked.length ? ` (${picked.length} · +${xp} XP)` : ''}`}
+      </button>
+      <p className="mt-1 text-xs text-parchment/60">{connected ? `${others} colega(s) online agora.` : 'Reconectando à vila ao vivo…'}</p>
+    </div>
+  );
+}
+
+/** Convites de raid de outros heróis e o saguão da raid em que estou (antes de começar). */
+function RaidLayer({ meId, onStart }: { meId: string; onStart: (r: RaidInfo) => void }) {
+  const invites = useLive((s) => s.invites);
+  const raid = useLive((s) => s.raid);
+  const error = useLive((s) => s.raidError);
+  const characters = useGame((s) => s.characters);
+  const nameOf = (id: string) => characters.find((c) => c.id === id)?.employeeDisplayName ?? 'Herói';
+  const started = useRef<string | null>(null);
+  useEffect(() => {
+    if (raid?.state === 'fight' && started.current !== raid.raidId) {
+      started.current = raid.raidId;
+      onStart(raid);
+    }
+  }, [raid, onStart]);
+
+  const list = Object.values(invites);
+  if (raid && raid.state === 'lobby') {
+    const host = raid.host === meId;
+    return (
+      <div className="fixed inset-0 z-40 grid place-items-center bg-black/60 p-3" role="dialog" aria-label="Saguão da raid">
+        <div className="hud-frame w-full max-w-md px-5 py-4">
+          <p className="px-title font-tome text-lg text-gilt">Raid de {nameOf(raid.host)}</p>
+          <p className="mt-2 text-sm text-parchment/80">Monstros (chamados de {host ? 'você' : nameOf(raid.host)}):</p>
+          <ul className="mt-1 space-y-1">
+            {raid.monsters.map((m) => (
+              <li key={m.ticketId} className="px-card flex justify-between gap-2 px-2 py-1 text-sm">
+                <span className="truncate">{m.title}</span>
+                <span className="shrink-0 text-parchment/70">{DIFF_SHORT[m.difficulty]} · +{m.xp} XP</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-sm text-parchment/80">Na raid ({raid.members.length}/5): {raid.members.map(nameOf).join(', ')}</p>
+          {error && <p role="alert" className="mt-2 text-sm text-[#ff9f6b]">{error}</p>}
+          <div className="mt-4 flex justify-end gap-2">
+            <button onClick={() => raidActions.leave()} className="px-btn px-3 py-1 text-sm">{host ? 'Cancelar raid' : 'Sair'}</button>
+            {host
+              ? <button onClick={() => raidActions.start()} className="px-btn px-4 py-1 text-sm">Começar ({raid.members.length})</button>
+              : <span className="self-center text-sm text-parchment/70">Esperando {nameOf(raid.host)} começar…</span>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (raid || list.length === 0) return null;
+  return (
+    <div className="fixed bottom-28 right-3 z-30 flex max-w-sm flex-col gap-2" aria-live="polite">
+      {list.slice(0, 3).map((r) => (
+        <div key={r.raidId} role="alert" className="hud-frame px-4 py-3">
+          <p className="font-tome text-sm text-gilt">{nameOf(r.host)} chamou uma raid!</p>
+          <p className="mt-1 text-sm text-parchment/85">
+            {r.monsters.length} monstro(s): {r.monsters.map((m) => `${m.title} (${DIFF_SHORT[m.difficulty]})`).join(', ')}. {r.members.length}/5 na raid.
+          </p>
+          <div className="mt-2 flex justify-end gap-2">
+            <button onClick={() => raidActions.dismissInvite(r.raidId)} className="px-btn px-3 py-1 text-sm">Agora não</button>
+            <button onClick={() => raidActions.join(r.raidId)} className="px-btn px-3 py-1 text-sm">Entrar na raid</button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
