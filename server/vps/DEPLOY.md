@@ -36,8 +36,12 @@ GRTI (Supabase): chamado fechado + pontuado ──webhook HMAC──▶ https://
 ## Atualizar
 
 ```bash
-cd /opt/ti-quest && TIQUEST_API_HOST=api-tiquest.<dominio> bash server/vps/deploy.sh
+cd /opt/ti-quest && TIQUEST_API_HOST=tiquest.gpsceara.shop bash server/vps/deploy.sh
 ```
+
+Quem estiver jogando vê uma **contagem regressiva** (padrão 60 s; `AVISO=120` para mais tempo, `AVISO=0` para pular).
+Quando a versão nova sobe, o jogo de cada um **salva e recarrega sozinho**. O `DEPLOY_TOKEN` do aviso é gerado no
+`.env` automaticamente na primeira vez (o aviso passa a funcionar a partir do deploy seguinte).
 
 A atualização sobe a versão nova antes de derrubar a antiga e volta sozinha se a nova não ficar saudável.
 

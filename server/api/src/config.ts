@@ -20,6 +20,10 @@ const Env = z.object({
   TRUST_PROXY: z.enum(['true', 'false']).default('true'),
   MIGRATE_ON_START: z.enum(['true', 'false']).default('true'),
   LOG_LEVEL: z.string().default('info'),
+  /** Versão do jogo (vem da imagem: commit). Quando muda, o jogo de cada um recarrega sozinho. */
+  BUILD_ID: z.string().default('dev'),
+  /** Token do deploy.sh para avisar atualização (contagem regressiva). Sem ele, o aviso fica desligado. */
+  DEPLOY_TOKEN: z.string().min(24).optional(),
 });
 export type Config = z.infer<typeof Env>;
 

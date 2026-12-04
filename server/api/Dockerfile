@@ -3,12 +3,13 @@
 
 # 1) O jogo (front) no modo servidor: login com a conta do GRTI e dados vindos da API.
 FROM node:22-alpine AS web
+ARG BUILD_ID=dev
 WORKDIR /repo
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY index.html vite.config.ts tsconfig.json tsconfig.app.json tsconfig.node.json tailwind.config.js postcss.config.js ./
 COPY src ./src
-RUN VITE_SERVER=1 npx vite build --outDir /web
+RUN VITE_SERVER=1 VITE_BUILD_ID=$BUILD_ID npx vite build --outDir /web
 
 # 2) A API (usa as regras de src/domain).
 FROM node:22-alpine AS api
@@ -21,7 +22,9 @@ RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 # 3) Imagem final, sem ferramentas de build.
 FROM node:22-alpine
-ENV NODE_ENV=production
+ARG BUILD_ID=dev
+# Versão no ar: quando muda, o jogo de cada um recarrega sozinho (vila ao vivo, T92).
+ENV NODE_ENV=production BUILD_ID=$BUILD_ID
 WORKDIR /app
 COPY server/api/package.json ./
 COPY --from=api /repo/server/api/node_modules ./node_modules

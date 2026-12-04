@@ -35,6 +35,8 @@ services:
         - traefik.http.middlewares.tiquest-sec.headers.referrerPolicy=no-referrer
         - traefik.http.middlewares.tiquest-rl.ratelimit.average=20
         - traefik.http.middlewares.tiquest-rl.ratelimit.burst=40
+        # Atrás do Cloudflare (proxy laranja): limita por quem joga, não pelo IP do Cloudflare.
+        - traefik.http.middlewares.tiquest-rl.ratelimit.sourcecriterion.requestheadername=CF-Connecting-IP
 
 networks:
   cearagps_net:

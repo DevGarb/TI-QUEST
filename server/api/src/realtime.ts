@@ -65,6 +65,11 @@ export class RealtimeHub {
     for (const set of this.subs.values()) for (const r of set) r.raw.write(': ping\n\n');
   }
 
+  /** Para todos os conectados (ex.: aviso de atualização). */
+  broadcastAll(event: string, data: unknown) {
+    for (const set of this.subs.values()) for (const r of set) r.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  }
+
   get connections() {
     let n = 0;
     for (const s of this.subs.values()) n += s.size;

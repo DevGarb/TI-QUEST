@@ -8,6 +8,7 @@ import type { Actor, AuthVerifier } from '../src/auth';
 import { GrtiAuth } from '../src/auth';
 import { createPool, migrate, type Db } from '../src/db';
 import { RealtimeHub } from '../src/realtime';
+import { LiveHub, LIVE_MAX_PER_SECOND } from '../src/live';
 
 const BASE = process.env.TEST_DATABASE_URL ?? 'postgres://postgres@localhost:5433/postgres?host=/tmp';
 const SECRET = 'segredo-de-teste-com-mais-de-32-caracteres';
@@ -23,6 +24,8 @@ let db: Db;
 let dbUrl: string;
 let hub: RealtimeHub;
 let app: Awaited<ReturnType<typeof buildApp>>;
+let live: LiveHub;
+const DEPLOY_TOKEN = 'token-de-deploy-de-teste-123456';
 const dbName = `tiquest_test_${process.pid}_${Date.now()}`;
 
 const call = (method: 'GET' | 'POST', url: string, token?: string, body?: unknown) =>
@@ -50,10 +53,12 @@ beforeAll(async () => {
   await db.query(`update tiquest.settings set organization_id = $1, go_live_at = '2026-12-01T00:00:00Z'`, ['44444444-4444-4444-8444-444444444444']);
   hub = new RealtimeHub();
   await hub.start(dbUrl);
-  app = await buildApp({ db, auth: fakeAuth, hub, logger: false, config: { GRTI_EVENTS_SECRET: SECRET, CORS_ORIGINS: '', TRUST_PROXY: 'true', LOG_LEVEL: 'silent' } });
+  live = new LiveHub(db, fakeAuth, 'v-teste');
+  app = await buildApp({ db, auth: fakeAuth, hub, live, deployToken: DEPLOY_TOKEN, logger: false, config: { GRTI_EVENTS_SECRET: SECRET, CORS_ORIGINS: '', TRUST_PROXY: 'true', LOG_LEVEL: 'silent' } });
 });
 
 afterAll(async () => {
+  live?.stop();
   await app?.close();
   await hub?.stop();
   await db?.end();
@@ -301,5 +306,78 @@ describe('jogo ligado ao servidor (T91): estado e comandos com as regras do dom�
     for (let i = 0; i < 40 && !(got.isa.includes('changed') && got.gm.includes('changed')); i++) await new Promise((r) => setTimeout(r, 50));
     expect(got.isa).toContain('event: changed');
     expect(got.gm).toContain('event: changed');
+  });
+});
+
+
+describe('vila ao vivo (T92)', () => {
+  type Msg = Record<string, unknown> & { t: string };
+  const connect = async (token: string, pos = { x: 10, y: 12, f: 'down' }) => {
+    const ws = await app.injectWS('/api/live');
+    const inbox: Msg[] = [];
+    ws.on('message', (d: Buffer) => inbox.push(JSON.parse(String(d))));
+    const closed = new Promise<number>((r) => ws.on('close', (code: number) => r(code)));
+    ws.send(JSON.stringify({ t: 'hello', token, pos }));
+    return { ws, inbox, closed };
+  };
+  const until = async (fn: () => boolean) => { for (let i = 0; i < 60 && !fn(); i++) await new Promise((r) => setTimeout(r, 25)); };
+
+  it('sem token válido: a conexão é fechada', async () => {
+    const c = await connect('tok_invalido');
+    expect(await c.closed).toBe(4003);
+  });
+
+  it('dois jogadores: um vê o outro entrar, andar e sair', async () => {
+    const isa = await connect('tok_isa', { x: 10, y: 12, f: 'down' });
+    await until(() => isa.inbox.some((m) => m.t === 'welcome'));
+    expect(isa.inbox.find((m) => m.t === 'welcome')).toMatchObject({ you: 'char_isabelle', version: 'v-teste', online: [] });
+
+    const fel = await connect('tok_fel', { x: 20, y: 5, f: 'up' });
+    await until(() => fel.inbox.some((m) => m.t === 'welcome') && isa.inbox.some((m) => m.t === 'join'));
+    expect(fel.inbox.find((m) => m.t === 'welcome')!.online).toEqual([{ id: 'char_isabelle', x: 10, y: 12, f: 'down' }]);
+    expect(isa.inbox.find((m) => m.t === 'join')).toMatchObject({ id: 'char_felipe', x: 20, y: 5, f: 'up' });
+
+    fel.ws.send(JSON.stringify({ t: 'pos', x: 21, y: 5, f: 'right' }));
+    await until(() => isa.inbox.some((m) => m.t === 'pos'));
+    expect(isa.inbox.find((m) => m.t === 'pos')).toEqual({ t: 'pos', id: 'char_felipe', x: 21, y: 5, f: 'right' });
+    expect(fel.inbox.some((m) => m.t === 'pos')).toBe(false);          // ninguém recebe o próprio passo de volta
+
+    fel.ws.send(JSON.stringify({ t: 'pos', x: 9999, y: 5, f: 'right' }));  // posição absurda: ignorada
+    fel.ws.terminate();
+    await until(() => isa.inbox.some((m) => m.t === 'leave'));
+    expect(isa.inbox.find((m) => m.t === 'leave')).toEqual({ t: 'leave', id: 'char_felipe' });
+    expect(isa.inbox.filter((m) => m.t === 'pos')).toHaveLength(1);
+    isa.ws.terminate();
+  });
+
+  it('limite de mensagens por segundo; mesma pessoa em outra aba fecha a antiga', async () => {
+    const isa = await connect('tok_isa');
+    const fel = await connect('tok_fel');
+    await until(() => isa.inbox.some((m) => m.t === 'join'));
+    for (let i = 0; i < LIVE_MAX_PER_SECOND + 15; i++) fel.ws.send(JSON.stringify({ t: 'pos', x: i % 50, y: 1, f: 'down' }));
+    await until(() => isa.inbox.filter((m) => m.t === 'pos').length >= LIVE_MAX_PER_SECOND);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(isa.inbox.filter((m) => m.t === 'pos').length).toBe(LIVE_MAX_PER_SECOND);
+    const fel2 = await connect('tok_fel');
+    expect(await fel.closed).toBe(4004);
+    await until(() => fel2.inbox.some((m) => m.t === 'welcome'));
+    expect(live.online.filter((p) => p.id === 'char_felipe')).toHaveLength(1);
+    isa.ws.terminate(); fel2.ws.terminate();
+  });
+
+  it('aviso de atualização: só com o token do deploy; chega para quem está online e para quem entrar depois', async () => {
+    const isa = await connect('tok_isa');
+    await until(() => isa.inbox.some((m) => m.t === 'welcome'));
+    const bad = await app.inject({ method: 'POST', url: '/api/admin/maintenance', headers: { 'content-type': 'application/json', 'x-deploy-token': 'errado' }, payload: '{"seconds":60}' });
+    expect(bad.statusCode).toBe(404);
+    const ok = await app.inject({ method: 'POST', url: '/api/admin/maintenance', headers: { 'content-type': 'application/json', 'x-deploy-token': DEPLOY_TOKEN }, payload: '{"seconds":60}' });
+    expect(ok.json()).toMatchObject({ ok: true, seconds: 60, online: 1 });
+    await until(() => isa.inbox.some((m) => m.t === 'maintenance'));
+    expect(isa.inbox.find((m) => m.t === 'maintenance')).toEqual({ t: 'maintenance', seconds: 60 });
+    const fel = await connect('tok_fel');
+    await until(() => fel.inbox.some((m) => m.t === 'welcome'));
+    expect(Number(fel.inbox.find((m) => m.t === 'welcome')!.maintenance)).toBeGreaterThan(50);
+    expect((await call('GET', '/api/version')).json()).toMatchObject({ version: 'v-teste' });
+    isa.ws.terminate(); fel.ws.terminate();
   });
 });

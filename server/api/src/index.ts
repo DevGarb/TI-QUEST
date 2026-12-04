@@ -5,6 +5,7 @@ import { GrtiAuth } from './auth.js';
 import { loadConfig } from './config.js';
 import { createPool, migrate } from './db.js';
 import { RealtimeHub } from './realtime.js';
+import { LiveHub } from './live.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const config = loadConfig();
@@ -20,12 +21,14 @@ await db.query('update tiquest.settings set organization_id = $1, go_live_at = c
 const hub = new RealtimeHub();
 await hub.start(config.DATABASE_URL);
 const auth = new GrtiAuth(config.GRTI_SUPABASE_URL, config.GRTI_SUPABASE_ANON_KEY, config.GRTI_ORG_ID);
-const app = await buildApp({ db, auth, config, hub, publicDir: process.env.PUBLIC_DIR ?? join(here, '..', 'public') });
+const live = new LiveHub(db, auth, config.BUILD_ID);
+const app = await buildApp({ db, auth, config, hub, live, deployToken: config.DEPLOY_TOKEN, publicDir: process.env.PUBLIC_DIR ?? join(here, '..', 'public') });
 
 const purge = setInterval(() => void purgeOldTelemetry(db).catch((e) => app.log.error(e)), 24 * 3600_000);
 
 const shutdown = async () => {
   clearInterval(purge);
+  live.stop();
   await app.close();
   await hub.stop();
   await db.end();

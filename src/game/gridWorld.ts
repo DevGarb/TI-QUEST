@@ -19,6 +19,8 @@ export type Actor = {
   speed: number;
   /** Andar à toa ao redor de `home` (NPCs e monstros). */
   wander?: { home: Pos; radius: number; every: number; timer: number };
+  /** Colega online (vila ao vivo, T92): atravessa e é atravessado; quem manda na posição é o servidor. */
+  ghost?: boolean;
   path: Pos[];
 };
 
@@ -58,7 +60,7 @@ export class GridWorld {
   isFree(p: Pos, ignoreId?: string): boolean {
     if (!isWalkable(this.map, p)) return false;
     for (const a of this.actors.values()) {
-      if (a.id === ignoreId) continue;
+      if (a.id === ignoreId || a.ghost) continue;
       if (a.pos.x === p.x && a.pos.y === p.y) return false;
     }
     return true;
@@ -71,7 +73,7 @@ export class GridWorld {
     const changed = a.facing !== dir;
     a.facing = dir;
     const next = { x: a.pos.x + STEP[dir].x, y: a.pos.y + STEP[dir].y };
-    if (!this.isFree(next, id)) {
+    if (a.ghost ? !isWalkable(this.map, next) : !this.isFree(next, id)) {
       if (changed && a.kind === 'player') this.onPlayerChange?.();
       return false;
     }
@@ -80,6 +82,35 @@ export class GridWorld {
     a.progress = 0;
     if (changed && a.kind === 'player') this.onPlayerChange?.();
     return true;
+  }
+
+  /**
+   * Colega online andou (vila ao vivo): uma casa ao lado vira um passo animado; mais longe (entrou agora, voltou
+   * da arena) aparece direto lá. A direção sempre acompanha a do colega.
+   */
+  moveRemote(id: string, to: Pos, facing: FacingDir) {
+    const a = this.actors.get(id);
+    if (!a) return;
+    const d = Math.abs(to.x - a.pos.x) + Math.abs(to.y - a.pos.y);
+    if (d === 0) { a.facing = facing; return; }
+    if (d === 1 && a.progress >= 1) {
+      a.path = [];
+      a.from = { ...a.pos };
+      a.pos = { ...to };
+      a.progress = 0;
+      a.facing = directionTo(a.from, to) ?? facing;
+      return;
+    }
+    if (d === 1) { a.path = [{ ...to }]; return; }                       // ainda no passo anterior: entra na fila
+    a.path = [];
+    a.pos = { ...to };
+    a.from = { ...to };
+    a.progress = 1;
+    a.facing = facing;
+  }
+
+  remove(id: string) {
+    this.actors.delete(id);
   }
 
   /** Interrompe o caminho automático (o jogador assumiu o controle). */

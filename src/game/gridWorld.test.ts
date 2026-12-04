@@ -86,3 +86,30 @@ describe('GridWorld', () => {
     }
   });
 });
+
+describe('GridWorld: colegas ao vivo (T92)', () => {
+  const walk = (w: GridWorld, id: string) => { for (let i = 0; i < 30; i++) w.update(0.05); return w.get(id)!; };
+
+  it('colega online não bloqueia o herói e segue a posição do servidor', () => {
+    const w = new GridWorld(map);
+    const s = map.spawn;
+    w.add({ id: 'player', kind: 'player', pos: { ...s }, speed: 5 });
+    w.add({ id: 'npc:fel', kind: 'npc', pos: { x: s.x + 1, y: s.y }, speed: 5, ghost: true });
+    expect(w.isFree({ x: s.x + 1, y: s.y })).toBe(true);                 // o herói pode passar por cima
+    w.moveRemote('npc:fel', { x: s.x, y: s.y }, 'left');                  // e o colega por cima do herói
+    expect(walk(w, 'npc:fel').pos).toEqual({ x: s.x, y: s.y });
+    expect(w.get('npc:fel')!.facing).toBe('left');
+  });
+
+  it('longe demais: aparece direto no lugar; parado: só vira', () => {
+    const w = new GridWorld(map);
+    w.add({ id: 'npc:isa', kind: 'npc', pos: { ...map.spawn }, speed: 5, ghost: true });
+    const far = { x: map.spawn.x + 4, y: map.spawn.y };
+    w.moveRemote('npc:isa', far, 'up');
+    expect(w.get('npc:isa')).toMatchObject({ pos: far, progress: 1, facing: 'up' });
+    w.moveRemote('npc:isa', far, 'down');
+    expect(w.get('npc:isa')!.facing).toBe('down');
+    w.remove('npc:isa');
+    expect(w.get('npc:isa')).toBeUndefined();
+  });
+});
