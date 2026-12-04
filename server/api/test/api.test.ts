@@ -17,6 +17,7 @@ const USERS: Record<string, Actor> = {
   tok_isa: { userId: '11111111-1111-4111-8111-111111111111', email: 'isa@ex', isMaster: false },
   tok_fel: { userId: '22222222-2222-4222-8222-222222222222', email: 'fel@ex', isMaster: false },
   tok_gm: { userId: '33333333-3333-4333-8333-333333333333', email: 'gm@ex', isMaster: true },
+  tok_dan: { userId: '44444444-4444-4444-8444-444444444444', email: 'dan@ex', isMaster: false },
 };
 const fakeAuth: AuthVerifier = { verify: async (t) => USERS[t] ?? null };
 
@@ -117,6 +118,15 @@ describe('webhook do GRTI → monstro → XP (T45/T47)', () => {
   it('daqui pra frente: evento anterior ao início é ignorado', async () => {
     const r = await webhook(scored('1002', USERS.tok_isa!.userId, 5, '2026-11-20T10:00:00Z'));
     expect(r.json().result).toBe('ignored');
+  });
+
+  it('ignorado por falta de herói não gasta o evento: reenviado depois do herói criado, vale', async () => {
+    const ev = scored('1090', USERS.tok_dan!.userId, 3);
+    expect((await webhook(ev)).json().result).toBe('ignored');
+    expect((await call('POST', '/api/characters', 'tok_dan', { displayName: 'Danilo', classId: 'arquimago' })).statusCode).toBe(201);
+    expect((await webhook(ev)).json().result).toBe('applied');
+    expect((await webhook(ev)).json().result).toBe('duplicate');
+    expect((await call('GET', '/api/tickets', 'tok_dan')).json()).toMatchObject([{ ticket_id: '1090', state: 'pronto', points: 3 }]);
   });
 
   it('fechado sem pontos fica adormecido; a pontuação depois acorda', async () => {
