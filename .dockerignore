@@ -3,4 +3,4 @@
 **/.env
 .git
 tools/art_src
-src/assets
+server/api/public

@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { SERVER_MODE } from '../server/config';
 import { CalendarCheck, ClipboardCheck, Library, Webhook } from 'lucide-react';
 import { Panel } from '../components/ui';
 import { MONTH_MAX_POINTS, monthPoints } from '../domain/attributes';
@@ -25,7 +26,7 @@ export default function Guild() {
           Provas para validar {pending > 0 && <span className="ml-1 rounded-full bg-neon-amber px-1.5 text-xs font-bold text-black">{pending}</span>}
         </TabButton>
         <TabButton on={tab === 'banco'} onClick={() => setTab('banco')} icon={<Library className="h-4 w-4" />}>Banco de provas</TabButton>
-        <TabButton on={tab === 'grti'} onClick={() => setTab('grti')} icon={<Webhook className="h-4 w-4" />}>Webhook do GRTI</TabButton>
+        {!SERVER_MODE && <TabButton on={tab === 'grti'} onClick={() => setTab('grti')} icon={<Webhook className="h-4 w-4" />}>Webhook do GRTI</TabButton>}
       </nav>
       {tab === 'mes' && <MonthClose />}
       {tab === 'provas' && <ExamReviewQueue />}

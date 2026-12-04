@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Dices, Lock, RotateCcw, RotateCw, Sparkles, Wand2 } from 'lucide-react';
-import { useGame } from '../store/gameStore';
+import { useGame, heroLevel } from '../store/gameStore';
 import { CLASSES, CLASS_LIST, ELEMENT_LABEL } from '../domain/classes';
 import WeaponIcon from '../components/WeaponIcon';
 import { CLASS_WEAPONS, WEAPON_TYPES, equippedWeapon, favoriteWeapon, weaponStats } from '../domain/weapons';
@@ -11,7 +11,6 @@ import {
   ROBE_COLORS, SKIN_OPTIONS, normalizeAppearance, randomAppearance, type Appearance,
 } from '../domain/appearance';
 import { isUnlocked, powersOf } from '../domain/powers';
-import { levelFromXp, totalXp } from '../domain/progression';
 import type { ClassId } from '../domain/types';
 import SpritePreview from '../components/SpritePreview';
 import PowerIcon from '../components/PowerIcon';
@@ -37,6 +36,7 @@ function Creator({ editingId }: { editingId?: string }) {
   const navigate = useNavigate();
   const existing = useGame((s) => s.characters.find((c) => c.id === editingId));
   const ledger = useGame((s) => s.ledger);
+  const publicLevels = useGame((s) => s.publicLevels);
   const isGM = useGame((s) => s.session.role === 'GAME_MASTER');
   const createCharacter = useGame((s) => s.createCharacter);
   const updateCharacter = useGame((s) => s.updateCharacter);
@@ -54,7 +54,7 @@ function Creator({ editingId }: { editingId?: string }) {
   const [touched, setTouched] = useState(Boolean(existing));
 
   const appearance = useMemo(() => normalizeAppearance(look), [look]);
-  const level = existing ? levelFromXp(totalXp(ledger, existing.id)) : 1;
+  const level = existing ? heroLevel(ledger, publicLevels, existing.id) : 1;
   const classLocked = Boolean(existing) && !isGM;
   const powers = powersOf(classId);
   const valid = name.trim().length >= 2;

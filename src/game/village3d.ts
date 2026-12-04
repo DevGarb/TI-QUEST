@@ -17,7 +17,7 @@ import { sound } from './audio';
 import { ARCHETYPES } from '../domain/monsters';
 import { daylightAt, nowHours, type Daylight } from './dayCycle';
 import { buildAnimals, buildCrops, buildOrchard, buildProps } from './villageProps';
-import { hdBanner, hdBookSign, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, type WallStyle } from './hdArt';
+import { hdBanner, hdBookSign, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, releaseHdArt, type WallStyle } from './hdArt';
 import {
   CLASS_PALETTES, MOB_COLORS, TS, makeCharacterSheet, makeGlowSprite,
   makeLanternSprite, makeMobSheet, makeTileset, tileCanvas,
@@ -1114,6 +1114,7 @@ export class Village3D {
   dispose() {
     cancelAnimationFrame(this.raf);
     this.disposers.forEach((f) => f());
+    releaseHdArt();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();

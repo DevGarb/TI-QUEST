@@ -10,11 +10,17 @@ npm test                      # precisa de Postgres: TEST_DATABASE_URL=postgres:
 npm run build && npm start
 ```
 
+O jogo (build com `VITE_SERVER=1`) é servido pela própria API (`PUBLIC_DIR`, padrão `./public`).
+
 Autenticação: `Authorization: Bearer <access token do GRTI>` (no SSE, `?token=`).
 
 | Rota | Quem | O que faz |
 |---|---|---|
 | `GET /health` | todos | banco no ar e conexões SSE |
+| `GET /api/config` | todos | URL e anon key do GRTI (públicas) para o login do jogo |
+| `GET /api/state` | logado | tudo o que a pessoa pode ver (T91) |
+| `POST /api/actions/:nome` | logado | ações do jogo com as regras de `src/domain` (missões, checklist, PDI, herói, provas do Mestre) |
+| `PUT /api/save` | dono | estado recreativo do herói |
 | `GET /api/me` | logado | usuário, se é Mestre e o herói |
 | `POST /api/characters` | logado | cria o próprio herói (um por pessoa) |
 | `GET /api/characters` | logado | heróis ativos (aparecem na vila) |

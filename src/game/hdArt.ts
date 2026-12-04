@@ -39,6 +39,15 @@ export function onHdArtLoad(fn: () => void) {
   listeners.push(fn);
 }
 
+/**
+ * A vila saiu de cena: esquece os redesenhos e avisos dela. Sem isso, cada entrada na vila deixava canvas e
+ * contextos presos na memória (apontado na revisão do PR DevGarb/TI-QUEST#7).
+ */
+export function releaseHdArt() {
+  redraws.length = 0;
+  listeners.length = 0;
+}
+
 /** A imagem, se já der para desenhar com ela; senão `null`, e quem chamou usa o desenho por código. */
 function art(name: string): HTMLImageElement | null {
   let img = artImages.get(name);

@@ -213,6 +213,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, charac
           }),
         });
     stateRef.current = s;
+    tiredAt.t = -9;                                                     // luta nova: o aviso de "sem vigor" da luta anterior não vale aqui
     if (import.meta.env.DEV) (window as unknown as { __tiquestArena?: ArenaState }).__tiquestArena = s;
     setHud(hudOf(s));
     const renderer = new ArenaRenderer(canvas, appearance);

@@ -6,7 +6,7 @@
 ## Arquitetura
 
 ```
-Jogo (navegador) ──HTTPS/HTTP2──▶ Traefik (já existe) ──▶ stack tiquest: tiquest_api (8080) ──▶ postgres_postgres (PG 14), banco tiquest
+Jogo (navegador) ──HTTPS/HTTP2──▶ Traefik (já existe) ──▶ stack tiquest: tiquest_api (8080, API + o próprio jogo) ──▶ postgres_postgres (PG 14), banco tiquest
        │  login com a conta do GRTI                               ▲                              ▲
        └─ token do GRTI ──▶ API confere no Auth do GRTI           │                              │ LISTEN/NOTIFY → SSE /api/stream
 GRTI (Supabase): chamado fechado + pontuado ──webhook HMAC──▶ https://<dominio>/api/grti/events
@@ -26,7 +26,9 @@ GRTI (Supabase): chamado fechado + pontuado ──webhook HMAC──▶ https://
 5. **Subir:** `TIQUEST_API_HOST=api-tiquest.<dominio> bash server/vps/deploy.sh`. Ele constrói a imagem na VPS e faz
    `docker stack deploy`. A API aplica as migrações sozinha. Provas padrão (uma vez):
    `docker exec $(docker ps -q -f name=tiquest_api) node dist/seedExams.js`.
-6. **Conferir:** `curl https://api-tiquest.<dominio>/health` → `{"ok":true,...}`.
+6. **Conferir:** `curl https://api-tiquest.<dominio>/health` → `{"ok":true,...}`, e abrir `https://api-tiquest.<dominio>` no
+   navegador: aparece o login do TI QUEST (conta do GRTI). Quem ainda não tem herói cai direto na criação. O Mestre é
+   quem é admin da T.I no GRTI.
 7. **GRTI:** aplicar `server/grti/0001` e `0002` no Supabase do GRTI (PR no GRTI), criar no Vault
    `tiquest_webhook_url = https://api-tiquest.<dominio>/api/grti/events` e `tiquest_webhook_secret` (= `GRTI_EVENTS_SECRET`),
    definir `go_live_at` e só então `enabled = true`.
