@@ -21,7 +21,7 @@ export const ledgerEntry = (r: LedgerRow): XpLedgerEntry => ({
   grantedAt: r.granted_at.toISOString(), ...(r.approved_by ? { approvedBy: r.approved_by } : {}),
 });
 
-type TicketRow = { ticket_id: string; character_id: string; title_short: string | null; category: string | null; status: 'OPEN' | 'CLOSED'; points: number | null };
+export type TicketRow = { ticket_id: string; character_id: string; title_short: string | null; category: string | null; status: 'OPEN' | 'CLOSED'; points: number | null };
 /** Chamado do GRTI no formato de missão do jogo (o monstro da Torre). */
 export function ticketQuest(t: TicketRow): Quest {
   const pts = t.points ?? undefined;

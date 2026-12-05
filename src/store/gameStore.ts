@@ -21,13 +21,21 @@ import {
 import type { GrimoireEntry } from '../domain/grimoire';
 import { SEED_GRIMOIRE } from '../domain/grimoireSeed';
 import { LEGACY_CLASS } from '../domain/classes';
+import { MATERIAL_IDS } from '../domain/materials';
 import { addLoot, ITEMS, STARTER_WALLET, type ItemId, type Loot, type Wallet } from '../domain/items';
 import { CLASS_WEAPONS, canUpgrade, pendingWeaponRewards, type Rarity } from '../domain/weapons';
 import { buyGear as buyGearRule, EMPTY_GEAR, equipGear as equipGearRule, type GearId, type GearSet, type GearSlot } from '../domain/gear';
 import type { WeaponId } from '../domain/types';
 
-import { COMBAT_ATTRS, PDI_MILESTONE_POINTS, monthPoints, respecCost, sumAttrs, type CombatAttrs } from '../domain/attributes';
-import { SKILL_MAX, skillCost } from '../domain/skills';
+import { ATTR_POINTS_PER_LEVEL, COMBAT_ATTRS, PDI_MILESTONE_POINTS, attrCostToAdd, attrSpent, monthPoints, respecCost, sumAttrs, type CombatAttrs } from '../domain/attributes';
+import { SKILL_MAX, legacySkillCost, skillCost } from '../domain/skills';
+
+/** Quem subiu habilidade antes do custo em Fibonacci gastou pela tabela antiga. */
+function legacySpent(levels: Record<string, number>): number {
+  let n = 0;
+  for (const lvl of Object.values(levels)) for (let l = 2; l <= lvl; l++) n += legacySkillCost(l);
+  return n;
+}
 import { isUnlocked, powerById } from '../domain/powers';
 import {
   LEGACY_MILESTONE_IDS,
@@ -53,6 +61,8 @@ export type Progress = {
   /** Pontos de habilidade ainda não gastos. */
   skillPoints: number;
   skillRespecs: number;
+  /** Pontos de habilidade já gastos (T98): o respec devolve isto. Ausente = calcula pela tabela antiga. */
+  skillSpent?: number;
   /** Barra de progresso para o próximo ponto (0–1). */
   skillProgress: number;
   huntDay: { date: string; points: number };
@@ -66,18 +76,20 @@ export function progressOf(progress: Record<string, Progress>, characterId: stri
   return progress[characterId] ?? EMPTY_PROGRESS;
 }
 
-/** Pontos de atributo ganhos: meses resgatados + 3 por marco de PDI concluído (ou com missão aprovada). */
-type PointsState = { monthGrants: MonthGrant[]; pdiMilestones: PdiMilestone[] };
+/** Pontos de atributo ganhos: meses resgatados + 3 por marco de PDI concluído + 2 por nível do herói (T98). */
+type PointsState = { monthGrants: MonthGrant[]; pdiMilestones: PdiMilestone[]; ledger?: XpLedgerEntry[]; publicLevels?: Record<string, number> };
 
 export function attrPointsEarned(st: PointsState, characterId: string): number {
   const months = st.monthGrants.filter((g) => g.characterId === characterId && g.claimedAt).reduce((n, g) => n + g.points, 0);
   // Passo do PDI marcado como feito pelo Game Master.
   const milestones = st.pdiMilestones.filter((m) => m.characterId === characterId && m.status === 'CONCLUIDO').length;
-  return months + milestones * PDI_MILESTONE_POINTS;
+  const level = st.ledger ? heroLevel(st.ledger, st.publicLevels, characterId) : 1;
+  return months + milestones * PDI_MILESTONE_POINTS + (level - 1) * ATTR_POINTS_PER_LEVEL;
 }
 
+/** Pontos livres. Quem distribuiu antes do custo em Fibonacci pode ficar com 0 (nunca negativo). */
 export function attrPointsFree(st: PointsState & { progress: Record<string, Progress> }, characterId: string): number {
-  return attrPointsEarned(st, characterId) - sumAttrs(progressOf(st.progress, characterId).allocated);
+  return Math.max(0, attrPointsEarned(st, characterId) - attrSpent(progressOf(st.progress, characterId).allocated));
 }
 
 import { PASS_SCORE, autoScore as examAutoScore, insigniaTier, type Attempt, type AttemptStatus, type Exam, type Telemetry } from '../domain/quiz';
@@ -482,6 +494,7 @@ export const useGame = create<GameState>()(
           const after = addLoot({ gold: w.gold, items: { ...w.items } }, loot);
           const items = { ...w.items };
           for (const k of Object.keys(ITEMS) as ItemId[]) items[k] = Math.max(0, (after.items[k] ?? 0) - (used[k] ?? 0));
+          for (const k of MATERIAL_IDS) if (after.items[k]) items[k] = after.items[k];
           return { wallets: { ...s.wallets, [characterId]: { gold: after.gold, items } } };
         }),
 
@@ -595,9 +608,10 @@ export const useGame = create<GameState>()(
 
       allocateAttrs: (characterId, delta) => {
         const st = get();
-        const add = COMBAT_ATTRS.reduce((n, k) => n + Math.max(0, Math.floor(delta[k] ?? 0)), 0);
-        if (add <= 0 || COMBAT_ATTRS.some((k) => (delta[k] ?? 0) < 0) || attrPointsFree(st, characterId) < add) return false;
         const pr = progressOf(st.progress, characterId);
+        const add = COMBAT_ATTRS.reduce((n, k) => n + Math.max(0, Math.floor(delta[k] ?? 0)), 0);
+        const cost = COMBAT_ATTRS.reduce((n, k) => n + attrCostToAdd(pr.allocated[k] ?? 0, Math.max(0, Math.floor(delta[k] ?? 0))), 0);
+        if (add <= 0 || COMBAT_ATTRS.some((k) => (delta[k] ?? 0) < 0) || attrPointsFree(st, characterId) < cost) return false;
         const allocated = { ...pr.allocated };
         for (const k of COMBAT_ATTRS) allocated[k] = (allocated[k] ?? 0) + Math.floor(delta[k] ?? 0);
         set((s) => ({ progress: { ...s.progress, [characterId]: { ...pr, allocated } } }));
@@ -626,7 +640,8 @@ export const useGame = create<GameState>()(
         const cur = pr.skillLevels[powerId] ?? 1;
         const cost = skillCost(cur + 1);
         if (cur >= SKILL_MAX || pr.skillPoints < cost) return false;
-        set((s) => ({ progress: { ...s.progress, [characterId]: { ...pr, skillPoints: pr.skillPoints - cost, skillLevels: { ...pr.skillLevels, [powerId]: cur + 1 } } } }));
+        const spent = (pr.skillSpent ?? legacySpent(pr.skillLevels)) + cost;
+        set((s) => ({ progress: { ...s.progress, [characterId]: { ...pr, skillSpent: spent, skillPoints: pr.skillPoints - cost, skillLevels: { ...pr.skillLevels, [powerId]: cur + 1 } } } }));
         return true;
       },
 
@@ -635,11 +650,10 @@ export const useGame = create<GameState>()(
         const pr = progressOf(st.progress, characterId);
         const w = walletOf(st.wallets, characterId);
         const cost = respecCost(pr.skillRespecs);
-        let refund = 0;
-        for (const lvl of Object.values(pr.skillLevels)) for (let n = 2; n <= lvl; n++) refund += skillCost(n);
+        const refund = pr.skillSpent ?? legacySpent(pr.skillLevels);
         if (refund === 0 || w.gold < cost) return false;
         set((s) => ({
-          progress: { ...s.progress, [characterId]: { ...pr, skillLevels: {}, skillPoints: pr.skillPoints + refund, skillRespecs: pr.skillRespecs + 1 } },
+          progress: { ...s.progress, [characterId]: { ...pr, skillLevels: {}, skillSpent: 0, skillPoints: pr.skillPoints + refund, skillRespecs: pr.skillRespecs + 1 } },
           wallets: { ...s.wallets, [characterId]: { ...w, gold: w.gold - cost } },
         }));
         return true;

@@ -1,0 +1,14 @@
+/**
+ * Limites por tempo contra abuso (T99). O servidor é quem confere; o jogador honesto nunca chega perto.
+ * Calibrado com o ritmo máximo de quem joga bem (caça: ~0,5 ponto/min e ~75 de valor em saque/min).
+ */
+export const LIMITS = {
+  /** Balde de pontos de habilidade da caça: enche por minuto até o limite diário (12). */
+  hunt: { perMin: 0.75 },
+  /** Valor ganho no saque (moedas + poções pelo preço + equipamentos pelo preço): crédito que enche por minuto. */
+  value: { cap: 1500, perMin: 150 },
+  /** Materiais de refino ganhos. */
+  materials: { cap: 12, perMin: 1 },
+  /** Folga para o espelho de pontos de caça chegar ao servidor depois do save. */
+  skillSlack: 12,
+} as const;

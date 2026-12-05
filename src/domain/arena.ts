@@ -13,6 +13,8 @@ import { CLASSES } from './classes';
 import { combatStats, totalAttrs, type CombatAttrs } from './attributes';
 import { scaleEffect, skillCooldownMult, skillManaMult } from './skills';
 import { isUnlocked, powerById, powersOf, type Power, type PowerEffect } from './powers';
+import { DROPS } from './drops';
+import { isMaterial, MATERIAL_LIST, type MaterialId } from './materials';
 import { ITEMS, STARTER_WALLET, type Inventory, type ItemId, type Loot } from './items';
 import { HUNT_RULES } from './skills';
 import { ARCHETYPES } from './monsters';
@@ -295,7 +297,7 @@ export type Projectile = {
 export type Zone = { id: number; x: number; y: number; r: number; until: number; start: number; dps: number; follow: boolean; slow?: { mult: number; secs: number }; pull?: number; heal?: number; color: string; kind: string };
 export type Strike = { at: number; x: number; y: number; r: number; damage: number; stun?: number; slow?: { mult: number; secs: number }; color: string; /** Poder que lançou (visual). */ src?: string };
 export type Summon = { id: number; kind: 'automato' | 'golem' | 'espirito'; x: number; y: number; until: number; damage: number; every: number; range: number; cd: number; color: string; dir: Dir };
-export type Pickup = { id: number; x: number; y: number; kind: 'gold' | ItemId; amount: number; born: number };
+export type Pickup = { id: number; x: number; y: number; kind: 'gold' | ItemId | MaterialId; amount: number; born: number };
 
 export type ArenaEvent =
   | { t: 'hit'; x: number; y: number; amount: number; target: 'enemy' | 'hero'; crit?: boolean; weak?: boolean; absorbed?: number; dot?: boolean; questId?: string }
@@ -672,16 +674,19 @@ function killEnemy(s: ArenaState, e: EnemyState) {
   s.kills += 1;
   if (s.hunt) huntReward(s, e);
   if (e.kind === 'elite') {
-    drop(s, e.x, e.y, 'gold', 6 + Math.floor(rand(s) * 6));
-    if (rand(s) < 0.3 + s.hero.lootLuck) drop(s, e.x + 0.4, e.y, rand(s) < 0.5 ? 'pocao_vida' : 'pocao_mana', 1);
-    if (rand(s) < 0.04 + s.hero.lootLuck) drop(s, e.x - 0.4, e.y, 'elixir', 1);
+    const d = DROPS.elite;
+    drop(s, e.x, e.y, 'gold', d.goldMin + Math.floor(rand(s) * (d.goldMax - d.goldMin + 1)));
+    if (rand(s) < d.potion + s.hero.lootLuck) drop(s, e.x + 0.4, e.y, rand(s) < 0.5 ? 'pocao_vida' : 'pocao_mana', 1);
+    if (rand(s) < d.elixir + s.hero.lootLuck) drop(s, e.x - 0.4, e.y, 'elixir', 1);
+    if (rand(s) < d.material) drop(s, e.x, e.y + 0.4, MATERIAL_LIST[Math.floor(rand(s) * MATERIAL_LIST.length)]!.id, 1);
   }
   if (e.kind === 'minion' || e.kind === 'common') {
-    drop(s, e.x, e.y, 'gold', 1 + Math.floor(rand(s) * 3));
+    const d = DROPS.common;
+    drop(s, e.x, e.y, 'gold', d.goldMin + Math.floor(rand(s) * (d.goldMax - d.goldMin + 1)));
     const r = rand(s);
     const luck = s.hero.lootLuck;
-    if (r < 0.06 + luck) drop(s, e.x + 0.3, e.y, 'pocao_vida', 1);
-    else if (r < 0.12 + luck * 2) drop(s, e.x + 0.3, e.y, 'pocao_mana', 1);
+    if (r < d.vida + luck) drop(s, e.x + 0.3, e.y, 'pocao_vida', 1);
+    else if (r < d.vida + d.mana + luck * 2) drop(s, e.x + 0.3, e.y, 'pocao_mana', 1);
   }
 }
 
@@ -1769,7 +1774,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
   s.enemies = s.enemies.filter((e) => e.hp > 0);
   if (boss && boss.hp <= 0) {
     for (const m of s.enemies) {
-      drop(s, m.x, m.y, 'gold', 1);
+      drop(s, m.x, m.y, 'gold', DROPS.bossMinionGold);
       s.events.push({ t: 'death', x: m.x, y: m.y, boss: false });
     }
     s.enemies = [];
@@ -1814,7 +1819,7 @@ function collect(s: ArenaState, p: Pickup) {
   if (p.kind === 'gold') s.loot.gold += p.amount;
   else {
     s.loot.items[p.kind] = (s.loot.items[p.kind] ?? 0) + p.amount;
-    s.hero.items[p.kind] += p.amount;
+    if (!isMaterial(p.kind)) s.hero.items[p.kind] += p.amount;      // material vai direto para a mochila no fim da luta
   }
   s.events.push({ t: 'pickup', x: p.x, y: p.y, kind: p.kind, amount: p.amount });
   p.amount = 0;

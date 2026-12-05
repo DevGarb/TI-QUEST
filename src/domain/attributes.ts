@@ -3,8 +3,9 @@
  * O jogador distribui pontos; os atributos da TI (PDI) continuam separados e não são distribuídos.
  *
  * Pontos vêm de: base da classe (40) + até 21 por mês fechado pelo Mestre (só falta injustificada reduz)
- * + 3 por marco de PDI validado. Os efeitos têm retorno decrescente: bônus = máx × x / (x + k).
+ * + 3 por marco de PDI validado + 2 por nível do herói. Cada ponto num atributo custa Fibonacci (1, 2, 3, 5, 8…). Os efeitos têm retorno decrescente: bônus = máx × x / (x + k).
  */
+import { fibCost, fibTotal } from './fibonacci';
 import type { ClassId, WeaponId } from './types';
 
 export type CombatAttr = 'for' | 'agi' | 'vit' | 'int' | 'des';
@@ -22,6 +23,17 @@ export type CombatAttrs = Record<CombatAttr, number>;
 
 export const MONTH_MAX_POINTS = 21;
 export const PDI_MILESTONE_POINTS = 3;
+/** Pontos de atributo por nível do herói acima do 1º (T98): o XP do PDI também fortalece o herói. */
+export const ATTR_POINTS_PER_LEVEL = 2;
+
+/** Custo do ponto que levaria o atributo de `current` para `current + 1` (Fibonacci: 1, 2, 3, 5, 8…). */
+export const attrPointCost = (current: number) => fibCost(current + 1);
+/** Custo de pôr `add` pontos num atributo que já tem `current` distribuídos. */
+export const attrCostToAdd = (current: number, add: number) => fibTotal(current, current + add);
+/** Pontos gastos com tudo o que já foi distribuído. */
+export function attrSpent(a: Partial<CombatAttrs>): number {
+  return COMBAT_ATTRS.reduce((n, k) => n + fibTotal(0, a[k] ?? 0), 0);
+}
 
 /** Base de cada classe (soma 40). */
 export const CLASS_BASE_ATTRS: Record<ClassId, CombatAttrs> = {
