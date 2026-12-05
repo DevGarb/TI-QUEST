@@ -13,3 +13,10 @@ export { saveChecklist as saveChecklistRule, validateChecklist as validateCheckl
 export { savePdi as savePdiRule, type PdiInput, type PdiPlan, type PdiMilestone } from '../../../src/domain/pdi';
 export { levelFromXp } from '../../../src/domain/progression';
 export type { Quest, WeeklyChecklist, XpLedgerEntry } from '../../../src/domain/types';
+export { GEAR } from '../../../src/domain/gear';
+export { ITEMS } from '../../../src/domain/items';
+export { MATERIAL_IDS } from '../../../src/domain/materials';
+export { legacySkillCost, SKILL_MAX } from '../../../src/domain/skills';
+export { ATTR_POINTS_PER_LEVEL, COMBAT_ATTRS, PDI_MILESTONE_POINTS, attrSpent } from '../../../src/domain/attributes';
+export { RARITY_ORDER, weaponRewardOf } from '../../../src/domain/weapons';
+export { LIMITS } from '../../../src/domain/limits';

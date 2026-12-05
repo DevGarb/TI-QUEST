@@ -476,3 +476,56 @@ describe('raid em grupo (T93)', () => {
     fel.ws.terminate();
   });
 });
+
+describe('antiabuso (T99)', () => {
+  const put = (token: string, body: unknown) =>
+    app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+  const savedOf = async (token: string) => (await call('GET', '/api/state', token)).json().save as Record<string, any>;
+  const flagsOf = async () => (await call('GET', '/api/gm/flags', 'tok_gm')).json() as { characterId: string; kind: string }[];
+  const FULL = { pocao_vida: 3, pocao_mana: 3, elixir: 0 };
+
+  it('caça: o balde de tempo limita os pontos, mesmo dentro do limite diário', async () => {
+    await db.query(`update tiquest.progress set hunt_bucket = 0, hunt_bucket_at = now(), hunt_date = null, hunt_points = 0 where character_id = 'char_isabelle'`);
+    expect((await call('POST', '/api/hunt', 'tok_isa', { points: 6, progress: 0.1 })).json().awarded).toBe(0);     // balde vazio
+    await db.query(`update tiquest.progress set hunt_bucket_at = now() - interval '8 minutes' where character_id = 'char_isabelle'`);
+    expect((await call('POST', '/api/hunt', 'tok_isa', { points: 10, progress: 0.1 })).json().awarded).toBe(6);    // 8 min × 0,75
+    expect((await flagsOf()).some((f) => f.characterId === 'char_isabelle' && f.kind === 'caca_rapida_demais')).toBe(true);
+    expect((await call('GET', '/api/gm/flags', 'tok_isa')).statusCode).toBe(403);                                  // só o Mestre vê
+  });
+
+  it('carteira: ganho de moedas acima do crédito de tempo é desfeito e vira suspeita', async () => {
+    expect((await put('tok_isa', { wallets: { char_isabelle: { gold: 50, items: FULL } }, gear: { char_isabelle: { owned: [], equipped: {} } } })).statusCode).toBe(200);
+    expect((await put('tok_isa', { wallets: { char_isabelle: { gold: 900, items: FULL } } })).statusCode).toBe(200);   // 850 cabe nos 1.500 de crédito
+    expect((await savedOf('tok_isa')).wallets.char_isabelle.gold).toBe(900);
+    await put('tok_isa', { wallets: { char_isabelle: { gold: 5_000_000, items: { ...FULL, elixir: 999 } } } });
+    const w = (await savedOf('tok_isa')).wallets.char_isabelle;
+    expect(w.gold).toBeLessThan(2000);
+    expect(w.items.elixir).toBeLessThan(30);          // 999 elixires viraram o que o crédito paga
+    expect((await flagsOf()).some((f) => f.characterId === 'char_isabelle' && f.kind === 'valor_acima_do_tempo')).toBe(true);
+  });
+
+  it('equipamento e arma: peça sem moedas e raridade sem melhoria são desfeitas', async () => {
+    await db.query(`update tiquest.saves set value_credit = 0, checked_at = now() where character_id = 'char_isabelle'`);
+    // sem nenhuma missão aprovada nem chamado fechado, não há melhoria de arma a usar
+    await db.query(`delete from tiquest.tickets where character_id = 'char_isabelle'`);
+    await db.query(`update tiquest.quests set data = jsonb_set(data, '{status}', '"IN_PROGRESS"') where 'char_isabelle' = any(assigned)`);
+    await put('tok_isa', {
+      gear: { char_isabelle: { owned: ['sinete_root', 'peca_que_nao_existe'], equipped: { anel: 'sinete_root' } } },
+      armory: { char_isabelle: { rarity: { livro: 'epica' }, claimed: [] } },
+    });
+    const s = await savedOf('tok_isa');
+    expect(s.gear.char_isabelle.owned).not.toContain('sinete_root');
+    expect(s.gear.char_isabelle.owned).not.toContain('peca_que_nao_existe');
+    expect(s.gear.char_isabelle.equipped.anel).toBeUndefined();
+    expect(s.armory.char_isabelle.rarity.livro).toBe('comum');
+  });
+
+  it('atributos e habilidades: só valem os pontos realmente ganhos', async () => {
+    await put('tok_isa', { progress: { char_isabelle: { allocated: { for: 40, vit: 40 }, skillLevels: { frasco_volatil: 10 }, skillPoints: 500, respecs: 0, skillRespecs: 0, skillProgress: 0, huntDay: { date: '', points: 0 } } } });
+    const p = (await savedOf('tok_isa')).progress.char_isabelle;
+    expect((p.allocated.for ?? 0) + (p.allocated.vit ?? 0)).toBeLessThan(10);     // sem nível nem mês, quase nenhum ponto
+    expect(p.skillPoints).toBeLessThan(100);
+    const kinds = (await flagsOf()).filter((f) => f.characterId === 'char_isabelle').map((f) => f.kind);
+    expect(kinds).toEqual(expect.arrayContaining(['atributos_acima_do_ganho']));
+  });
+});
