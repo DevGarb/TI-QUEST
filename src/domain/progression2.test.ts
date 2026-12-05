@@ -47,9 +47,9 @@ describe('atributos de combate', () => {
 });
 
 describe('níveis de habilidade', () => {
-  it('custo 1/1/2/2/2/3/3/3/4 = 21 até o nível 10', () => {
-    expect([2, 3, 4, 5, 6, 7, 8, 9, 10].map(skillCost)).toEqual([1, 1, 2, 2, 2, 3, 3, 3, 4]);
-    expect(SKILL_COST_TO_MAX).toBe(21);
+  it('custo em Fibonacci 1/2/3/5/8/13/21/34/55 = 142 até o nível 10', () => {
+    expect([2, 3, 4, 5, 6, 7, 8, 9, 10].map(skillCost)).toEqual([1, 2, 3, 5, 8, 13, 21, 34, 55]);
+    expect(SKILL_COST_TO_MAX).toBe(142);
     expect(skillCost(11)).toBe(Infinity);
   });
 

@@ -2,20 +2,24 @@
  * Níveis de habilidade (1 a 10) dos poderes da classe. O poder é liberado pelo nível do herói (XP do PDI);
  * o nível da habilidade sobe com pontos de habilidade ganhos na caça (recreativo).
  */
+import { fibCost } from './fibonacci';
 import type { PowerEffect } from './powers';
 
 export const SKILL_MAX = 10;
 
-/** Custo para subir PARA o nível `to`: 2–3 = 1, 4–6 = 2, 7–9 = 3, 10 = 4. */
+/** Custo para subir PARA o nível `to`, em Fibonacci (T98): 2→1, 3→2, 4→3, 5→5, 6→8, 7→13, 8→21, 9→34, 10→55. */
 export function skillCost(to: number): number {
   if (to <= 1 || to > SKILL_MAX) return Infinity;
-  if (to <= 3) return 1;
-  if (to <= 6) return 2;
-  if (to <= 9) return 3;
-  return 4;
+  return fibCost(to - 1);
 }
 
-/** Pontos para levar uma habilidade do 1 ao 10 (21). */
+/** Tabela antiga (antes da T98). Só serve para devolver pontos de quem subiu habilidade nela. */
+export function legacySkillCost(to: number): number {
+  if (to <= 1 || to > SKILL_MAX) return 0;
+  return to <= 3 ? 1 : to <= 6 ? 2 : to <= 9 ? 3 : 4;
+}
+
+/** Pontos para levar uma habilidade do 1 ao 10 (142). */
 export const SKILL_COST_TO_MAX = Array.from({ length: SKILL_MAX - 1 }, (_, i) => skillCost(i + 2)).reduce((a, b) => a + b, 0);
 
 export const skillPowerMult = (lvl: number) => 1 + 0.1 * (Math.max(1, lvl) - 1);
@@ -87,12 +91,12 @@ export function scaleEffect(fx: PowerEffect, lvl: number, mult: number): PowerEf
  * ~2 dias; as quatro, ~7 dias de quem farma todo dia.
  */
 export const HUNT_RULES = {
-  /** Barra por monstro comum (~33 abates = 1 ponto). */
-  commonProgress: 0.03,
+  /** Barra por monstro comum (~40 abates = 1 ponto). */
+  commonProgress: 0.025,
   /** Chance de um ponto extra na hora, por abate de comum. */
-  luckyChance: 0.005,
-  /** Elite: meia barra. */
-  eliteProgress: 0.5,
+  luckyChance: 0.004,
+  /** Elite: 40% da barra (2,5 elites = 1 ponto). */
+  eliteProgress: 0.4,
   ticketPoints: 2,
   dailyCap: 12,
 } as const;
