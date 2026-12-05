@@ -21,6 +21,7 @@ import {
 import type { GrimoireEntry } from '../domain/grimoire';
 import { SEED_GRIMOIRE } from '../domain/grimoireSeed';
 import { LEGACY_CLASS } from '../domain/classes';
+import { MATERIAL_IDS } from '../domain/materials';
 import { addLoot, ITEMS, STARTER_WALLET, type ItemId, type Loot, type Wallet } from '../domain/items';
 import { CLASS_WEAPONS, canUpgrade, pendingWeaponRewards, type Rarity } from '../domain/weapons';
 import { buyGear as buyGearRule, EMPTY_GEAR, equipGear as equipGearRule, type GearId, type GearSet, type GearSlot } from '../domain/gear';
@@ -482,6 +483,7 @@ export const useGame = create<GameState>()(
           const after = addLoot({ gold: w.gold, items: { ...w.items } }, loot);
           const items = { ...w.items };
           for (const k of Object.keys(ITEMS) as ItemId[]) items[k] = Math.max(0, (after.items[k] ?? 0) - (used[k] ?? 0));
+          for (const k of MATERIAL_IDS) if (after.items[k]) items[k] = after.items[k];
           return { wallets: { ...s.wallets, [characterId]: { gold: after.gold, items } } };
         }),
 

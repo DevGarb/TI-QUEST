@@ -312,7 +312,7 @@ export async function buildApp(deps: Deps) {
       const r = await c.query('update month_grants set claimed_at = now() where id = $1 and character_id = $2 and claimed_at is null returning points', [grantId, me]);
       if (!r.rowCount) throw new HttpError(404, 'mês não disponível para check-in');
       await c.query('insert into wallets (character_id) values ($1) on conflict do nothing', [me]);
-      await c.query(`update wallets set items = jsonb_build_object(
+      await c.query(`update wallets set items = items || jsonb_build_object(
           'pocao_vida', coalesce((items->>'pocao_vida')::int, 0) + 3,
           'pocao_mana', coalesce((items->>'pocao_mana')::int, 0) + 3,
           'elixir', coalesce((items->>'elixir')::int, 0) + 1) where character_id = $1`, [me]);

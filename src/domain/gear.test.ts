@@ -30,7 +30,7 @@ describe('equipamentos', () => {
 
   it('comprar exige moedas e não compra a mesma peça duas vezes', () => {
     expect(buyGear(EMPTY_GEAR, 10, 'capuz_plantao')).toBeNull();
-    const r = buyGear(EMPTY_GEAR, 50, 'capuz_plantao')!;
+    const r = buyGear(EMPTY_GEAR, 500, 'capuz_plantao')!;
     expect(r.cost).toBe(GEAR.capuz_plantao.price);
     expect(r.set.owned).toEqual(['capuz_plantao']);
     expect(buyGear(r.set, 999, 'capuz_plantao')).toBeNull();

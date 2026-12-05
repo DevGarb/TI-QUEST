@@ -8,6 +8,7 @@ import { CLASS_LOOK } from '../domain/appearance';
 import { CLASSES } from '../domain/classes';
 import { describeBonus, GEAR, GEAR_SLOT_LABEL, gearBonus, type GearId, type GearSlot } from '../domain/gear';
 import { ITEM_LIST, ITEMS, type ItemId } from '../domain/items';
+import { MATERIAL_LIST, MATERIALS, type MaterialId } from '../domain/materials';
 import { CLASS_WEAPONS, equippedWeapon, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, weaponStats } from '../domain/weapons';
 import type { WeaponId } from '../domain/types';
 import { sound } from '../game/audio';
@@ -15,19 +16,21 @@ import { sound } from '../game/audio';
 const UI = import.meta.glob<string>('../assets/ui/*.png', { eager: true, query: '?url', import: 'default' });
 const ui = (name: string) => UI[`../assets/ui/${name}.png`];
 
-type Category = 'tudo' | 'armas' | 'armaduras' | 'acessorios' | 'pocoes';
+type Category = 'tudo' | 'armas' | 'armaduras' | 'acessorios' | 'pocoes' | 'materiais';
 const CATEGORIES: { id: Category; label: string }[] = [
   { id: 'tudo', label: 'Tudo' },
   { id: 'armas', label: 'Armas' },
   { id: 'armaduras', label: 'Armaduras' },
   { id: 'acessorios', label: 'Acessórios' },
   { id: 'pocoes', label: 'Poções' },
+  { id: 'materiais', label: 'Materiais' },
 ];
 
 type Entry =
   | { kind: 'weapon'; id: WeaponId }
   | { kind: 'gear'; id: GearId }
-  | { kind: 'potion'; id: ItemId; count: number };
+  | { kind: 'potion'; id: ItemId; count: number }
+  | { kind: 'material'; id: MaterialId; count: number };
 
 const keyOf = (e: Entry) => `${e.kind}:${e.id}`;
 /** Espaços que entram na aba Armaduras; capa, amuleto e anel ficam em Acessórios. */
@@ -54,6 +57,7 @@ export default function InventoryPanel({ characterId }: { characterId: string })
     ...CLASS_WEAPONS[character.classId].map((id) => ({ kind: 'weapon' as const, id, cat: 'armas' as const })),
     ...set.owned.map((id) => ({ kind: 'gear' as const, id, cat: ARMOR_SLOTS.has(GEAR[id].slot) ? ('armaduras' as const) : ('acessorios' as const) })),
     ...ITEM_LIST.filter((it) => wallet.items[it.id] > 0).map((it) => ({ kind: 'potion' as const, id: it.id, count: wallet.items[it.id], cat: 'pocoes' as const })),
+    ...MATERIAL_LIST.filter((m) => (wallet.items[m.id] ?? 0) > 0).map((m) => ({ kind: 'material' as const, id: m.id, count: wallet.items[m.id] ?? 0, cat: 'materiais' as const })),
   ];
   const shown = entries.filter((e) => cat === 'tudo' || e.cat === cat);
   const cells = Math.max(24, Math.ceil(shown.length / 8) * 8);
@@ -137,13 +141,14 @@ export default function InventoryPanel({ characterId }: { characterId: string })
                 onClick={() => setSelected(k)}
                 onDoubleClick={() => equip(e)}
                 className={`px-slot relative grid aspect-square place-items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt ${selected === k ? 'px-slot-sel' : ''}`}
-                title={e.kind === 'weapon' ? weaponStats(character.classId, e.id, armory.rarity[e.id] ?? 'comum').name : e.kind === 'gear' ? GEAR[e.id].name : ITEMS[e.id].name}
+                title={e.kind === 'weapon' ? weaponStats(character.classId, e.id, armory.rarity[e.id] ?? 'comum').name : e.kind === 'gear' ? GEAR[e.id].name : e.kind === 'material' ? MATERIALS[e.id].name : ITEMS[e.id].name}
                 style={r && r !== 'comum' ? { boxShadow: `inset 0 0 10px ${RARITY_COLOR[r]}88` } : undefined}
               >
                 {e.kind === 'weapon' && <WeaponIcon weapon={e.id} rarity={armory.rarity[e.id] ?? 'comum'} size={36} />}
                 {e.kind === 'gear' && <GearIcon gear={e.id} size={36} />}
                 {e.kind === 'potion' && <ItemIcon item={e.id} size={34} />}
-                {e.kind === 'potion' && <span className="absolute bottom-0 right-0.5 font-tome text-xs font-bold text-white [text-shadow:0_1px_0_#000]">{e.count}</span>}
+                {e.kind === 'material' && <span className="block h-5 w-5 rotate-45 border border-black/60" style={{ background: MATERIALS[e.id].color }} aria-hidden />}
+                {(e.kind === 'potion' || e.kind === 'material') && <span className="absolute bottom-0 right-0.5 font-tome text-xs font-bold text-white [text-shadow:0_1px_0_#000]">{e.count}</span>}
                 {on && <span className="absolute left-0 top-0 font-tome text-xs font-bold text-[#8affc1] [text-shadow:0_1px_0_#000]" aria-label="equipado">E</span>}
               </button>
             );
@@ -175,6 +180,11 @@ export default function InventoryPanel({ characterId }: { characterId: string })
                 <p className="text-xs text-parchment/60">{GEAR[sel.id].lore}</p>
               </div>
               <button type="button" onClick={() => equip(sel)} className="px-btn px-3 py-1 text-xs">{set.equipped[GEAR[sel.id].slot] === sel.id ? 'Tirar' : 'Equipar'}</button>
+            </div>
+          ) : sel.kind === 'material' ? (
+            <div>
+              <p className="font-tome text-sm font-bold" style={{ color: MATERIALS[sel.id].color }}>{MATERIALS[sel.id].name} <span className="text-xs text-parchment/60">· {sel.count} na mochila</span></p>
+              <p className="text-sm text-parchment/80">Material de refino. {MATERIALS[sel.id].lore} O refino do Ferreiro chega em breve. Cai de elites e chefes.</p>
             </div>
           ) : (
             <div>
