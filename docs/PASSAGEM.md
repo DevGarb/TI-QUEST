@@ -112,7 +112,7 @@ ChatGPT)" em `credits.json`.
 | Interface: fonte Jersey 15, janelas/botões/placas/ícones/barras/brasões/capa da arte do ChatGPT | `index.css`, `tools/import_gpt_art.py`, `components/PxIcon.tsx`, `components/ui.tsx` |
 | Vigor da esquiva (barra verde) e monstros mais duros, medidos com o robô de testes | `domain/arena.ts` (`RULES.stamina*`), `domain/monsters.ts` (`MONSTER_STATS` com `pace`) |
 | Fluidez: interpolação do desenho, passo pela distância, respiração | `game/interp.ts`, `game/arenaRenderer.ts` |
-| Identidade de movimento: ritmo, peso e fôlego próprios de cada arma, classe e arquétipo; reação à pancada (T97) | `game/animStyle.ts`, `game/weaponMotion.ts`, `game/arenaRenderer.ts` |
+| Identidade de movimento: ritmo, peso e fôlego próprios de cada arma, classe e arquétipo; reação à pancada (T100) | `game/animStyle.ts`, `game/weaponMotion.ts`, `game/arenaRenderer.ts` |
 | Vila: Forja e Botica com porta interativa; dia/noite pela hora real e relógio; mapa 62×46 com fazenda | `game/villageMap.ts`, `game/village3d.ts`, `game/dayCycle.ts`, `game/villageProps.ts`, `components/GameClock.tsx` |
 
 ## Pendente (em ordem)
@@ -131,11 +131,11 @@ ChatGPT)" em `credits.json`.
 3. **Skins de arma** (modelos alternativos do LPC: katana, rapieira, sabre, cimitarra, alabarda, tridente, foice,
    machado, mangual, cajados variados), vendidas no Ferreiro e escolhidas no Inventário; campo opcional no estado.
 4. **Pose de defesa com escudo** (herói erguendo o escudo físico com faísca de bloqueio). Quando entrar, o peso
-   dela sai de `WEAPON_STYLE` (T97): basta mais um campo lá, não um novo caminho no renderer.
+   dela sai de `WEAPON_STYLE` (T100): basta mais um campo lá, não um novo caminho no renderer.
 5. **Balanceamento** no piloto (D22): o conjunto épico completo ainda deixa o chefe fácil no nível 1 (23/30 vitórias
    do robô). Ajustar `MONSTER_STATS` e os bônus de `gear.ts` com o time.
 
-## Animações: onde mexer (T97)
+## Animações: onde mexer (T100)
 
 `src/game/animStyle.ts` é o único lugar com números de movimento. Nada lá desenha: só devolve quanto o corpo
 recua, sobe ou desliza, e com que ritmo o quadro avança. Quem desenha é o `arenaRenderer`.
