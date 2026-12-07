@@ -4,7 +4,7 @@ import { signIn, signOut, signedEmail, accessToken } from '../server/auth';
 import { onSyncError, startServerSync } from '../server/sync';
 import { startLive, useLive } from '../server/live';
 import { takeInterrupted, type InterruptedSummary } from '../server/interrupted';
-import { ITEMS, type ItemId } from '../domain/items';
+import { lootInfo, type ItemId } from '../domain/items';
 import { useGame } from '../store/gameStore';
 
 type Phase = 'checking' | 'login' | 'loading' | 'ready' | 'offline';
@@ -194,7 +194,7 @@ function InterruptedSummaryModal() {
           {sum.xp > 0 && <li className="text-[#8affc1]">+{sum.xp} XP de chamados</li>}
           {sum.skillPoints > 0 && <li className="text-gilt">+{sum.skillPoints} ponto(s) de habilidade</li>}
           {sum.gold > 0 && <li className="text-[#ffd36b]">+{sum.gold} moedas</li>}
-          {items.map(([id, n]) => <li key={id}>+{n} {ITEMS[id as ItemId]?.name ?? id}</li>)}
+          {items.map(([id, n]) => <li key={id}>+{n} {lootInfo(id as ItemId).name}</li>)}
           {sum.kills > 0 && <li className="text-parchment/70">{sum.kills} monstro(s) derrotado(s)</li>}
           {!sum.xp && !sum.skillPoints && !sum.gold && items.length === 0 && <li className="text-parchment/70">Nada de novo nessa luta, mas nada foi perdido.</li>}
         </ul>

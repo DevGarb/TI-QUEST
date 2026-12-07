@@ -32,14 +32,17 @@ export type IngestResult = 'duplicate' | 'ignored' | 'applied';
  * Nenhum XP entra aqui: ele é coletado quando o técnico derrota o monstro.
  */
 export async function ingestGrtiEvent(c: pg.PoolClient, e: GrtiEvent): Promise<IngestResult> {
-  const ins = await c.query('insert into events_inbox (event_id, event_type, payload) values ($1, $2, $3) on conflict do nothing', [e.event_id, e.event_type, e]);
-  if (ins.rowCount === 0) return 'duplicate';
+  const seen = await c.query('select 1 from events_inbox where event_id = $1', [e.event_id]);
+  if (seen.rowCount) return 'duplicate';
+  // Ignorado NÃO fica na caixa de entrada: o mesmo evento reenviado depois (técnico criou o herói) ainda vale.
   const at = e.occurred_at && !Number.isNaN(Date.parse(e.occurred_at)) ? new Date(e.occurred_at) : new Date();
   const { rows: [s] } = await c.query<{ go_live_at: Date }>('select go_live_at from settings');
   if (s && at < s.go_live_at) return 'ignored';                         // daqui pra frente
   if (!e.user_id) return 'ignored';
   const { rows: [ch] } = await c.query<{ id: string }>('select id from characters where user_id = $1 and is_active', [e.user_id]);
   if (!ch) return 'ignored';                                            // técnico ainda sem personagem
+  const ins = await c.query('insert into events_inbox (event_id, event_type, payload) values ($1, $2, $3) on conflict do nothing', [e.event_id, e.event_type, e]);
+  if (ins.rowCount === 0) return 'duplicate';                           // chegou junto com outro igual
   const p = e.payload;
   const pts = p.points != null && p.points > 0 ? Math.round(p.points) : null;
   const title = p.title_short ? p.title_short.replace(/\s+/g, ' ').trim().slice(0, 80) : null;

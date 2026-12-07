@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ClipboardCheck, Crown, GraduationCap, Hourglass, PlusCircle } from 'lucide-react';
+import { ClipboardCheck, Crown, GraduationCap, Hourglass, PlusCircle, ShieldAlert } from 'lucide-react';
+import { api } from '../server/api';
 import { useGame } from '../store/gameStore';
 import { XP_BY_DIFFICULTY, describeQuestError } from '../domain/missions';
 import type { Quest, QuestType } from '../domain/types';
@@ -14,12 +15,12 @@ import { isTicketQuest } from '../domain/tickets';
 /** Precisa da decisão do GM: entrega para validar. Chamado não passa por aqui: o GRTI valida (T45). */
 const needsGm = (q: Quest) => !isTicketQuest(q) && q.status === 'AWAITING_VALIDATION';
 
-type Tab = 'validacao' | 'nova' | 'pdi' | 'checklist';
+type Tab = 'validacao' | 'nova' | 'pdi' | 'checklist' | 'suspeitas';
 
 export default function GmConsole() {
   const [params, setParams] = useSearchParams();
   const aba = params.get('aba');
-  const tab: Tab = aba === 'nova' || aba === 'pdi' || aba === 'checklist' ? aba : 'validacao';
+  const tab: Tab = aba === 'nova' || aba === 'pdi' || aba === 'checklist' || aba === 'suspeitas' ? aba : 'validacao';
   const awaiting = useGame((s) => s.quests.filter(needsGm).length);
 
   const TABS: Array<{ id: Tab; label: string; icon: typeof Crown; badge?: number }> = [
@@ -27,6 +28,7 @@ export default function GmConsole() {
     { id: 'nova', label: 'Nova missão', icon: PlusCircle },
     { id: 'pdi', label: 'PDI', icon: GraduationCap },
     { id: 'checklist', label: 'Checklist semanal', icon: ClipboardCheck },
+    { id: 'suspeitas', label: 'Suspeitas', icon: ShieldAlert },
   ];
 
   return (
@@ -59,6 +61,7 @@ export default function GmConsole() {
         {tab === 'nova' && <NewQuestForm />}
         {tab === 'pdi' && <PdiAdmin />}
         {tab === 'checklist' && <WeeklyChecklistPanel />}
+        {tab === 'suspeitas' && <SuspectsPanel />}
       </div>
     </div>
   );
@@ -215,5 +218,40 @@ function Field({ label, className = '', children }: { label: string; className?:
       <span className="mb-1 block text-slate-300">{label}</span>
       {children}
     </label>
+  );
+}
+
+
+const FLAG_LABEL: Record<string, string> = {
+  caca_rapida_demais: 'Pontos de caça pedidos rápido demais',
+  valor_acima_do_tempo: 'Moedas, poções ou peças acima do que o tempo permite',
+  materiais_acima_do_tempo: 'Materiais acima do que o tempo permite',
+  arma_sem_melhoria: 'Arma com raridade sem missão que a desse',
+  atributos_acima_do_ganho: 'Atributos distribuídos acima dos pontos ganhos',
+  habilidade_acima_da_caca: 'Pontos de habilidade acima do que a caça deu',
+};
+type Flag = { id: number; characterId: string; name: string; kind: string; detail: Record<string, unknown>; at: string };
+
+/** Sinais do servidor para o Mestre revisar. Nada aqui bane ninguém: o excesso já foi desfeito, a decisão é humana. */
+function SuspectsPanel() {
+  const [flags, setFlags] = useState<Flag[] | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => { api<Flag[]>('/api/gm/flags').then(setFlags).catch(() => setError(true)); }, []);
+  return (
+    <Panel>
+      <p className="mb-3 text-sm text-slate-400">
+        O servidor confere o save de cada herói contra o tempo e as fontes reais de ganho e <b>desfaz o excesso na hora</b>. Aqui ficam os avisos (no máximo um de cada tipo por hora e herói) para você conversar com a pessoa. Quem joga normal não aparece.
+      </p>
+      {error && <p className="text-sm text-neon-amber">Disponível só com o servidor ligado.</p>}
+      {flags && flags.length === 0 && <p className="text-sm text-slate-400">Nenhum sinal até agora.</p>}
+      <ul className="space-y-2">
+        {flags?.map((f) => (
+          <li key={f.id} className="rounded-md border border-line bg-black/20 p-2 text-sm">
+            <p className="text-white"><b>{f.name}</b> · {FLAG_LABEL[f.kind] ?? f.kind}</p>
+            <p className="font-mono text-xs text-slate-400">{new Date(f.at).toLocaleString('pt-BR')} · {Object.entries(f.detail).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')}</p>
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }
