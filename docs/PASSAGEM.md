@@ -113,6 +113,7 @@ ChatGPT)" em `credits.json`.
 | Vigor da esquiva (barra verde) e monstros mais duros, medidos com o robô de testes | `domain/arena.ts` (`RULES.stamina*`), `domain/monsters.ts` (`MONSTER_STATS` com `pace`) |
 | Fluidez: interpolação do desenho, passo pela distância, respiração | `game/interp.ts`, `game/arenaRenderer.ts` |
 | Identidade de movimento: ritmo, peso e fôlego próprios de cada arma, classe e arquétipo; reação à pancada (T100) | `game/animStyle.ts`, `game/weaponMotion.ts`, `game/arenaRenderer.ts` |
+| O mesmo na vila (respiração, passo e gesto por classe), no tombo, nas invocações, nos coletáveis e no rastro das barras (T102) | `game/village3d.ts`, `game/arenaRenderer.ts`, `pages/Arena.tsx` |
 | Vila: Forja e Botica com porta interativa; dia/noite pela hora real e relógio; mapa 62×46 com fazenda | `game/villageMap.ts`, `game/village3d.ts`, `game/dayCycle.ts`, `game/villageProps.ts`, `components/GameClock.tsx` |
 
 ## Pendente (em ordem)
@@ -158,6 +159,11 @@ recua, sobe ou desliza, e com que ritmo o quadro avança. Quem desenha é o `are
   do preparo e *dentro* do acompanhamento, por isso `easePhase(wf) === wf`. Há teste para isso em
   `src/game/animStyle.test.ts`; se ele cair, o dano vai sair fora do quadro em que a arma encosta.
 - **Nunca girar o corpo:** rotação borra o pixel. Só deslocamento.
+- **Na vila o sprite é um plano 3D:** mover por fração de pixel faz a textura cintilar (ela é nearest). Por
+  isso a respiração de lá sobe o corpo um TEXEL exato (`size / 64`), nunca um valor contínuo.
+- **Sumir piscando** (invocação acabando, item no chão) é `fadeBlink`, não `Math.floor(now / 100) % 2`: ritmo
+  fixo parece defeito de tela.
+- **Quadro de caminhada vem da distância andada**, nunca do relógio — pelo relógio o pé patina no chão.
 
 Para conferir: `npm run dev` e
 `http://localhost:3000/tools/preview/preview-armas.html?w=martelo,espada_escudo&d=r&m=combo&n=8&dt=0.055&z=1`

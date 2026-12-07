@@ -86,7 +86,9 @@ body {
 @keyframes turn-prev { from { transform: rotateY(0deg); } to { transform: rotateY(180deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .leaf-next, .leaf-prev { animation-duration: 1ms; }
+  /* Movimento reduzido encurta a virada da página, não a mata: em 1 ms o grimório trocava de página num
+     piscar, sem dar para ver que virou. 260 ms ainda conta a história e não enjoa. */
+  .leaf-next, .leaf-prev { animation-duration: 260ms; }
 }
 
 /* ── HUD do mundo (Season 1) ─────────────────────────────── */

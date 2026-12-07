@@ -765,9 +765,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
             <p className="truncate font-tome text-sm font-bold">{monster.archetype.name}</p>
             <span className="shrink-0 font-tome text-xs text-gilt">{DIFFICULTY_LABEL[quest.difficulty]}{practice ? ' · treino' : ''}</span>
           </div>
-          <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Vida do monstro" aria-valuenow={hud?.bossHp ?? 0} aria-valuemax={hud?.bossMax ?? 1}>
-            <div className="h-full bg-gradient-to-r from-[#c0392b] to-[#ff7a59] transition-[width] duration-150" style={{ width: `${((hud?.bossHp ?? 0) / (hud?.bossMax ?? 1)) * 100}%` }} />
-          </div>
+          <BossBar hp={hud?.bossHp ?? 0} max={hud?.bossMax ?? 1} />
           <p className="mt-0.5 truncate text-xs text-parchment/65" title={quest.title}>
             Chamado: {quest.title}
             {quest.points !== undefined && ` · ${quest.points} pts`}
@@ -965,9 +963,37 @@ const clampJoy = (v: number) => Math.max(-36, Math.min(36, v));
 const BAR_IMG = import.meta.glob<string>('../assets/ui/gpt_bar_*.png', { eager: true, query: '?url', import: 'default' });
 const bar = (n: string) => BAR_IMG[`../assets/ui/gpt_bar_${n}.png`];
 
+/**
+ * Rastro da barra: quando ela cai, uma faixa clara fica para trás e só então escorre até o novo nível — é
+ * assim que se vê QUANTO o golpe tirou. Subindo (cura, poção), acompanha na hora: ninguém precisa ver o
+ * ganho duas vezes.
+ */
+function useGhost(k: number): number {
+  const [ghost, setGhost] = useState(k);
+  useEffect(() => {
+    if (k >= ghost) return setGhost(k);
+    const id = window.setTimeout(() => setGhost(k), 260);
+    return () => window.clearTimeout(id);
+  }, [k, ghost]);
+  return ghost;
+}
+
+/** Vida do chefe, com o mesmo rastro das barras do herói: dá para ver o tamanho da mordida. */
+function BossBar({ hp, max }: { hp: number; max: number }) {
+  const k = Math.max(0, Math.min(1, hp / Math.max(1, max)));
+  const ghost = useGhost(k);
+  return (
+    <div className="relative mt-1 h-2.5 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Vida do monstro" aria-valuenow={hp} aria-valuemax={max}>
+      {ghost > k && <div className="absolute inset-y-0 left-0 bg-[#ffd8c2]/70 transition-[width] duration-500 ease-out" style={{ width: `${ghost * 100}%` }} aria-hidden />}
+      <div className="absolute inset-y-0 left-0 bg-gradient-to-r from-[#c0392b] to-[#ff7a59] transition-[width] duration-150" style={{ width: `${k * 100}%` }} />
+    </div>
+  );
+}
+
 /** Barra da HUD em pixel art: moldura de ferro, preenchimento esticado e, na vida, o escudo por cima. */
 function Bar({ label, icon, fill, value, max, extra = 0, low = false, flash = false, hint }: { label: string; icon: PxIconName; fill: 'hp' | 'mana' | 'stamina'; value: number; max: number; extra?: number; low?: boolean; flash?: boolean; hint?: string }) {
   const k = Math.max(0, Math.min(1, value / max));
+  const ghost = useGhost(k);
   return (
     <div className="mt-1">
       <div className="flex items-center gap-1">
@@ -977,6 +1003,13 @@ function Bar({ label, icon, fill, value, max, extra = 0, low = false, flash = fa
           role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemax={max}
           style={{ borderStyle: 'solid', borderWidth: '4px 8px', borderImage: `url(${bar('frame')}) 6 10 fill / 4px 8px / 0 stretch`, imageRendering: 'pixelated' }}
         >
+          {ghost > k && (
+            <div
+              className="absolute inset-y-0 left-0 bg-[#ffd8c2]/70 transition-[width] duration-500 ease-out"
+              style={{ width: `${ghost * 100}%` }}
+              aria-hidden
+            />
+          )}
           <div className="absolute inset-y-0 left-0 overflow-hidden transition-[width] duration-100" style={{ width: `${k * 100}%` }}>
             <img src={bar(fill)} alt="" className={`h-full w-[200px] max-w-none [image-rendering:pixelated] ${low ? 'brightness-75 saturate-50' : ''}`} style={{ width: '100%', minWidth: '100%' }} />
           </div>

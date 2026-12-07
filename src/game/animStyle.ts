@@ -241,3 +241,37 @@ export function hitShove(p: number, power: number): HitShove {
     flash: Math.max(0, 1 - p / 0.3) * (0.3 + 0.7 * w),
   };
 }
+
+/**
+ * Piscada de quem está para sumir (invocação acabando, chamado indo embora): começa devagar e acelera,
+ * ficando mais fraca conforme o tempo acaba — em vez do liga-desliga de ritmo fixo, que parece defeito.
+ *
+ * @param left segundos que faltam
+ * @param total janela em que a piscada acontece (antes disso, opaco)
+ */
+export function fadeBlink(left: number, total: number): number {
+  if (left >= total) return 1;
+  if (left <= 0) return 0;
+  const k = left / Math.max(0.001, total); // 1 = começou a piscar, 0 = sumiu
+  // Quanto menos tempo resta, mais rápida a piscada e mais fundo o apagão
+  const rate = 3 + 11 * (1 - k);
+  const blink = (Math.sin(left * rate * Math.PI) + 1) / 2;
+  return Math.max(0, k * (1 - blink * (0.45 + 0.55 * (1 - k))));
+}
+
+/**
+ * Tombo de quem morreu: a queda tem o peso do bicho (os pesados demoram a cair e ficam mais tempo no chão)
+ * e o corpo some só depois de assentar.
+ *
+ * @param el segundos desde a morte
+ * @param follow curva de queda (MONSTER_STYLE.follow: >1 cai devagar, <1 desaba)
+ * @returns quadro (0..1 da animação de queda do LPC) e opacidade
+ */
+export function deathFall(el: number, follow: number): { frame: number; alpha: number } {
+  const queda = 0.45 * Math.max(0.6, Math.min(1.6, follow));
+  const frame = Math.max(0, Math.min(1, Math.pow(Math.min(1, el / queda), 1 / Math.max(0.4, follow))));
+  // Fica no chão um tempo e só então some; nada de desaparecer no meio da queda
+  const fim = queda + 0.25;
+  const alpha = el < fim ? 1 : Math.max(0, 1 - (el - fim) / 0.5);
+  return { frame, alpha };
+}

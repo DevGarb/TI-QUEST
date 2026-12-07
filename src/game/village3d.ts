@@ -14,7 +14,11 @@ import type { Appearance } from '../domain/appearance';
 import { LPC_COLS, LPC_H, LPC_ROWS, LPC_W, composeSheet } from './lpcComposer';
 import { creatureOfEnemy, creatureWalkSheet } from './lpcMonsters';
 import { sound } from './audio';
-import { ARCHETYPES } from '../domain/monsters';
+import { ARCHETYPES, type MonsterArchetypeId } from '../domain/monsters';
+import { CLASSES } from '../domain/classes';
+import { favoriteWeapon } from '../domain/weapons';
+import { CLASS_STYLE, MONSTER_STYLE, WEAPON_STYLE, breathAt, easePhase } from './animStyle';
+import type { ClassId } from '../domain/types';
 import { daylightAt, nowHours, type Daylight } from './dayCycle';
 import { buildAnimals, buildCrops, buildOrchard, buildProps } from './villageProps';
 import { hdBanner, hdBookSign, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, releaseHdArt, type WallStyle } from './hdArt';
@@ -63,7 +67,15 @@ function tex(source: HTMLCanvasElement, repeat?: [number, number]): THREE.Canvas
 
 /** 'lpc' = folha 9×9 de 64px (andar, feitiço, dano); 'proc' = folha 3×4 gerada por código; 'mob' = 2 quadros. */
 type SheetKind = 'lpc' | 'proc' | 'mob';
-type ActorView = { mesh: THREE.Mesh; texture: THREE.Texture; shadow: THREE.Mesh; label?: THREE.Sprite; labelLift?: number; kind: 'player' | 'npc' | 'mob'; sheet: SheetKind; size: number; lift: number };
+type ActorView = {
+  mesh: THREE.Mesh; texture: THREE.Texture; shadow: THREE.Mesh; label?: THREE.Sprite; labelLift?: number;
+  kind: 'player' | 'npc' | 'mob'; sheet: SheetKind; size: number; lift: number;
+  /** Classe de quem é (herói e colegas) ou arquétipo (chamado): dá o compasso da respiração e o passo (animStyle.ts). */
+  classId?: ClassId;
+  arch?: MonsterArchetypeId;
+  /** Chamado adormecido: respira devagar e não anda. */
+  asleep?: boolean;
+};
 
 /** Escala dos personagens na vila: menores que antes, para a vila parecer maior (T85). */
 const CHAR_SCALE = 0.76;
@@ -696,7 +708,7 @@ export class Village3D {
     const shadowMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.35, depthWrite: false });
 
     const loader = new THREE.TextureLoader();
-    const addView = (this.addView = (id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc = false) => {
+    const addView = (this.addView = (id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc = false, style?: { classId?: ClassId; arch?: MonsterArchetypeId; asleep?: boolean }) => {
       let t: THREE.Texture;
       if (typeof source === 'string') {
         t = loader.load(source);
@@ -717,7 +729,7 @@ export class Village3D {
       const sheetKind: SheetKind = lpc || (kind !== 'mob' && typeof source === 'string') ? 'lpc' : kind === 'mob' ? 'mob' : 'proc';
       // Na folha LPC o personagem ocupa ~75% da altura do quadro e os pés ficam a ~4px da borda.
       const lift = sheetKind === 'lpc' ? -size * 0.06 : -0.04;
-      const view: ActorView = { mesh, texture: t, shadow, kind, sheet: sheetKind, size, lift };
+      const view: ActorView = { mesh, texture: t, shadow, kind, sheet: sheetKind, size, lift, ...style };
       if (label) view.label = this.makeLabel(label, kind === 'mob');
       this.views.set(id, view);
     });
@@ -727,14 +739,15 @@ export class Village3D {
     // Herói com aparência LPC: a folha é montada no navegador e desenhada quando fica pronta.
     const look = (this.look = (appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => {
       const kind = id === PLAYER ? 'player' : 'npc';
+      const cls = classId in CLASSES ? (classId as ClassId) : undefined;
       if (!appearance) {
-        addView(id, kind, sheet(classId, () => makeCharacterSheet(CLASS_PALETTES[classId] ?? CLASS_PALETTES.default!)), 3, 4, 1.25 * CHAR_SCALE, label);
+        addView(id, kind, sheet(classId, () => makeCharacterSheet(CLASS_PALETTES[classId] ?? CLASS_PALETTES.default!)), 3, 4, 1.25 * CHAR_SCALE, label, false, { classId: cls });
         return;
       }
       const target = document.createElement('canvas');
       target.width = LPC_W;
       target.height = LPC_H;
-      addView(id, kind, target, LPC_COLS, LPC_ROWS, 2.1 * CHAR_SCALE, label, true);
+      addView(id, kind, target, LPC_COLS, LPC_ROWS, 2.1 * CHAR_SCALE, label, true, { classId: cls });
       const paint = (a: Appearance) =>
         composeSheet(a)
           .then((ready) => {
@@ -798,7 +811,7 @@ export class Village3D {
     gameBus.emit('heroMoved', { x: a.pos.x, y: a.pos.y, f: a.facing });
   }
 
-  private addView: ((id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc?: boolean) => void) | null = null;
+  private addView: ((id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc?: boolean, style?: { classId?: ClassId; arch?: MonsterArchetypeId; asleep?: boolean }) => void) | null = null;
   private mobFree: Pos[] = [];
   private sheets = new Map<string, HTMLCanvasElement>();
   private sheet = (k: string, make: () => HTMLCanvasElement) => this.sheets.get(k) ?? this.sheets.set(k, make()).get(k)!;
@@ -819,7 +832,7 @@ export class Village3D {
       const target = document.createElement('canvas');
       target.width = LPC_W;
       target.height = LPC_H;
-      this.addView(id, 'mob', target, LPC_COLS, LPC_ROWS, (diff === 'BOSS' ? 2.9 : 2.3) * CHAR_SCALE, label, true);
+      this.addView(id, 'mob', target, LPC_COLS, LPC_ROWS, (diff === 'BOSS' ? 2.9 : 2.3) * CHAR_SCALE, label, true, { arch: mob.archetype, asleep });
       creatureWalkSheet(creatureOfEnemy({ kind: 'boss', archetype: ARCHETYPES[mob.archetype] }))
         .then((sheet) => {
           if (!sheet || !this.views.has(id)) return;
@@ -827,7 +840,7 @@ export class Village3D {
           this.views.get(id)!.texture.needsUpdate = true;
         })
         .catch(() => undefined);
-    } else this.addView(id, 'mob', this.sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, 1.05 * CHAR_SCALE, label);
+    } else this.addView(id, 'mob', this.sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, 1.05 * CHAR_SCALE, label, false, { asleep });
     const v = this.views.get(id)!;
     v.labelLift = (i % 3) * 0.45;
     if (asleep) {
@@ -901,13 +914,22 @@ export class Village3D {
       const x = p.x + 0.5;
       const z = p.y + 0.5;
       const size = v.size;
-      const bob = v.sheet === 'mob' ? Math.abs(Math.sin(time * 3 + x)) * 0.06 : 0;
-      v.mesh.position.set(x, size / 2 + v.lift + bob, z);
-      v.shadow.position.set(x, 0.02, z + 0.05);
       // Entre uma casa e a próxima o passo chega a 1 por um instante: com folga de 0,1 s o pé não pisca no meio
       // de uma caminhada contínua
       if (a.progress < 1) this.movedAt.set(id, time);
-      const moving = time - (this.movedAt.get(id) ?? -9) < 0.1;
+      const walking = time - (this.movedAt.get(id) ?? -9) < 0.1;
+      // Parado, cada um respira no compasso do seu (classe ou arquétipo, os mesmos de animStyle.ts usados na
+      // arena). Na vila não dá para separar o tronco do sprite, então o corpo inteiro sobe um TEXEL exato —
+      // fração de pixel aqui faria o sprite cintilar, porque a textura é nearest.
+      const st = v.classId ? CLASS_STYLE[v.classId] : v.arch ? MONSTER_STYLE[v.arch] : null;
+      const texel = size / (v.sheet === 'lpc' ? 64 : v.sheet === 'mob' ? 24 : 32);
+      // Chamado adormecido ("zZ") respira na metade do ritmo: está dormindo.
+      const pace = v.asleep ? 0.45 : 1;
+      const breath = !walking && st ? breathAt(time * 1000 * pace, st, x) * texel : 0;
+      const bob = v.sheet === 'mob' && !st ? Math.abs(Math.sin(time * 3 + x)) * 0.06 : 0;
+      v.mesh.position.set(x, size / 2 + v.lift + bob + breath, z);
+      v.shadow.position.set(x, 0.02, z + 0.05);
+      const moving = walking;
       // Passos do herói na vila
       if (id === PLAYER && moving) {
         this.stepT -= this.frameDt;
@@ -923,15 +945,24 @@ export class Village3D {
         let row = LPC_ROW[a.facing];
         let col = 0;
         if (id === PLAYER && time < this.castUntil) {
+          // Conjurar na vila: o mesmo gesto que a classe usa na arena (animStyle.CLASS_STYLE), com o ritmo dela
           row += 4;
-          col = Math.min(6, Math.floor((1 - (this.castUntil - time) / CAST_TIME) * 7));
+          const cast = v.classId ? CLASS_STYLE[v.classId] : null;
+          const prog = 1 - (this.castUntil - time) / CAST_TIME;
+          if (cast) {
+            const e = easePhase(prog, 0.5, cast.castWindup, cast.castFollow);
+            col = cast.cast.seq[Math.min(cast.cast.seq.length - 1, Math.floor(e * cast.cast.seq.length))]!;
+          } else col = Math.min(6, Math.floor(prog * 7));
         } else if (moving) col = 1 + (Math.floor((this.walkPhase.get(id) ?? 0) * 8) % 8);
         v.texture.offset.set(col / LPC_COLS, 1 - (row + 1) / LPC_ROWS);
       } else {
         const col = moving ? WALK_CYCLE[Math.floor(a.progress * 4) % 4]! : 1;
         v.texture.offset.set(col / 3, 1 - (ROW[a.facing] + 1) / 4);
       }
-      if (moving) this.walkPhase.set(id, ((this.walkPhase.get(id) ?? 0) + this.frameDt * a.speed / 2) % 1);
+      // Passo: cada classe anda com a cadência da sua arma favorita (WEAPON_STYLE.stride = casas por quadro).
+      // Oito quadros no ciclo, então o ciclo inteiro cobre 8 × stride casas — a mesma conta da arena.
+      const stride = v.classId ? WEAPON_STYLE[favoriteWeapon(v.classId)].stride : 0.25;
+      if (moving) this.walkPhase.set(id, ((this.walkPhase.get(id) ?? 0) + (this.frameDt * a.speed) / (8 * stride)) % 1);
       v.label?.position.set(x, size * (v.sheet === 'lpc' ? 0.86 : 1) + 0.3 + (v.labelLift ?? 0), z);
     }
   }

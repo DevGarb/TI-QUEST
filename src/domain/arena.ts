@@ -307,6 +307,9 @@ export type Strike = { at: number; x: number; y: number; r: number; damage: numb
 export type Summon = { id: number; kind: 'automato' | 'golem' | 'espirito'; x: number; y: number; until: number; damage: number; every: number; range: number; cd: number; color: string; dir: Dir };
 export type Pickup = { id: number; x: number; y: number; kind: 'gold' | ItemId; amount: number; born: number };
 
+/** Quanto tempo um coletável fica no chão (s). O desenho usa isto para piscar antes de sumir. */
+export const PICKUP_LIFE = { arena: 15, hunt: 20 } as const;
+
 export type ArenaEvent =
   | { t: 'hit'; x: number; y: number; amount: number; target: 'enemy' | 'hero'; crit?: boolean; weak?: boolean; absorbed?: number; dot?: boolean; questId?: string }
   /** Golpe ou disparo no instante do impacto (depois do preparo da arma). */
@@ -1764,7 +1767,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
     s.enemies = s.enemies.filter((e) => e.hp > 0);
     huntSpawns(s, dt);
     for (const p of s.pickups) if (dist(p, h) < 0.7) collect(s, p);
-    s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < 20);
+    s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < PICKUP_LIFE.hunt);
     if (h.hp <= 0) {
       s.phase = 'lost';
       s.events.push({ t: 'end', result: 'lost' });
@@ -1800,9 +1803,9 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
     spawnMinion(s);
   }
 
-  // Coleta (passando por cima) — itens somem depois de 15 s
+  // Coleta (passando por cima) — itens somem depois de PICKUP_LIFE segundos
   for (const p of s.pickups) if (dist(p, h) < 0.7) collect(s, p);
-  s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < 15);
+  s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < PICKUP_LIFE.arena);
 
   if (h.hp <= 0 || s.t >= RULES.timeLimit) {
     s.phase = 'lost';

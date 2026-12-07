@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLASS_STYLE, MONSTER_STYLE, WEAPON_STYLE, bodyOffset, breathAt, easePhase, hitShove, hurtAlpha } from './animStyle';
+import { CLASS_STYLE, MONSTER_STYLE, WEAPON_STYLE, bodyOffset, breathAt, deathFall, easePhase, fadeBlink, hitShove, hurtAlpha } from './animStyle';
 import { ATTACK_MOTION, seqIndex } from './weaponMotion';
 import { CLASSES } from '../domain/classes';
 import { ARCHETYPES } from '../domain/monsters';
@@ -231,6 +231,64 @@ describe('hitShove', () => {
   it('o clarão apaga antes de um terço da reação', () => {
     expect(hitShove(0.05, 1).flash).toBeGreaterThan(0.5);
     expect(hitShove(0.35, 1).flash).toBe(0);
+  });
+});
+
+describe('fadeBlink', () => {
+  it('fora da janela está opaco; no fim some de vez', () => {
+    expect(fadeBlink(5, 1.5)).toBe(1);
+    expect(fadeBlink(1.5, 1.5)).toBe(1);
+    expect(fadeBlink(0, 1.5)).toBe(0);
+    expect(fadeBlink(-1, 1.5)).toBe(0);
+  });
+
+  it('nunca sai de 0..1', () => {
+    for (let left = 1.5; left > 0; left -= 0.005) {
+      const a = fadeBlink(left, 1.5);
+      expect(a).toBeGreaterThanOrEqual(0);
+      expect(a).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('apaga mais fundo perto do fim do que no começo da piscada', () => {
+    const inicio = [];
+    const fim = [];
+    for (let left = 1.5; left > 1.1; left -= 0.005) inicio.push(fadeBlink(left, 1.5));
+    for (let left = 0.4; left > 0.02; left -= 0.005) fim.push(fadeBlink(left, 1.5));
+    expect(Math.max(...fim)).toBeLessThan(Math.max(...inicio));
+  });
+});
+
+describe('deathFall', () => {
+  it('começa de pé e termina no chão, sem passar do quadro', () => {
+    for (const follow of [0.55, 1, 1.9]) {
+      expect(deathFall(0, follow).frame).toBe(0);
+      expect(deathFall(5, follow).frame).toBe(1);
+      for (let el = 0; el < 3; el += 0.01) {
+        const f = deathFall(el, follow).frame;
+        expect(f).toBeGreaterThanOrEqual(0);
+        expect(f).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('o corpo só começa a sumir depois de assentar no chão', () => {
+    for (const follow of [0.55, 1, 1.9]) {
+      // No instante em que a queda termina o corpo ainda está inteiro
+      let caiu = 0;
+      for (let el = 0; el < 4; el += 0.01) {
+        if (deathFall(el, follow).frame >= 1) { caiu = el; break; }
+      }
+      expect(deathFall(caiu, follow).alpha).toBe(1);
+      expect(deathFall(caiu + 1.2, follow).alpha).toBe(0);
+    }
+  });
+
+  it('bicho pesado demora mais para cair que bicho leve', () => {
+    const pesado = MONSTER_STYLE.api503.follow;
+    const leve = MONSTER_STYLE.inventario.follow;
+    expect(pesado).toBeGreaterThan(leve);
+    expect(deathFall(0.3, pesado).frame).toBeLessThan(deathFall(0.3, leve).frame);
   });
 });
 
