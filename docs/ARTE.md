@@ -238,3 +238,47 @@ desenhos derivados delas seguem a mesma licença. Não remova a tela de crédito
 Exportar como **glTF binário (.glb)**, base no chão, porta virada para +Z, 1 unidade = 1 casa.
 Basta colocar o arquivo com o nome do lugar (`taverna.glb`, `biblioteca.glb`, `torre.glb`, `academia.glb`) e recompilar:
 o jogo usa o modelo no lugar do prédio gerado por código, mantendo porta, interação e luzes.
+
+## Folha de sprites desenhada em editor de pixel (Piskel, Pixilart, PixExact, SpriteCook)
+
+Esses editores desenham **em grade de pixel de verdade**: o que sai é exatamente o que foi desenhado, só
+ampliado por um número inteiro (desenhou 32×32, exporta 256×256 com cada pixel virando um quadrado 8×8).
+Por isso a importação é outra, e bem mais simples que a da arte do ChatGPT:
+
+| | Arte do ChatGPT (`tools/import_gpt_art.py`) | Editor de pixel (`tools/import_sheet.py`) |
+|---|---|---|
+| Grade | não existe: o modelo "pinta" pixels de tamanhos diferentes | exata |
+| Fundo | chroma key verde + preenchimento a partir da borda + tira franja | já vem transparente, ou uma cor chapada |
+| Redução | mediana por bloco (adivinha o pixel original, perde cor) | desfaz a ampliação inteira (**não perde nada**) |
+| Corte | componentes ligados (acha as peças) | corta na grade informada |
+
+```bash
+# grade de tiles 3×3 de 32 px, um PNG por célula
+python -I tools/import_sheet.py arte.png src/assets/ui/predios --grade 3x3 --tile 32 \
+    --nomes parede_tijolo,parede_taipa,telha_palha,porta_taverna,janela_vitral,...
+
+# tira de animação de 4 quadros, um arquivo por quadro (tocha_0…tocha_3)
+python -I tools/import_sheet.py tocha.png src/assets/ui/arena --tira 4 --tile 32 --nome tocha --separado
+
+# tira num arquivo só, quadros lado a lado (o jogo lê por deslocamento, como as folhas dos bichos)
+python -I tools/import_sheet.py chama.png src/assets/ui/arena --tira 6 --tile 32 --nome chama
+
+# só conferir, sem gravar
+python -I tools/import_sheet.py arte.png /tmp --grade 3x3 --tile 32 --seco
+```
+
+Três coisas que evitam retrabalho:
+
+- **Passe sempre `--tile N`** (o tamanho da célula como você desenhou). Sem ele a ferramenta adivinha a
+  ampliação, e desenho grosseiro — barra larga, fundo chapado — é uniforme num fator maior que o real: a célula
+  sairia menor do que você desenhou, com detalhe perdido e sem erro nenhum na tela.
+- **`--recortar` só para objeto solto** (tocha, barril, retrato). Textura de parede e telha tem de ocupar a
+  célula inteira para repetir sem emenda; a ferramenta mede essa emenda e mostra, de 0 a 255, quanto as bordas
+  opostas destoam. Acima de ~30 o corte aparece na parede.
+- **Fundo**: `--fundo auto` (padrão) tira a cor chapada que encosta na borda, só se os quatro cantos
+  combinarem; `--fundo RRGGBB` força uma cor; `--fundo nenhum` não mexe. Cor de fundo usada **dentro** do
+  desenho nunca sai, porque o preenchimento vem da borda.
+
+A regra de licença continua valendo: só arte livre ou gerada pelo próprio usuário, creditada em
+`src/assets/lpc/credits.json`. Gerador por IA (SpriteCook e afins) entra como arte do usuário — a ferramenta não
+confere licença nenhuma, ela só importa.

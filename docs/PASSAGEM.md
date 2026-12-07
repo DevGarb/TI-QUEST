@@ -117,10 +117,17 @@ ChatGPT)" em `credits.json`.
 
 ## Pendente (em ordem)
 
+> **Antes de pedir arte nova:** desde 07/12 existe um caminho melhor que o ChatGPT. `tools/import_sheet.py`
+> importa folha desenhada em **Piskel, Pixilart, PixExact ou SpriteCook** — grade exata, sem chroma key e sem
+> adivinhar pixel (detalhe em `docs/ARTE.md`). A arte do ChatGPT precisa de mediana por bloco para adivinhar o
+> pixel original e sempre perde cor; a de editor volta pixel a pixel (conferido com ida e volta de
+> `predios/parede_stone.png`: idêntico). Use sempre `--tile N`.
+
 1. **Mais variedade de tile de prédio.** As casas já usam os 9 tiles de 32×32 de `src/assets/ui/predios`
    (T87), mas são poucos: toda parede de pedra é igual, e a telha só tem 4 cores. Vale pedir ao ChatGPT uma
    grade nova com parede de tijolo, parede de taipa, telha de palha, porta de taverna e janela com vitral, e
-   acrescentar os nomes em `TILES` no `import_gpt_art.py`. Os 13 PNGs de `src/assets/ui/vila` saíram do
+   importar com `tools/import_sheet.py --grade 3x3 --tile 32 --nomes …` (ou, se vier do ChatGPT, acrescentar
+   os nomes em `TILES` no `import_gpt_art.py`). Os 13 PNGs de `src/assets/ui/vila` saíram do
    repositório junto com a volta ao voxel; a grade original continua em `tools/art_src/gpt/tiquest_vila_objetos.png`
    e `props()` ainda importa.
 
