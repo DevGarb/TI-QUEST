@@ -112,6 +112,7 @@ ChatGPT)" em `credits.json`.
 | Interface: fonte Jersey 15, janelas/botões/placas/ícones/barras/brasões/capa da arte do ChatGPT | `index.css`, `tools/import_gpt_art.py`, `components/PxIcon.tsx`, `components/ui.tsx` |
 | Vigor da esquiva (barra verde) e monstros mais duros, medidos com o robô de testes | `domain/arena.ts` (`RULES.stamina*`), `domain/monsters.ts` (`MONSTER_STATS` com `pace`) |
 | Fluidez: interpolação do desenho, passo pela distância, respiração | `game/interp.ts`, `game/arenaRenderer.ts` |
+| Identidade de movimento: ritmo, peso e fôlego próprios de cada arma, classe e arquétipo; reação à pancada (T97) | `game/animStyle.ts`, `game/weaponMotion.ts`, `game/arenaRenderer.ts` |
 | Vila: Forja e Botica com porta interativa; dia/noite pela hora real e relógio; mapa 62×46 com fazenda | `game/villageMap.ts`, `game/village3d.ts`, `game/dayCycle.ts`, `game/villageProps.ts`, `components/GameClock.tsx` |
 
 ## Pendente (em ordem)
@@ -129,9 +130,31 @@ ChatGPT)" em `credits.json`.
 
 3. **Skins de arma** (modelos alternativos do LPC: katana, rapieira, sabre, cimitarra, alabarda, tridente, foice,
    machado, mangual, cajados variados), vendidas no Ferreiro e escolhidas no Inventário; campo opcional no estado.
-4. **Pose de defesa com escudo** (herói erguendo o escudo físico com faísca de bloqueio).
+4. **Pose de defesa com escudo** (herói erguendo o escudo físico com faísca de bloqueio). Quando entrar, o peso
+   dela sai de `WEAPON_STYLE` (T97): basta mais um campo lá, não um novo caminho no renderer.
 5. **Balanceamento** no piloto (D22): o conjunto épico completo ainda deixa o chefe fácil no nível 1 (23/30 vitórias
    do robô). Ajustar `MONSTER_STATS` e os bônus de `gear.ts` com o time.
+
+## Animações: onde mexer (T97)
+
+`src/game/animStyle.ts` é o único lugar com números de movimento. Nada lá desenha: só devolve quanto o corpo
+recua, sobe ou desliza, e com que ritmo o quadro avança. Quem desenha é o `arenaRenderer`.
+
+- **Deixar uma arma mais pesada ou mais rápida:** mexa na linha dela em `WEAPON_STYLE` (`windup` e `follow` são o
+  ritmo; `lunge`, `coil`, `rise` e `side` são o peso; `stride` é o passo). Não mexa no `seqIndex`.
+- **Dar outro jeito de conjurar a uma classe:** `CLASS_STYLE[classe].cast` (quadros 0–6 de `spellcast`) e as
+  curvas `castWindup`/`castFollow`.
+- **Monstro:** `MONSTER_STYLE[arquétipo]`.
+- **Reação à pancada:** `hitShove`. O peso do golpe vem de `h.anim.power`, que `damageHero` grava (1 = tirou 30%
+  da vida ou mais).
+- **Regra que não se quebra:** o contato tem de continuar caindo em `wf`. `easePhase` só deforma o tempo *dentro*
+  do preparo e *dentro* do acompanhamento, por isso `easePhase(wf) === wf`. Há teste para isso em
+  `src/game/animStyle.test.ts`; se ele cair, o dano vai sair fora do quadro em que a arma encosta.
+- **Nunca girar o corpo:** rotação borra o pixel. Só deslocamento.
+
+Para conferir: `npm run dev` e
+`http://localhost:3000/tools/preview/preview-armas.html?w=martelo,espada_escudo&d=r&m=combo&n=8&dt=0.055&z=1`
+(troque `m` por `hurt` e some `&pw=0.2` para ver o arranhão; `&c=druida_redes` compara o gesto de conjurar).
 
 ## Verificação antes de entregar
 

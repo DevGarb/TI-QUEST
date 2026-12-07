@@ -27,11 +27,13 @@ Comuns: `pacote`, `cookie`, `log`, `spam`, `driver`; e `lacaio`.
 
 | Parâmetro | Valores |
 |---|---|
-| `w` | `livro`, `cajado`, `cajado_nodoso`, `frascos`, `arco_longo`, `espada_escudo` (lista) |
+| `w` | as 10 armas: `livro`, `cajado`, `cajado_nodoso`, `frascos`, `arco_longo`, `besta`, `espada_escudo`, `maca_escudo`, `martelo`, `lanca` (lista) |
 | `d` | direções: `r` direita, `l` esquerda, `d` baixo, `u` cima (lista) |
-| `m` | `combo` (segura o ataque), `cast` (conjura o 1º poder), `walk`, `idle` (parado: respiração) |
+| `m` | `combo` (segura o ataque), `cast` (conjura o 1º poder), `walk`, `idle` (parado: respiração), `hurt` (reação à pancada) |
+| `pw` | peso da pancada no modo `hurt`: 0 arranhão, 1 golpe forte (padrão 1) |
 | `n`, `dt` | número de quadros e intervalo em segundos (ex.: `n=12&dt=0.05`) |
 | `z`, `r` | zoom; raridade (`comum`, `rara`, `epica`) |
+| `c` | classe que empunha (serve para comparar o gesto de conjurar de cada classe com a mesma arma) |
 
 ## Scripts
 

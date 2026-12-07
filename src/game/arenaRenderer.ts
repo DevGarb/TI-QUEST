@@ -1,7 +1,7 @@
 /**
  * Desenha a arena (Canvas 2D, visão de cima em pixel art). Só lê o estado do motor (domain/arena.ts).
  */
-import { nearestEnemy, type ArenaEvent, type ArenaState, type EnemyState, type Projectile } from '../domain/arena';
+import { RULES, nearestEnemy, type ArenaEvent, type ArenaState, type EnemyState, type Projectile } from '../domain/arena';
 import { CLASSES } from '../domain/classes';
 import type { Appearance } from '../domain/appearance';
 import { ITEMS, type ItemId } from '../domain/items';
@@ -11,7 +11,8 @@ import { makeMobSheet } from './pixelArt';
 import { shieldOf } from './weaponArt';
 import { bonkSheet, bubbleSheet, crackSheet, flareSheet, glyphSheet, leafSheet, puffSheet, slashSheet, splashSheet, sparkSheet, thrustSheet, weaponFrames, type Sheet } from './combatSprites';
 import { flaskName, itemImage } from './itemArt';
-import { ATTACK_MOTION, heldPose, seqIndex, STAFF_CAST, type AttackMotion, type HeldPose } from './weaponMotion';
+import { ATTACK_MOTION, heldPose, seqIndex, type AttackMotion, type HeldPose } from './weaponMotion';
+import { CLASS_STYLE, MONSTER_STYLE, WEAPON_STYLE, bodyOffset, breathAt, easePhase, hitShove, hurtAlpha } from './animStyle';
 import { handAt, hasLpcWeapon, loadWeapon, type WeaponSheets } from './lpcWeapons';
 import { CREATURE_IDS, creatureOfEnemy, creatureOfSummon, loadCreature, type Creature, type CreatureId } from './lpcMonsters';
 import type { WeaponId } from '../domain/types';
@@ -541,13 +542,6 @@ export class ArenaRenderer {
   }
 
   /**
-   * Respiração de quem está parado: 0 ou 1 pixel do LPC, num ritmo calmo (cada um no seu tempo).
-   */
-  private breath(now: number, phase = 0): number {
-    return Math.sin(now / 520 + phase) > 0.35 ? 1 : 0;
-  }
-
-  /**
    * Desenha um quadro de 64 px do corpo com o tronco descido `breath` pixels (expirando): as pernas ficam paradas
    * e o tronco cobre a emenda, como o idle de 2 quadros do LPC.
    */
@@ -668,31 +662,48 @@ export class ArenaRenderer {
     // erguem as mãos; as outras armas golpeiam. O manto não tem estocada/disparo no LPC: usa o conjurar.
     const robe = this.appearance.outfit === 'robe';
     const hasRobePose = (a: LpcAnim) => a !== 'thrust' && a !== 'shoot' ? true : this.appearance.body === 'female';
+    // Identidade do movimento: o ritmo e o peso vêm da arma; o gesto de conjurar e o fôlego, da classe (animStyle.ts)
+    const style = WEAPON_STYLE[wid];
+    const cls = CLASS_STYLE[h.classId];
     let motion: AttackMotion | null = null;
+    let windup = style.windup;
+    let follow = style.follow;
     if (attacking || casting) {
       const m = ATTACK_MOTION[wid];
       // Conjurar: cajados e frascos erguem os braços; o livro usa o mesmo gesto do ataque (livro numa mão, a outra dispara)
       const caster = wid === 'cajado' || wid === 'cajado_nodoso' || wid === 'frascos';
-      motion = casting && caster ? STAFF_CAST : m;
+      motion = casting && caster ? cls.cast : m;
       // O manto ganhou estocada e disparo (tools/complete_robe.py); só falta o disparo do arco no corpo masculino de manto
-      if (robe && !hasRobePose(motion.anim)) motion = STAFF_CAST;
+      if (robe && !hasRobePose(motion.anim)) motion = cls.cast;
+      // Conjurando um poder, quem dita o ritmo é a classe, não a arma na mão
+      if (motion === cls.cast) {
+        windup = cls.castWindup;
+        follow = cls.castFollow;
+      }
     }
     const anim: LpcAnim = motion ? motion.anim : 'walk';
     // Andar: o quadro segue a distância percorrida (o pé acompanha o chão); na esquiva, o ciclo corre
     const moved = Math.hypot(h.x - this.heroLast.x, h.y - this.heroLast.y);
     if (moved < 1) this.heroDist += moved;
     this.heroLast = { x: h.x, y: h.y };
-    const col = motion ? motion.seq[seqIndex(motion.seq.length, motion.contact, p, attacking ? wf : 0.5)]! : h.moving || h.roll ? 1 + (Math.floor(this.heroDist / (h.roll ? 0.22 : 0.3)) % 8) : 0;
-    // Parado e sem golpe: respira
-    const breath = !motion && !h.moving && !h.roll ? this.breath(now) : 0;
+    // O tempo do golpe é deformado pela curva da arma, sem tirar o contato do lugar (easePhase)
+    const cw = attacking ? wf : 0.5;
+    const ep = motion ? easePhase(p, cw, windup, follow) : p;
+    const col = motion ? motion.seq[seqIndex(motion.seq.length, motion.contact, ep, cw)]! : h.moving || h.roll ? 1 + (Math.floor(this.heroDist / (h.roll ? 0.22 : style.stride)) % 8) : 0;
+    // Parado e sem golpe: respira no compasso da classe
+    // Pancada: cambaleia para trás, encolhe o tronco e leva um clarão (quanto mais forte, mais)
+    const shove = h.anim.name === 'hurt' ? hitShove(p, h.anim.power ?? 0.3) : { back: 0, crouch: 0, flash: 0 };
+    const breath = Math.max(shove.crouch, !motion && !h.moving && !h.roll ? breathAt(now, cls) : 0);
     const row = LPC_ANIM[anim].row + dirRow;
 
-    // Peso do golpe: o corpo avança um pouco logo depois do contato (armas corpo a corpo).
+    // Peso do golpe: recua e ergue no preparo, avança no contato — ou toma o coice (besta, arco).
     const aim = Math.atan2(h.aim.y, h.aim.x);
-    const lunge = attacking && h.weapon.range === 'melee' && p >= wf && p < wf + 0.3 ? 0.06 * (1 - (p - wf) / 0.3) : 0;
+    const off = motion ? bodyOffset(style, p, cw) : { fwd: 0, rise: 0, side: 0 };
+    // Conjurar: o corpo se ergue no auge do gesto, cada classe a seu modo
+    const castRise = motion === cls.cast ? cls.castRise * Math.sin(Math.max(0, Math.min(1, p)) * Math.PI) : 0;
     const base = this.toScreen(h.x, h.y);
-    const left = base.x - size / 2 + Math.cos(aim) * lunge * size;
-    const top = base.y - size * 0.86 + Math.sin(aim) * lunge * size * 0.6;
+    const left = base.x - size / 2 + (Math.cos(aim) * off.fwd - Math.sin(aim) * off.side) * size + (h.anim.kx ?? 0) * shove.back * size;
+    const top = base.y - size * 0.86 + (Math.sin(aim) * off.fwd + Math.cos(aim) * off.side) * size * 0.6 - (off.rise + castRise) * size + (h.anim.ky ?? 0) * shove.back * size * 0.6;
 
     const hurt = h.invulnUntil > s.t;
     // Esquiva: rastro de silhuetas e andar acelerado
@@ -710,7 +721,8 @@ export class ArenaRenderer {
     const showWeapon = !drinking;
     const hand = handAt(this.appearance.body, anim, dirRow, col);
     const held = wid === 'livro' || wid === 'frascos' ? heldPose(wid, attacking || casting ? p : -1, wf, casting) : null;
-    if (hurt && Math.floor(now / 60) % 2 === 0) g.globalAlpha = 0.45;
+    // Piscada do dano: rápida no susto, desacelerando até a invulnerabilidade acabar
+    if (hurt) g.globalAlpha = hurtAlpha(h.invulnUntil - s.t, RULES.hurtInvuln);
     if (h.roll) g.globalAlpha = 0.85;
     // Brilho da raridade em volta da mão da arma
     if (showWeapon && h.weapon.rarity !== 'comum') this.aura(left + hand.x * k, top + hand.y * k - size * 0.1, size * 0.34, h.weapon.rarity === 'epica' ? '#c77dff' : '#5ab0ff', now);
@@ -746,8 +758,19 @@ export class ArenaRenderer {
     const bookBehind = !!held?.float && dir === 'up';
     if (showWeapon) this.layer(this.weaponSheets, anim, 'bg', col, dirRow, left, top, size, lift - breath * k);
     if (showWeapon && held && (bookBehind || (hand.hidden && !held.float))) this.held(wid as 'livro' | 'frascos', held, hand, left, top, size, aim, now);
-    if (this.heroSheet) this.breathe(this.heroSheet, col * LPC_FRAME, row * LPC_FRAME, left, top, size, breath);
-    else {
+    if (this.heroSheet) {
+      this.breathe(this.heroSheet, col * LPC_FRAME, row * LPC_FRAME, left, top, size, breath);
+      // Clarão do impacto: o mesmo quadro somado por cima, clareando o corpo
+      if (shove.flash > 0) {
+        const op = g.globalCompositeOperation;
+        const al = g.globalAlpha;
+        g.globalCompositeOperation = 'lighter';
+        g.globalAlpha = al * shove.flash * 0.7;
+        this.breathe(this.heroSheet, col * LPC_FRAME, row * LPC_FRAME, left, top, size, breath);
+        g.globalCompositeOperation = op;
+        g.globalAlpha = al;
+      }
+    } else {
       g.fillStyle = CLASSES[h.classId].hex;
       g.fillRect(base.x - sc * 0.3, base.y - sc * 1.2, sc * 0.6, sc * 1.2);
     }
@@ -1033,18 +1056,28 @@ export class ArenaRenderer {
     const stride = 0.14 * (size / sc);
     let col = tr.moving && e.stunUntil <= t ? 1 + (Math.floor(tr.dist / stride + now / 250) % 8) : 0;
     const idle = !tr.moving && e.state === 'chase';
+    // Ritmo e peso do golpe: cada arquétipo tem o seu (animStyle.MONSTER_STYLE)
+    const ms = MONSTER_STYLE[e.archetype.id];
+    let push = 0;
     if (e.state === 'windup' && e.attack) {
       const k = Math.max(0, Math.min(1, 1 - e.stateT / e.attack.total));
       anim = m.anim;
-      col = m.seq[Math.min(m.contact - 1, Math.floor(k * m.contact))]!;
+      col = m.seq[Math.min(m.contact - 1, Math.floor(Math.pow(k, ms.windup) * m.contact))]!;
+      // Recua um pouco enquanto arma o bote
+      push = -ms.lunge * 0.35 * k * k;
     } else if (e.state === 'recover' && t - tr.since < 0.4) {
       const el = (t - tr.since) / 0.4;
       anim = m.anim;
-      col = m.seq[Math.min(m.seq.length - 1, m.contact + Math.floor(el * (m.seq.length - m.contact)))]!;
+      col = m.seq[Math.min(m.seq.length - 1, m.contact + Math.floor(Math.pow(el, ms.follow) * (m.seq.length - m.contact)))]!;
+      // Avança sobre o herói no golpe e volta ao lugar
+      push = ms.lunge * Math.max(0, 1 - el / 0.6);
     }
+    // Levou dano: recua um tranco para longe do herói
+    if (e.hitFlash > 0) push -= ms.lunge * 0.8 * (e.hitFlash / 0.12);
+    const far = Math.max(0.001, Math.hypot(dx, dy));
     const filter = e.hitFlash > 0 ? 'brightness(2.6) saturate(0)' : e.slowUntil > t ? (e.slowMult === 0 ? 'sepia(1) hue-rotate(70deg) saturate(3)' : 'sepia(.6) hue-rotate(160deg) saturate(2)') : 'none';
     if (c.ghost) this.aura(this.toScreen(e.x, e.y).x, this.toScreen(e.x, e.y - 0.9).y, size * 0.45, e.archetype.color, now);
-    this.drawCreature(c, e.x, e.y, size, anim, LPC_DIR_ROW[dir], col, filter, c.ghost ? 0.78 : 1, idle ? this.breath(now, e.x * 7) : 0);
+    this.drawCreature(c, e.x + (dx / far) * push, e.y + (dy / far) * push, size, anim, LPC_DIR_ROW[dir], col, filter, c.ghost ? 0.78 : 1, idle ? breathAt(now, ms, e.x * 0.7) : 0);
     this.enemyMarks(e, t, now, size * 0.62, boss);
   }
 
