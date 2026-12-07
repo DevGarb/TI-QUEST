@@ -124,6 +124,29 @@ ChatGPT)" em `credits.json`.
 > pixel original e sempre perde cor; a de editor volta pixel a pixel (conferido com ida e volta de
 > `predios/parede_stone.png`: idêntico). Use sempre `--tile N`.
 
+1. **Sprite da moeda (pedido do usuário, 07/12).** O ouro caído é a única coisa do chão desenhada por código:
+   três `fillRect` encaixados em `arenaRenderer.ts` (`p.kind === 'gold'`). Na tela lida como um quadradinho
+   amarelo, não como moeda. A poção já é PNG de 16 px e desde 07/12 sai em escala inteira, nítida.
+
+   O `Pickup` já traz `amount` (1–3 em monstro comum, 6–11 em chefe), então dá para mostrar quanto caiu. Pedir
+   uma tira de **3 por 1, célula de 16×16**, nesta ordem, e importar com
+   `python3 -I tools/import_sheet.py <arquivo> src/assets/items --grade 3x1 --tile 16 --nomes moeda,moeda_pilha,moeda_monte`:
+
+   ```text
+   Mesmas regras. Uma tira horizontal de 3 desenhos, cada um numa célula de 16×16 pixels, na mesma ordem e com
+   o mesmo espaço entre eles:
+   1) uma moeda de ouro vista de frente, redonda, com borda mais escura e um brilho de 1 pixel em cima à
+      esquerda, e gravado no meio um símbolo simples de engrenagem;
+   2) três moedas iguais empilhadas, levemente desencontradas, a de cima inteira e as de baixo aparecendo só
+      pela borda;
+   3) um montinho de umas oito moedas espalhadas no chão, umas em pé e outras deitadas, ocupando a célula toda.
+   Ouro quente: amarelo claro no brilho, amarelo médio no corpo, marrom dourado na borda. Contorno escuro de 1
+   pixel em volta de cada moeda. Sem sombra no chão, sem texto, sem número.
+   ```
+
+   Depois é só trocar o bloco do `gold` por `itemImage` escolhendo a arte pelo `amount` (1–2, 3–5, 6+), do mesmo
+   jeito que a poção já faz, com `pxSizeOf` para a escala continuar inteira.
+
 1. **Mais variedade de tile de prédio.** As casas já usam os 9 tiles de 32×32 de `src/assets/ui/predios`
    (T87), mas são poucos: toda parede de pedra é igual, e a telha só tem 4 cores. Vale pedir ao ChatGPT uma
    grade nova com parede de tijolo, parede de taipa, telha de palha, porta de taverna e janela com vitral, e
