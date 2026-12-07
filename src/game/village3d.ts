@@ -11,6 +11,7 @@ import { GridWorld, type Target } from './gridWorld';
 import { TILE, isWalkable, type FacingDir, type Pos, type Structure } from './villageMap';
 import type { WorldData, WorldMob } from './types';
 import { CLASS_LOOK, type Appearance } from '../domain/appearance';
+import { keeperFromId, keeperId, SHOPKEEPERS } from './shopkeepers';
 import { LPC_COLS, LPC_H, LPC_ROWS, LPC_W, composeSheet } from './lpcComposer';
 import { creatureOfEnemy, creatureWalkSheet } from './lpcMonsters';
 import { sound } from './audio';
@@ -793,6 +794,18 @@ export class Village3D {
       look(npc.appearance, npc.classId, `${npc.name} · Nv ${npc.level}`, id);
     }
 
+    // Donos dos lugares (T104): ficam parados ao lado da porta, de frente para a rua. Entram depois dos
+    // colegas porque `isFree` conta quem já está no lugar, e o dono não pode nascer em cima de ninguém.
+    for (const dono of SHOPKEEPERS) {
+      const porta = map.places.find((pl) => pl.id === dono.place)?.door;
+      if (!porta) continue;
+      const vaga = this.keeperSpot(porta);
+      if (!vaga) continue;
+      const id = `npc:${keeperId(dono.place)}`;
+      this.world.add({ id, kind: 'npc', pos: vaga, speed: 0, facing: 'down' });
+      look(dono.look, dono.classId, `${dono.name} · ${dono.role}`, id);
+    }
+
     const a = map.mobArea;
     for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) if (this.world.isFree({ x, y })) this.mobFree.push({ x, y });
     mobs.forEach((mob, i) => this.spawnMob(mob, i));
@@ -1037,6 +1050,21 @@ export class Village3D {
     });
   }
 
+  /**
+   * Casa livre ao lado da porta para o dono do lugar ficar.
+   *
+   * Na diagonal primeiro, de propósito: em cima da porta ele tamparia o alvo da interação, e bem na frente
+   * ele fecharia o único caminho de entrada. Só cai nas casas retas se nenhuma diagonal servir.
+   */
+  private keeperSpot(porta: Pos): Pos | null {
+    const perto = [
+      { x: porta.x + 1, y: porta.y + 1 }, { x: porta.x - 1, y: porta.y + 1 },
+      { x: porta.x + 1, y: porta.y - 1 }, { x: porta.x - 1, y: porta.y - 1 },
+      { x: porta.x + 1, y: porta.y }, { x: porta.x - 1, y: porta.y },
+    ];
+    return perto.find((p) => this.world.isFree(p)) ?? null;
+  }
+
   private toInteract(t: Target | null): InteractTarget | null {
     if (!t) return null;
     if (t.kind === 'place') return { kind: 'place', id: t.id as never };
@@ -1054,7 +1082,10 @@ export class Village3D {
   private hintFor(t: InteractTarget | null): string | null {
     if (!t) return null;
     if (t.kind === 'place') return this.data.map.places.find((p) => p.id === t.id)?.action ?? null;
-    if (t.kind === 'npc') return `Falar com ${this.data.npcs.find((n) => n.id === t.id)?.name ?? 'colega'}`;
+    if (t.kind === 'npc') {
+      const dono = keeperFromId(t.id);
+      return `Falar com ${dono ? dono.name : (this.data.npcs.find((n) => n.id === t.id)?.name ?? 'colega')}`;
+    }
     const m = this.data.mobs.find((x) => x.id === t.id);
     if (!m) return 'Monstro';
     return m.state === 'aberto' ? `Chamado em andamento: ${m.title}` : `Derrotar chamado: ${m.title} (+${m.xp ?? 0} XP)`;

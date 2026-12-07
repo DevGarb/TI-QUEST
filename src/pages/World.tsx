@@ -9,6 +9,7 @@ import { CLASSES } from '../domain/classes';
 import type { Quest } from '../domain/types';
 import { gameBus, type InteractTarget } from '../game/bus';
 import { buildVillage } from '../game/villageMap';
+import { keeperFromId } from '../game/shopkeepers';
 import type { WorldData, WorldMob } from '../game/types';
 import Grimoire from './Grimoire';
 import CharacterProfile from './CharacterProfile';
@@ -72,6 +73,12 @@ const MENU: Array<{ id: PanelId; label: string; key: string; icon: typeof User }
   { id: 'loja', label: 'Botica', key: 'B', icon: Coins },
   { id: 'ferreiro', label: 'Ferreiro', key: 'F', icon: Hammer },
 ];
+
+/** Qual janela cada lugar da vila abre. Fica fora do componente porque o dono do lugar também usa. */
+const PANEL_DO_LUGAR: Record<string, PanelId> = {
+  taverna: 'missoes', biblioteca: 'grimorio', torre: 'torre', academia: 'academia',
+  arena: 'arena', masmorra: 'masmorra', ferreiro: 'ferreiro', botica: 'loja',
+};
 
 export default function World() {
   const active = useActiveCharacter();
@@ -187,9 +194,19 @@ function WorldScreen() {
   const onInteract = useCallback(
     (t: InteractTarget) => {
       if (t.kind === 'place') {
-        const map: Record<string, PanelId> = { taverna: 'missoes', biblioteca: 'grimorio', torre: 'torre', academia: 'academia', arena: 'arena', masmorra: 'masmorra', ferreiro: 'ferreiro', botica: 'loja' };
-        setPanel(map[t.id]!);
+        setPanel(PANEL_DO_LUGAR[t.id]!);
       } else if (t.kind === 'npc') {
+        // Dono do lugar (T104): se apresenta e abre a janela pelo botão, em vez da porta abrir sozinha.
+        const dono = keeperFromId(t.id);
+        if (dono) {
+          setDialog({
+            speaker: dono.name,
+            lines: dono.lines,
+            // Fecha a fala junto: senão a caixa fica atrás do painel e reaparece quando ele fecha.
+            actions: [{ label: dono.enter, primary: true, run: () => { setDialog(null); setPanel(PANEL_DO_LUGAR[dono.place]!); } }],
+          });
+          return;
+        }
         const c = characters.find((x) => x.id === t.id);
         if (!c) return;
         const lvl = heroLevel(ledger, publicLevels, c.id);
