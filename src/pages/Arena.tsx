@@ -8,7 +8,9 @@ import SoundToggle from '../components/SoundToggle';
 import { gearExtra } from '../domain/gear';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK } from '../domain/appearance';
-import { BOSS_GOLD, ITEM_LIST, ITEMS, REPEAT_GOLD, type ItemId, type Loot } from '../domain/items';
+import { BOSS_GOLD, ITEM_LIST, ITEMS, lootInfo, REPEAT_GOLD, type ItemId, type Loot } from '../domain/items';
+import { DROPS } from '../domain/drops';
+import { MATERIAL_LIST } from '../domain/materials';
 import { monsterFromQuest } from '../domain/monsters';
 import { HUNT_RULES } from '../domain/skills';
 import { ticketState, ticketXpValue, weakenedHpMult } from '../domain/tickets';
@@ -186,7 +188,14 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
         if (res === 'WON') {
           if (claimDailyReward(character.id, quest.id, today())) {
             daily = 'first';
-            loot = { gold: loot.gold + BOSS_GOLD[monster?.difficulty ?? quest.difficulty], items: { ...loot.items, pocao_vida: (loot.items.pocao_vida ?? 0) + 1, ...((monster?.difficulty ?? quest.difficulty) === 'BOSS' ? { elixir: (loot.items.elixir ?? 0) + 1 } : {}) } };
+            const diff = monster?.difficulty ?? quest.difficulty;
+            const items: Loot['items'] = { ...loot.items, pocao_vida: (loot.items.pocao_vida ?? 0) + 1 };
+            if (Math.random() < DROPS.questElixir[diff]) items.elixir = (items.elixir ?? 0) + 1;
+            if (Math.random() < DROPS.questMaterial[diff]) {
+              const mat = MATERIAL_LIST[Math.floor(Math.random() * MATERIAL_LIST.length)]!.id;
+              items[mat] = (items[mat] ?? 0) + 1;
+            }
+            loot = { gold: loot.gold + BOSS_GOLD[diff], items };
           } else {
             daily = 'repeat';
             loot = { ...loot, gold: loot.gold + REPEAT_GOLD };
@@ -618,7 +627,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
           fx.burst(at(e.tx, e.ty - 0.6), '#ff5ad1', 16, 200);
           break;
         case 'pickup':
-          fx.text(e.kind === 'gold' ? `+${e.amount} moedas` : `+1 ${ITEMS[e.kind].name}`, at(e.x, e.y), e.kind === 'gold' ? '#ffd36b' : ITEMS[e.kind].color, 15, 900);
+          fx.text(e.kind === 'gold' ? `+${e.amount} moedas` : `+1 ${lootInfo(e.kind).name}`, at(e.x, e.y), e.kind === 'gold' ? '#ffd36b' : lootInfo(e.kind).color, 15, 900);
           break;
         case 'item':
           r.drinkFx(e.id, e.x, e.y, s.t);
@@ -916,7 +925,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
               <p className="font-tome text-xs uppercase tracking-widest text-gilt">Saque</p>
               <p className="mt-1 flex items-center justify-center gap-1 text-[#ffd36b]"><PxIcon name="moedas" className="h-5 w-5" /> {result.loot.gold} moedas</p>
               {Object.entries(result.loot.items).filter(([, n]) => n).map(([id, n]) => (
-                <p key={id} style={{ color: ITEMS[id as ItemId].color }}>+{n} {ITEMS[id as ItemId].name}</p>
+                <p key={id} style={{ color: lootInfo(id as ItemId).color }}>+{n} {lootInfo(id as ItemId).name}</p>
               ))}
               {result.daily === 'repeat' && <p className="mt-1 text-xs text-parchment/60">A recompensa deste chamado já foi coletada hoje.</p>}
             </div>

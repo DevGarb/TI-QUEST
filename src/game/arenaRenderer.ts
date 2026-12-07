@@ -4,7 +4,7 @@
 import { PICKUP_LIFE, RULES, nearestEnemy, type ArenaEvent, type ArenaState, type EnemyState, type Projectile } from '../domain/arena';
 import { CLASSES } from '../domain/classes';
 import type { Appearance } from '../domain/appearance';
-import { ITEMS, type ItemId } from '../domain/items';
+import { ITEMS, lootInfo, type ItemId } from '../domain/items';
 import { LPC_ANIM, LPC_DIR_ROW, LPC_FRAME, composeSheet, type LpcAnim } from './lpcComposer';
 import { makeMonsterSheet, MONSTER_FRAME } from './monsterArt';
 import { makeMobSheet } from './pixelArt';
@@ -343,7 +343,7 @@ export class ArenaRenderer {
         const w = pxSize(16, sc * 0.8);
         g.drawImage(itemImage(p.kind)!, Math.round(q.x - w / 2), Math.round(q.y - w * 0.75 + bob), w, w);
       } else {
-        const c = ITEMS[p.kind].color;
+        const c = lootInfo(p.kind).color;
         g.fillStyle = '#160d1c';
         g.fillRect(q.x - sc * 0.16, q.y - sc * 0.22 + bob, sc * 0.32, sc * 0.4);
         g.fillStyle = c;

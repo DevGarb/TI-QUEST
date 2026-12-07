@@ -5,11 +5,12 @@ import { z } from 'zod';
 import type { Actor, AuthVerifier } from './auth.js';
 import type { Config } from './config.js';
 import type { Db } from './db.js';
-import { autoScore, CLASSES, HUNT_RULES, monthPoints, PASS_SCORE, xpFromPoints, type Exam, type Question } from './domain.js';
+import { autoScore, CLASSES, HUNT_RULES, LIMITS, levelFromXp, monthPoints, PASS_SCORE, RARITY_ORDER, weaponRewardOf, xpFromPoints, type Exam, type Question, type Quest } from './domain.js';
+import { attrEarnedOf, sanitizeSave } from './antiabuse.js';
 import { GrtiEvent, ingestGrtiEvent, verifySignature } from './grti.js';
 import type { RealtimeHub } from './realtime.js';
 import { CommandError, runCommand } from './commands.js';
-import { buildState, characterOf } from './state.js';
+import { buildState, characterOf, ticketQuest, type TicketRow } from './state.js';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
@@ -143,12 +144,45 @@ export async function buildApp(deps: Deps) {
   const SAVE_KEYS = ['wallets', 'rewardDays', 'armory', 'gear', 'progress', 'battles', 'grimoireRead'] as const;
   app.put('/api/save', async (req) => {
     const a = needUser(req);
-    const me = await myCharacter(a);
     const body = parse(z.record(z.unknown()), req.body);
-    const data = Object.fromEntries(SAVE_KEYS.filter((k) => k in body).map((k) => [k, body[k]]));
-    await db.query(`insert into saves (character_id, data) values ($1, $2)
-                    on conflict (character_id) do update set data = excluded.data, updated_at = now()`, [me, JSON.stringify(data)]);
-    return { ok: true };
+    const next = Object.fromEntries(SAVE_KEYS.filter((k) => k in body).map((k) => [k, body[k]]));
+    return tx(async (c) => {
+      const me = await myCharacter(a, c);
+      await c.query(`insert into saves (character_id, data) values ($1, '{}') on conflict do nothing`, [me]);
+      await c.query('insert into progress (character_id) values ($1) on conflict do nothing', [me]);
+      const { rows: [s] } = await c.query(`select data, value_credit, material_credit, extract(epoch from (now() - checked_at)) as secs from saves where character_id = $1 for update`, [me]);
+      const { rows: [p] } = await c.query('select hunt_total, skill_baseline from progress where character_id = $1 for update', [me]);
+      const months = Number((await c.query(`select coalesce(sum(points), 0) as n from month_grants where character_id = $1 and claimed_at is not null`, [me])).rows[0].n);
+      const marcos = Number((await c.query(`select count(*) as n from pdi_milestones where character_id = $1 and data->>'status' = 'CONCLUIDO'`, [me])).rows[0].n);
+      const xp = Number((await c.query('select coalesce(sum(amount), 0) as n from xp_ledger where character_id = $1', [me])).rows[0].n);
+      const approved = (await c.query<{ data: Quest }>(`select data from quests where $1 = any(assigned) and data->>'status' = 'APPROVED'`, [me])).rows.map((r) => r.data);
+      const closed = (await c.query<TicketRow>(`select ticket_id, character_id, title_short, category, status, points from tickets where character_id = $1 and status = 'CLOSED'`, [me])).rows.map(ticketQuest);
+      const weaponTier = Math.max(0, ...[...approved, ...closed].map((q) => { const t = weaponRewardOf(q); return t ? RARITY_ORDER.indexOf(t) : 0; }));
+      const r = sanitizeSave({
+        cid: me, prev: s.data as Record<string, unknown>, next, elapsedMin: s.secs === null ? 1e6 : Number(s.secs) / 60,
+        valueCredit: s.value_credit === null ? null : Number(s.value_credit), materialCredit: s.material_credit === null ? null : Number(s.material_credit),
+        attrEarned: attrEarnedOf(months, marcos, levelFromXp(xp)), weaponTier, huntTotal: p.hunt_total, skillBaseline: p.skill_baseline,
+      });
+      const merged = { ...(s.data as Record<string, unknown>), ...r.data };
+      await c.query('update saves set data = $2, value_credit = $3, material_credit = $4, checked_at = now(), updated_at = now() where character_id = $1',
+        [me, JSON.stringify(merged), r.valueCredit, r.materialCredit]);
+      if (p.skill_baseline === null && 'progress' in next) await c.query('update progress set skill_baseline = $2 where character_id = $1', [me, r.skillBaseline]);
+      for (const f of r.flags) await flag(c, me, f.kind, f.detail);
+      return { ok: true };
+    });
+  });
+
+  /** Sinal para o Mestre revisar; no máximo um do mesmo tipo por hora e herói. */
+  const flag = (c: pg.Pool | pg.PoolClient, characterId: string, kind: string, detail: object) =>
+    c.query(`insert into abuse_flags (character_id, kind, detail)
+             select $1, $2, $3 where not exists (select 1 from abuse_flags where character_id = $1 and kind = $2 and at > now() - interval '1 hour')`,
+      [characterId, kind, JSON.stringify(detail)]);
+
+  app.get('/api/gm/flags', async (req) => {
+    needMaster(req);
+    const { rows } = await db.query(`select f.id, f.character_id, c.display_name, f.kind, f.detail, f.at
+                                     from abuse_flags f join characters c on c.id = f.character_id order by f.at desc limit 200`);
+    return rows.map((r) => ({ id: Number(r.id), characterId: r.character_id, name: r.display_name, kind: r.kind, detail: r.detail, at: r.at.toISOString() }));
   });
 
   // ───────────── vila ao vivo e aviso de atualização (T92) ─────────────
@@ -312,7 +346,7 @@ export async function buildApp(deps: Deps) {
       const r = await c.query('update month_grants set claimed_at = now() where id = $1 and character_id = $2 and claimed_at is null returning points', [grantId, me]);
       if (!r.rowCount) throw new HttpError(404, 'mês não disponível para check-in');
       await c.query('insert into wallets (character_id) values ($1) on conflict do nothing', [me]);
-      await c.query(`update wallets set items = jsonb_build_object(
+      await c.query(`update wallets set items = items || jsonb_build_object(
           'pocao_vida', coalesce((items->>'pocao_vida')::int, 0) + 3,
           'pocao_mana', coalesce((items->>'pocao_mana')::int, 0) + 3,
           'elixir', coalesce((items->>'elixir')::int, 0) + 1) where character_id = $1`, [me]);
@@ -328,11 +362,19 @@ export async function buildApp(deps: Deps) {
       const me = await myCharacter(a, c);
       await c.query('insert into progress (character_id) values ($1) on conflict do nothing', [me]);
       const day = today();
-      const { rows: [p] } = await c.query<{ used: number }>(`select case when hunt_date = $2::date then hunt_points else 0 end as used from progress where character_id = $1 for update`, [me, day]);
-      const ok = Math.max(0, Math.min(b.points, HUNT_RULES.dailyCap - (p?.used ?? 0)));
-      await c.query('update progress set skill_points = skill_points + $2, skill_progress = least($3, 0.99), hunt_date = $4::date, hunt_points = $5 where character_id = $1',
-        [me, ok, b.progress, day, (p?.used ?? 0) + ok]);
-      return { awarded: ok, usedToday: (p?.used ?? 0) + ok, cap: HUNT_RULES.dailyCap };
+      const { rows: [p] } = await c.query<{ used: number; bucket: string | null; mins: string | null }>(
+        `select case when hunt_date = $2::date then hunt_points else 0 end as used, hunt_bucket as bucket,
+                extract(epoch from (now() - hunt_bucket_at)) / 60 as mins from progress where character_id = $1 for update`, [me, day]);
+      const used = p?.used ?? 0;
+      // Balde por tempo: enche LIMITS.hunt.perMin por minuto até o limite diário; pontos de caça não saem do nada.
+      const bucket = Math.min(HUNT_RULES.dailyCap, (p?.bucket === null || p?.bucket === undefined ? HUNT_RULES.dailyCap : Number(p.bucket)) + Number(p?.mins ?? 1e6) * LIMITS.hunt.perMin);
+      const byDay = Math.max(0, HUNT_RULES.dailyCap - used);
+      const ok = Math.max(0, Math.min(b.points, byDay, Math.floor(bucket)));
+      if (b.points - ok >= 3 && ok < byDay) await flag(c, me, 'caca_rapida_demais', { pedido: b.points, liberado: ok, balde: Math.round(bucket * 10) / 10 });
+      await c.query(`update progress set skill_points = skill_points + $2, skill_progress = least($3, 0.99), hunt_date = $4::date, hunt_points = $5,
+                       hunt_total = hunt_total + $2, hunt_bucket = $6, hunt_bucket_at = now() where character_id = $1`,
+        [me, ok, b.progress, day, used + ok, bucket - ok]);
+      return { awarded: ok, usedToday: used + ok, cap: HUNT_RULES.dailyCap };
     });
   });
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { STORAGE_KEY, attrPointsFree, gearOf, useGame } from './gameStore';
+import { EMPTY_PROGRESS, STORAGE_KEY, attrPointsFree, gearOf, useGame } from './gameStore';
 
 describe('gameStore', () => {
   beforeEach(() => {
@@ -113,16 +113,17 @@ describe('bolsa, Botica e recompensas', () => {
     const s = useGame.getState();
     expect(s.buyItem('char_isabelle', 'pocao_vida')).toBe(true);
     const w = useGame.getState().wallets.char_isabelle!;
-    expect(w.gold).toBe(50 - 15);
+    expect(w.gold).toBe(50 - 35);
     expect(w.items.pocao_vida).toBe(4);
     expect(useGame.getState().buyItem('char_isabelle', 'elixir')).toBe(false);
   });
 
   it('equipamentos: compra com moedas (vai para a mochila), veste no inventário, tira e não vira XP', () => {
     const ledger = useGame.getState().ledger.length;
-    expect(useGame.getState().buyGear('char_isabelle', 'elmo_headset')).toBe(false); // 140 moedas, só tem 50
+    useGame.getState().settleLoot('char_isabelle', { gold: 450, items: {} }, {}); // 500 moedas no total (preços ×10, T97)
+    expect(useGame.getState().buyGear('char_isabelle', 'elmo_headset')).toBe(false); // 1.400 moedas, só tem 500
     expect(useGame.getState().buyGear('char_isabelle', 'capuz_plantao')).toBe(true);
-    expect(useGame.getState().wallets.char_isabelle!.gold).toBe(10);
+    expect(useGame.getState().wallets.char_isabelle!.gold).toBe(100);
     expect(gearOf(useGame.getState().gear, 'char_isabelle').equipped.elmo).toBeUndefined(); // comprar não veste
     expect(useGame.getState().buyGear('char_isabelle', 'capuz_plantao')).toBe(false);
     expect(useGame.getState().equipGear('char_isabelle', 'elmo', 'capuz_plantao')).toBe(true);
@@ -280,12 +281,16 @@ describe('mês, atributos, habilidades e provas', () => {
     s.loginAsGameMaster();
     s.closeMonth('2026-10', [{ characterId: 'char_felipe', absences: 0 }]);
     useGame.getState().claimMonth('char_felipe', 'mg_2026-10_char_felipe');
-    expect(useGame.getState().allocateAttrs('char_felipe', { for: 22 })).toBe(false);
-    expect(useGame.getState().allocateAttrs('char_felipe', { for: 15, vit: 6 })).toBe(true);
-    expect(attrPointsFree(useGame.getState(), 'char_felipe')).toBe(0);
+    const free = attrPointsFree(useGame.getState(), 'char_felipe');   // 21 do mês + 2 por nível do herói
+    expect(free).toBeGreaterThanOrEqual(21);
+    expect(useGame.getState().allocateAttrs('char_felipe', { for: 40 })).toBe(false);     // 40 pontos em um atributo custam centenas
+    expect(useGame.getState().allocateAttrs('char_felipe', { for: 3, vit: 2 })).toBe(true); // (1+2+3) + (1+2) = 9
+    expect(attrPointsFree(useGame.getState(), 'char_felipe')).toBe(free - 9);
+    expect(useGame.getState().allocateAttrs('char_felipe', { for: 1 })).toBe(true);         // o 4º ponto de Força custa 5
+    expect(attrPointsFree(useGame.getState(), 'char_felipe')).toBe(free - 14);
     expect(useGame.getState().respecAttrs('char_felipe')).toBe(true);
     expect(useGame.getState().wallets.char_felipe!.gold).toBe(0);
-    expect(attrPointsFree(useGame.getState(), 'char_felipe')).toBe(21);
+    expect(attrPointsFree(useGame.getState(), 'char_felipe')).toBe(free);
     expect(useGame.getState().respecAttrs('char_felipe')).toBe(false);
   });
 
@@ -325,5 +330,17 @@ describe('mês, atributos, habilidades e provas', () => {
     expect(useGame.getState().claimTicketXp('char_isabelle', 'q_demo_014')).toBe(0);
     const open = useGame.getState().quests.find((q) => q.assignedCharacterIds.includes('char_isabelle') && q.type === 'TICKET' && q.status !== 'APPROVED');
     if (open) expect(useGame.getState().claimTicketXp('char_isabelle', open.id)).toBe(0);
+  });
+});
+
+describe('respec de habilidade depois do custo em Fibonacci (T98)', () => {
+  it('quem subiu na tabela antiga recebe o que gastou, não o novo custo', () => {
+    useGame.getState().resetDemo();
+    useGame.setState((s) => ({
+      wallets: { ...s.wallets, char_isabelle: { gold: 9999, items: { pocao_vida: 0, pocao_mana: 0, elixir: 0 } } },
+      progress: { ...s.progress, char_isabelle: { ...EMPTY_PROGRESS, skillLevels: { frasco_volatil: 9 }, skillPoints: 0 } },
+    }));
+    expect(useGame.getState().respecSkills('char_isabelle')).toBe(true);
+    expect(useGame.getState().progress.char_isabelle!.skillPoints).toBe(17);   // 1+1+2+2+2+3+3+3 (nível 9 pela tabela antiga)
   });
 });
