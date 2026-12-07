@@ -520,6 +520,8 @@ def main():
     print('arena:', arena())
     print('retratos:', portraits())
     print('faixas:', ribbons())
+    # Ouro do chão em três quantias (T103); sai em src/assets/items, de onde `itemArt.ts` lê.
+    print('moedas:', grid_icons('moedas.png', 3, 1, ['moeda', 'moeda_pilha', 'moeda_monte'], 24))
     if '--so-novos' in sys.argv:
         return
     print('kit:', ui_kit())

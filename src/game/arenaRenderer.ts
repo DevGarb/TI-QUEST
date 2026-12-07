@@ -10,7 +10,7 @@ import { makeMonsterSheet, MONSTER_FRAME } from './monsterArt';
 import { makeMobSheet } from './pixelArt';
 import { shieldOf } from './weaponArt';
 import { bonkSheet, bubbleSheet, crackSheet, flareSheet, glyphSheet, leafSheet, puffSheet, slashSheet, splashSheet, sparkSheet, thrustSheet, weaponFrames, type Sheet } from './combatSprites';
-import { flaskName, itemImage } from './itemArt';
+import { coinArt, flaskName, itemImage } from './itemArt';
 import { ATTACK_MOTION, heldPose, seqIndex, type AttackMotion, type HeldPose } from './weaponMotion';
 import { CLASS_STYLE, MONSTER_STYLE, WEAPON_STYLE, bodyOffset, breathAt, deathFall, easePhase, fadeBlink, hitShove, hurtAlpha } from './animStyle';
 import { handAt, hasLpcWeapon, loadWeapon, type WeaponSheets } from './lpcWeapons';
@@ -328,7 +328,12 @@ export class ArenaRenderer {
       const indo = fadeBlink((s.mode === 'hunt' ? PICKUP_LIFE.hunt : PICKUP_LIFE.arena) - idade, 3);
       if (indo <= 0.02) continue;
       g.globalAlpha = indo;
-      if (p.kind === 'gold') {
+      if (p.kind === 'gold' && itemImage(coinArt(p.amount))) {
+        // O ouro mostra quanto caiu: moeda solta, pilha de três ou monte. Antes era um quadrado amarelo
+        // desenhado por código e no chão ninguém sabia que era moeda.
+        const w = pxSize(24, sc * 0.9);
+        g.drawImage(itemImage(coinArt(p.amount))!, Math.round(q.x - w / 2), Math.round(q.y - w * 0.7 + bob), w, w);
+      } else if (p.kind === 'gold') {
         g.fillStyle = '#7a5a10';
         g.fillRect(q.x - sc * 0.15, q.y - sc * 0.12 + bob, sc * 0.3, sc * 0.3);
         g.fillStyle = '#ffd36b';
