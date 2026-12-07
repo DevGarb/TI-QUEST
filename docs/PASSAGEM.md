@@ -129,8 +129,16 @@ ChatGPT)" em `credits.json`.
    amarelo, não como moeda. A poção já é PNG de 16 px e desde 07/12 sai em escala inteira, nítida.
 
    O `Pickup` já traz `amount` (1–3 em monstro comum, 6–11 em chefe), então dá para mostrar quanto caiu. Pedir
-   uma tira de **3 por 1, célula de 16×16**, nesta ordem, e importar com
-   `python3 -I tools/import_sheet.py <arquivo> src/assets/items --grade 3x1 --tile 16 --nomes moeda,moeda_pilha,moeda_monte`:
+   uma tira de **3 por 1**, nesta ordem. O usuário escolheu o ChatGPT (07/12), então a importação é pelo
+   caminho do chroma key: põe o arquivo em `tools/art_src/gpt/` e acrescenta em `main()` de
+   `tools/import_gpt_art.py` a linha
+
+   ```python
+   print('moedas:', grid_icons('moedas.webp', 3, 1, ['moeda', 'moeda_pilha', 'moeda_monte'], 16))
+   ```
+
+   rodando `python3 -I tools/import_gpt_art.py tools/art_src/gpt src/assets/items`. (Se um dia a arte vier de
+   editor de pixel, aí sim é `tools/import_sheet.py --grade 3x1 --tile 16`, que não perde cor.) Prompt:
 
    ```text
    Mesmas regras. Uma tira horizontal de 3 desenhos, cada um numa célula de 16×16 pixels, na mesma ordem e com
