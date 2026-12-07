@@ -324,6 +324,7 @@ export class ArenaRenderer {
       const idade = s.t - p.born;
       const quica = idade < 0.45 ? Math.abs(Math.cos(idade * 11)) * (1 - idade / 0.45) * sc * 0.45 : 0;
       const bob = Math.sin(now / 200 + p.id) * sc * 0.06 + quica;
+      const pxSize = (src: number, target: number) => this.pxSizeOf(src, target);
       const indo = fadeBlink((s.mode === 'hunt' ? PICKUP_LIFE.hunt : PICKUP_LIFE.arena) - idade, 3);
       if (indo <= 0.02) continue;
       g.globalAlpha = indo;
@@ -335,9 +336,12 @@ export class ArenaRenderer {
         g.fillStyle = '#fff1b0';
         g.fillRect(q.x - sc * 0.06, q.y - sc * 0.06 + bob, sc * 0.07, sc * 0.07);
       } else if (itemImage(p.kind)) {
-        // Poção caída do monstro: o mesmo frasco da Botica, balançando no chão
-        const w = sc * 0.55;
-        g.drawImage(itemImage(p.kind)!, q.x - w / 2, q.y - w * 0.75 + bob, w, w);
+        // Poção caída do monstro: o mesmo frasco da Botica, balançando no chão.
+        // O desenho é de 16 px: ampliado por 2,2× (ou qualquer número quebrado) uns pixels saem com o dobro da
+        // largura dos outros e o frasco vira um borrão. Por isso a escala é travada em número inteiro, e o
+        // canto cai em pixel cheio da tela.
+        const w = pxSize(16, sc * 0.8);
+        g.drawImage(itemImage(p.kind)!, Math.round(q.x - w / 2), Math.round(q.y - w * 0.75 + bob), w, w);
       } else {
         const c = ITEMS[p.kind].color;
         g.fillStyle = '#160d1c';
@@ -508,6 +512,16 @@ export class ArenaRenderer {
     g.fillStyle = 'rgba(176,102,255,.25)';
     g.fill();
     g.globalAlpha = 1;
+  }
+
+  /**
+   * Maior múltiplo INTEIRO do desenho que cabe no tamanho pedido (nunca menor que 1×).
+   *
+   * Pixel art só continua pixel art em escala inteira: em 2,2× o navegador dá 2 px de tela para uns pixels do
+   * desenho e 3 px para outros, e a imagem fica irregular mesmo com a suavização desligada.
+   */
+  private pxSizeOf(src: number, target: number): number {
+    return src * Math.max(1, Math.round(target / src));
   }
 
   private shadow(x: number, y: number, w: number) {

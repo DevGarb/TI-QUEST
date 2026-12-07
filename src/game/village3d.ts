@@ -10,7 +10,7 @@ import { gameBus, type InteractTarget, type LiveHero } from './bus';
 import { GridWorld, type Target } from './gridWorld';
 import { TILE, isWalkable, type FacingDir, type Pos, type Structure } from './villageMap';
 import type { WorldData, WorldMob } from './types';
-import type { Appearance } from '../domain/appearance';
+import { CLASS_LOOK, type Appearance } from '../domain/appearance';
 import { LPC_COLS, LPC_H, LPC_ROWS, LPC_W, composeSheet } from './lpcComposer';
 import { creatureOfEnemy, creatureWalkSheet } from './lpcMonsters';
 import { sound } from './audio';
@@ -29,6 +29,24 @@ import {
 
 const PLAYER = 'player';
 const PITCH = THREE.MathUtils.degToRad(38);
+const FOV = 30;
+/**
+ * Quanto a câmera precisa recuar para a vila caber.
+ *
+ * A altura visível do mundo é `2 · dist · tan(FOV/2)` e a largura é essa altura vezes o aspecto. Pedimos um
+ * mínimo das duas: {@link VIEW_H} de altura (o enquadramento de sempre no monitor) e {@link VIEW_W} de largura,
+ * que só manda em tela de celular em pé.
+ *
+ * Antes isto era `aspect < 1 ? 26 : 20`: bastava a janela ficar 1 px mais alta que larga para a vila inteira
+ * pular 30% de zoom de uma vez, e o mesmo personagem aparecia de dois tamanhos. A conta abaixo passa pelos
+ * mesmos dois valores nas pontas (20 em tela deitada, ~26 em 1:2) sem o degrau no meio.
+ */
+const VIEW_H = 10.72;
+const VIEW_W = 7;
+export function camDist(aspect: number): number {
+  const seguro = Math.max(0.2, aspect || 1);
+  return Math.max(VIEW_H, VIEW_W / seguro) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV) / 2));
+}
 const TILT = -0.32; // inclinação dos sprites em direção à câmera (look HD-2D)
 const ROW: Record<FacingDir, number> = { down: 0, left: 1, right: 2, up: 3 };
 const WALK_CYCLE = [0, 1, 2, 1];
@@ -90,7 +108,7 @@ export class Village3D {
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(30, 1, 0.1, 220);
+  private camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 220);
   private world: GridWorld;
   private views = new Map<string, ActorView>();
   private clickables: THREE.Object3D[] = [];
@@ -740,7 +758,11 @@ export class Village3D {
     const look = (this.look = (appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => {
       const kind = id === PLAYER ? 'player' : 'npc';
       const cls = classId in CLASSES ? (classId as ClassId) : undefined;
-      if (!appearance) {
+      // Ficha antiga, ou colega que entrou sem o visual, cai no desenho padrão da classe — o mesmo que a Arena
+      // usa. Sem isso o personagem virava o boneco procedural, que é 40% mais baixo que a folha LPC, e a vila
+      // mostrava gente de dois tamanhos diferentes conforme quem estava jogando.
+      const vestido = appearance ?? (cls ? CLASS_LOOK[cls] : undefined);
+      if (!vestido) {
         addView(id, kind, sheet(classId, () => makeCharacterSheet(CLASS_PALETTES[classId] ?? CLASS_PALETTES.default!)), 3, 4, 1.25 * CHAR_SCALE, label, false, { classId: cls });
         return;
       }
@@ -757,7 +779,7 @@ export class Village3D {
             this.views.get(id)!.texture.needsUpdate = true;
           })
           .catch((err) => console.error('Falha ao montar o herói', err));
-      void paint(appearance);
+      void paint(vestido);
       // O herói troca de visual na hora ao equipar ou tirar uma peça no Ferreiro.
       if (id === PLAYER) this.disposers.push(gameBus.on('look', (a) => void paint(a)));
     });
@@ -1101,7 +1123,7 @@ export class Village3D {
     // Perto da borda sul a câmera para antes: a fileira de árvores da frente não cobre o herói
     const goal = new THREE.Vector3(THREE.MathUtils.clamp(p.x + 0.5, 6, width - 6), 0, THREE.MathUtils.clamp(p.y + 0.5, 4, height - 6));
     this.camTarget.lerp(goal, 1 - Math.pow(0.0015, dt));
-    const dist = this.camera.aspect < 1 ? 26 : 20;
+    const dist = camDist(this.camera.aspect);
     this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(PITCH) * dist, this.camTarget.z + Math.cos(PITCH) * dist);
     this.camera.lookAt(this.camTarget.x, 0.6, this.camTarget.z);
 
