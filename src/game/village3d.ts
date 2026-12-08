@@ -10,11 +10,16 @@ import { gameBus, type InteractTarget, type LiveHero } from './bus';
 import { GridWorld, type Target } from './gridWorld';
 import { TILE, isWalkable, type FacingDir, type Pos, type Structure } from './villageMap';
 import type { WorldData, WorldMob } from './types';
-import type { Appearance } from '../domain/appearance';
+import { CLASS_LOOK, type Appearance } from '../domain/appearance';
+import { keeperFromId, keeperId, SHOPKEEPERS } from './shopkeepers';
 import { LPC_COLS, LPC_H, LPC_ROWS, LPC_W, composeSheet } from './lpcComposer';
 import { creatureOfEnemy, creatureWalkSheet } from './lpcMonsters';
 import { sound } from './audio';
-import { ARCHETYPES } from '../domain/monsters';
+import { ARCHETYPES, type MonsterArchetypeId } from '../domain/monsters';
+import { CLASSES } from '../domain/classes';
+import { favoriteWeapon } from '../domain/weapons';
+import { CLASS_STYLE, MONSTER_STYLE, WEAPON_STYLE, breathAt, easePhase } from './animStyle';
+import type { ClassId } from '../domain/types';
 import { daylightAt, nowHours, type Daylight } from './dayCycle';
 import { buildAnimals, buildCrops, buildOrchard, buildProps } from './villageProps';
 import { hdBanner, hdBookSign, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, releaseHdArt, type WallStyle } from './hdArt';
@@ -25,6 +30,28 @@ import {
 
 const PLAYER = 'player';
 const PITCH = THREE.MathUtils.degToRad(38);
+/** Ritmo das falas soltas dos donos: uma a cada tantos segundos, segurando por tantos, só a tantas casas. */
+const CHATTER_EVERY = 7.5;
+const CHATTER_HOLD = 4.5;
+const CHATTER_RANGE = 11;
+const FOV = 30;
+/**
+ * Quanto a câmera precisa recuar para a vila caber.
+ *
+ * A altura visível do mundo é `2 · dist · tan(FOV/2)` e a largura é essa altura vezes o aspecto. Pedimos um
+ * mínimo das duas: {@link VIEW_H} de altura (o enquadramento de sempre no monitor) e {@link VIEW_W} de largura,
+ * que só manda em tela de celular em pé.
+ *
+ * Antes isto era `aspect < 1 ? 26 : 20`: bastava a janela ficar 1 px mais alta que larga para a vila inteira
+ * pular 30% de zoom de uma vez, e o mesmo personagem aparecia de dois tamanhos. A conta abaixo passa pelos
+ * mesmos dois valores nas pontas (20 em tela deitada, ~26 em 1:2) sem o degrau no meio.
+ */
+const VIEW_H = 10.72;
+const VIEW_W = 7;
+export function camDist(aspect: number): number {
+  const seguro = Math.max(0.2, aspect || 1);
+  return Math.max(VIEW_H, VIEW_W / seguro) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV) / 2));
+}
 const TILT = -0.32; // inclinação dos sprites em direção à câmera (look HD-2D)
 const ROW: Record<FacingDir, number> = { down: 0, left: 1, right: 2, up: 3 };
 const WALK_CYCLE = [0, 1, 2, 1];
@@ -63,7 +90,17 @@ function tex(source: HTMLCanvasElement, repeat?: [number, number]): THREE.Canvas
 
 /** 'lpc' = folha 9×9 de 64px (andar, feitiço, dano); 'proc' = folha 3×4 gerada por código; 'mob' = 2 quadros. */
 type SheetKind = 'lpc' | 'proc' | 'mob';
-type ActorView = { mesh: THREE.Mesh; texture: THREE.Texture; shadow: THREE.Mesh; label?: THREE.Sprite; labelLift?: number; kind: 'player' | 'npc' | 'mob'; sheet: SheetKind; size: number; lift: number };
+type ActorView = {
+  mesh: THREE.Mesh; texture: THREE.Texture; shadow: THREE.Mesh; label?: THREE.Sprite; labelLift?: number;
+  kind: 'player' | 'npc' | 'mob'; sheet: SheetKind; size: number; lift: number;
+  /** Classe de quem é (herói e colegas) ou arquétipo (chamado): dá o compasso da respiração e o passo (animStyle.ts). */
+  classId?: ClassId;
+  arch?: MonsterArchetypeId;
+  /** Chamado adormecido: respira devagar e não anda. */
+  asleep?: boolean;
+  /** Balão de fala solto (T115): some sozinho quando o tempo acaba. */
+  bubble?: { sprite: THREE.Sprite; until: number };
+};
 
 /** Escala dos personagens na vila: menores que antes, para a vila parecer maior (T85). */
 const CHAR_SCALE = 0.76;
@@ -78,7 +115,7 @@ export class Village3D {
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(30, 1, 0.1, 220);
+  private camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 220);
   private world: GridWorld;
   private views = new Map<string, ActorView>();
   private clickables: THREE.Object3D[] = [];
@@ -696,7 +733,7 @@ export class Village3D {
     const shadowMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.35, depthWrite: false });
 
     const loader = new THREE.TextureLoader();
-    const addView = (this.addView = (id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc = false) => {
+    const addView = (this.addView = (id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc = false, style?: { classId?: ClassId; arch?: MonsterArchetypeId; asleep?: boolean }) => {
       let t: THREE.Texture;
       if (typeof source === 'string') {
         t = loader.load(source);
@@ -717,7 +754,7 @@ export class Village3D {
       const sheetKind: SheetKind = lpc || (kind !== 'mob' && typeof source === 'string') ? 'lpc' : kind === 'mob' ? 'mob' : 'proc';
       // Na folha LPC o personagem ocupa ~75% da altura do quadro e os pés ficam a ~4px da borda.
       const lift = sheetKind === 'lpc' ? -size * 0.06 : -0.04;
-      const view: ActorView = { mesh, texture: t, shadow, kind, sheet: sheetKind, size, lift };
+      const view: ActorView = { mesh, texture: t, shadow, kind, sheet: sheetKind, size, lift, ...style };
       if (label) view.label = this.makeLabel(label, kind === 'mob');
       this.views.set(id, view);
     });
@@ -727,14 +764,19 @@ export class Village3D {
     // Herói com aparência LPC: a folha é montada no navegador e desenhada quando fica pronta.
     const look = (this.look = (appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => {
       const kind = id === PLAYER ? 'player' : 'npc';
-      if (!appearance) {
-        addView(id, kind, sheet(classId, () => makeCharacterSheet(CLASS_PALETTES[classId] ?? CLASS_PALETTES.default!)), 3, 4, 1.25 * CHAR_SCALE, label);
+      const cls = classId in CLASSES ? (classId as ClassId) : undefined;
+      // Ficha antiga, ou colega que entrou sem o visual, cai no desenho padrão da classe — o mesmo que a Arena
+      // usa. Sem isso o personagem virava o boneco procedural, que é 40% mais baixo que a folha LPC, e a vila
+      // mostrava gente de dois tamanhos diferentes conforme quem estava jogando.
+      const vestido = appearance ?? (cls ? CLASS_LOOK[cls] : undefined);
+      if (!vestido) {
+        addView(id, kind, sheet(classId, () => makeCharacterSheet(CLASS_PALETTES[classId] ?? CLASS_PALETTES.default!)), 3, 4, 1.25 * CHAR_SCALE, label, false, { classId: cls });
         return;
       }
       const target = document.createElement('canvas');
       target.width = LPC_W;
       target.height = LPC_H;
-      addView(id, kind, target, LPC_COLS, LPC_ROWS, 2.1 * CHAR_SCALE, label, true);
+      addView(id, kind, target, LPC_COLS, LPC_ROWS, 2.1 * CHAR_SCALE, label, true, { classId: cls });
       const paint = (a: Appearance) =>
         composeSheet(a)
           .then((ready) => {
@@ -744,7 +786,7 @@ export class Village3D {
             this.views.get(id)!.texture.needsUpdate = true;
           })
           .catch((err) => console.error('Falha ao montar o herói', err));
-      void paint(appearance);
+      void paint(vestido);
       this.painters.set(id, (a) => void paint(a));
       // O herói troca de visual na hora ao equipar ou tirar uma peça no Ferreiro.
       if (id === PLAYER) this.disposers.push(gameBus.on('look', (a) => void paint(a)));
@@ -759,6 +801,18 @@ export class Village3D {
       look(npc.appearance, npc.classId, `${npc.name} · Nv ${npc.level}`, id);
     }
 
+    // Donos dos lugares (T114): ficam parados ao lado da porta, de frente para a rua. Entram depois dos
+    // colegas porque `isFree` conta quem já está no lugar, e o dono não pode nascer em cima de ninguém.
+    for (const dono of SHOPKEEPERS) {
+      const porta = map.places.find((pl) => pl.id === dono.place)?.door;
+      if (!porta) continue;
+      const vaga = this.keeperSpot(porta);
+      if (!vaga) continue;
+      const id = `npc:${keeperId(dono.place)}`;
+      this.world.add({ id, kind: 'npc', pos: vaga, speed: 0, facing: 'down' });
+      look(dono.look, dono.classId, `${dono.name} · ${dono.role}`, id);
+    }
+
     const a = map.mobArea;
     for (let y = a.y; y < a.y + a.h; y++) for (let x = a.x; x < a.x + a.w; x++) if (this.world.isFree({ x, y })) this.mobFree.push({ x, y });
     mobs.forEach((mob, i) => this.spawnMob(mob, i));
@@ -771,6 +825,8 @@ export class Village3D {
 
   private look: ((appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => void) | null = null;
   private remote = new Set<string>();
+  /** Quando o próximo dono de lugar solta uma fala (segundos do relógio da cena). */
+  private nextChatter = 0;
   /** Repinta um herói já na vila (colega trocou de equipamento). */
   private painters = new Map<string, (a: Appearance) => void>();
   private remoteLook = new Map<string, string>();
@@ -809,7 +865,7 @@ export class Village3D {
     gameBus.emit('heroMoved', { x: a.pos.x, y: a.pos.y, f: a.facing });
   }
 
-  private addView: ((id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc?: boolean) => void) | null = null;
+  private addView: ((id: string, kind: ActorView['kind'], source: HTMLCanvasElement | string, cols: number, rows: number, size: number, label?: string, lpc?: boolean, style?: { classId?: ClassId; arch?: MonsterArchetypeId; asleep?: boolean }) => void) | null = null;
   private mobFree: Pos[] = [];
   private sheets = new Map<string, HTMLCanvasElement>();
   private sheet = (k: string, make: () => HTMLCanvasElement) => this.sheets.get(k) ?? this.sheets.set(k, make()).get(k)!;
@@ -830,7 +886,7 @@ export class Village3D {
       const target = document.createElement('canvas');
       target.width = LPC_W;
       target.height = LPC_H;
-      this.addView(id, 'mob', target, LPC_COLS, LPC_ROWS, (diff === 'BOSS' ? 2.9 : 2.3) * CHAR_SCALE, label, true);
+      this.addView(id, 'mob', target, LPC_COLS, LPC_ROWS, (diff === 'BOSS' ? 2.9 : 2.3) * CHAR_SCALE, label, true, { arch: mob.archetype, asleep });
       creatureWalkSheet(creatureOfEnemy({ kind: 'boss', archetype: ARCHETYPES[mob.archetype] }))
         .then((sheet) => {
           if (!sheet || !this.views.has(id)) return;
@@ -838,7 +894,7 @@ export class Village3D {
           this.views.get(id)!.texture.needsUpdate = true;
         })
         .catch(() => undefined);
-    } else this.addView(id, 'mob', this.sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, 1.05 * CHAR_SCALE, label);
+    } else this.addView(id, 'mob', this.sheet(`mob_${diff}`, () => makeMobSheet(MOB_COLORS[diff]!)), 2, 1, 1.05 * CHAR_SCALE, label, false, { asleep });
     const v = this.views.get(id)!;
     v.labelLift = (i % 3) * 0.45;
     if (asleep) {
@@ -855,6 +911,7 @@ export class Village3D {
     if (v) {
       this.scene.remove(v.mesh, v.shadow);
       if (v.label) this.scene.remove(v.label);
+      if (v.bubble) this.scene.remove(v.bubble.sprite);
       v.mesh.geometry.dispose();
       (v.mesh.material as THREE.Material).dispose();
       this.clickables = this.clickables.filter((c) => c !== v.mesh);
@@ -871,6 +928,96 @@ export class Village3D {
     for (const m of this.data.mobs) if (!next.has(m.id) || before.get(m.id) !== key(list.find((x) => x.id === m.id)!)) this.removeMob(`mob:${m.id}`);
     list.forEach((m, i) => { if (!this.views.has(`mob:${m.id}`)) this.spawnMob(m, i); });
     this.data = { ...this.data, mobs: list };
+  }
+
+  /**
+   * Fala solta dos donos dos lugares (T115).
+   *
+   * De tempos em tempos um deles diz uma frase curta num balão. Só quem está perto do herói fala: balão em
+   * prédio que nem aparece na tela é desenho jogado fora, e dois ao mesmo tempo viram bagunça — por isso sai
+   * um de cada vez, e o anterior some antes do próximo.
+   */
+  private chatter(time: number) {
+    for (const v of this.views.values()) {
+      if (v.bubble && time >= v.bubble.until) {
+        this.scene.remove(v.bubble.sprite);
+        v.bubble.sprite.material.map?.dispose();
+        v.bubble.sprite.material.dispose();
+        v.bubble = undefined;
+      }
+    }
+    // Janela aberta: ninguém fala por cima da conversa. O relógio também para, senão volta uma fala
+    // atrasada no instante em que o painel fecha.
+    if (!this.inputEnabled) {
+      this.nextChatter = time + CHATTER_EVERY;
+      return;
+    }
+    if (time < this.nextChatter) return;
+    this.nextChatter = time + CHATTER_EVERY;
+    if ([...this.views.values()].some((v) => v.bubble)) return;
+    const heroi = this.world.renderPos(PLAYER);
+    const perto: Array<{ id: string; linhas: string[] }> = [];
+    for (const dono of SHOPKEEPERS) {
+      const id = `npc:${keeperId(dono.place)}`;
+      const a = this.world.get(id);
+      if (!a || !this.views.has(id)) continue;
+      if (Math.abs(a.pos.x - heroi.x) + Math.abs(a.pos.y - heroi.y) > CHATTER_RANGE) continue;
+      perto.push({ id, linhas: dono.chatter });
+    }
+    const escolhido = perto[Math.floor(Math.random() * perto.length)];
+    if (!escolhido || !escolhido.linhas.length) return;
+    const v = this.views.get(escolhido.id)!;
+    const fala = escolhido.linhas[Math.floor(Math.random() * escolhido.linhas.length)]!;
+    v.bubble = { sprite: this.makeBubble(fala), until: time + CHATTER_HOLD };
+  }
+
+  /**
+   * Plaquinha de fala com o texto quebrado em até três linhas. Mesma fonte e mesmo contorno do rótulo de nome,
+   * para não parecer janela de outro jogo colada por cima.
+   */
+  private makeBubble(text: string): THREE.Sprite {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 192;
+    const ctx = c.getContext('2d')!;
+    const font = '34px "Jersey 15", system-ui, sans-serif';
+    const paint = () => {
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.font = font;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      // Quebra por largura: a fonte só mede certo depois de carregada, por isso o redesenho mais abaixo.
+      const linhas: string[] = [];
+      let atual = '';
+      for (const palavra of text.split(' ')) {
+        const tenta = atual ? `${atual} ${palavra}` : palavra;
+        if (ctx.measureText(tenta).width > 460 && atual) {
+          linhas.push(atual);
+          atual = palavra;
+        } else atual = tenta;
+        if (linhas.length === 3) break;
+      }
+      if (atual && linhas.length < 3) linhas.push(atual);
+      const alturaLinha = 40;
+      const topo = 96 - ((linhas.length - 1) * alturaLinha) / 2;
+      ctx.lineWidth = 10;
+      ctx.lineJoin = 'round';
+      for (const [i, linha] of linhas.entries()) {
+        ctx.strokeStyle = 'rgba(20,12,6,.92)';
+        ctx.strokeText(linha, 256, topo + i * alturaLinha);
+        ctx.fillStyle = '#f6e3a1';
+        ctx.fillText(linha, 256, topo + i * alturaLinha);
+      }
+    };
+    paint();
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    document.fonts?.load(font).then(() => { paint(); t.needsUpdate = true; }).catch(() => undefined);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false }));
+    sp.scale.set(3.4, 1.28, 1);
+    sp.renderOrder = 11;
+    this.scene.add(sp);
+    return sp;
   }
 
   private makeLabel(text: string, big = false): THREE.Sprite {
@@ -912,13 +1059,22 @@ export class Village3D {
       const x = p.x + 0.5;
       const z = p.y + 0.5;
       const size = v.size;
-      const bob = v.sheet === 'mob' ? Math.abs(Math.sin(time * 3 + x)) * 0.06 : 0;
-      v.mesh.position.set(x, size / 2 + v.lift + bob, z);
-      v.shadow.position.set(x, 0.02, z + 0.05);
       // Entre uma casa e a próxima o passo chega a 1 por um instante: com folga de 0,1 s o pé não pisca no meio
       // de uma caminhada contínua
       if (a.progress < 1) this.movedAt.set(id, time);
-      const moving = time - (this.movedAt.get(id) ?? -9) < 0.1;
+      const walking = time - (this.movedAt.get(id) ?? -9) < 0.1;
+      // Parado, cada um respira no compasso do seu (classe ou arquétipo, os mesmos de animStyle.ts usados na
+      // arena). Na vila não dá para separar o tronco do sprite, então o corpo inteiro sobe um TEXEL exato —
+      // fração de pixel aqui faria o sprite cintilar, porque a textura é nearest.
+      const st = v.classId ? CLASS_STYLE[v.classId] : v.arch ? MONSTER_STYLE[v.arch] : null;
+      const texel = size / (v.sheet === 'lpc' ? 64 : v.sheet === 'mob' ? 24 : 32);
+      // Chamado adormecido ("zZ") respira na metade do ritmo: está dormindo.
+      const pace = v.asleep ? 0.45 : 1;
+      const breath = !walking && st ? breathAt(time * 1000 * pace, st, x) * texel : 0;
+      const bob = v.sheet === 'mob' && !st ? Math.abs(Math.sin(time * 3 + x)) * 0.06 : 0;
+      v.mesh.position.set(x, size / 2 + v.lift + bob + breath, z);
+      v.shadow.position.set(x, 0.02, z + 0.05);
+      const moving = walking;
       // Passos do herói na vila
       if (id === PLAYER && moving) {
         this.stepT -= this.frameDt;
@@ -934,16 +1090,27 @@ export class Village3D {
         let row = LPC_ROW[a.facing];
         let col = 0;
         if (id === PLAYER && time < this.castUntil) {
+          // Conjurar na vila: o mesmo gesto que a classe usa na arena (animStyle.CLASS_STYLE), com o ritmo dela
           row += 4;
-          col = Math.min(6, Math.floor((1 - (this.castUntil - time) / CAST_TIME) * 7));
+          const cast = v.classId ? CLASS_STYLE[v.classId] : null;
+          const prog = 1 - (this.castUntil - time) / CAST_TIME;
+          if (cast) {
+            const e = easePhase(prog, 0.5, cast.castWindup, cast.castFollow);
+            col = cast.cast.seq[Math.min(cast.cast.seq.length - 1, Math.floor(e * cast.cast.seq.length))]!;
+          } else col = Math.min(6, Math.floor(prog * 7));
         } else if (moving) col = 1 + (Math.floor((this.walkPhase.get(id) ?? 0) * 8) % 8);
         v.texture.offset.set(col / LPC_COLS, 1 - (row + 1) / LPC_ROWS);
       } else {
         const col = moving ? WALK_CYCLE[Math.floor(a.progress * 4) % 4]! : 1;
         v.texture.offset.set(col / 3, 1 - (ROW[a.facing] + 1) / 4);
       }
-      if (moving) this.walkPhase.set(id, ((this.walkPhase.get(id) ?? 0) + this.frameDt * a.speed / 2) % 1);
+      // Passo: cada classe anda com a cadência da sua arma favorita (WEAPON_STYLE.stride = casas por quadro).
+      // Oito quadros no ciclo, então o ciclo inteiro cobre 8 × stride casas — a mesma conta da arena.
+      const stride = v.classId ? WEAPON_STYLE[favoriteWeapon(v.classId)].stride : 0.25;
+      if (moving) this.walkPhase.set(id, ((this.walkPhase.get(id) ?? 0) + (this.frameDt * a.speed) / (8 * stride)) % 1);
       v.label?.position.set(x, size * (v.sheet === 'lpc' ? 0.86 : 1) + 0.3 + (v.labelLift ?? 0), z);
+      // O balão fica acima do rótulo, para não cobrir o nome de quem está falando.
+      v.bubble?.sprite.position.set(x, size * (v.sheet === 'lpc' ? 0.86 : 1) + 1.05 + (v.labelLift ?? 0), z);
     }
   }
 
@@ -995,6 +1162,21 @@ export class Village3D {
     });
   }
 
+  /**
+   * Casa livre ao lado da porta para o dono do lugar ficar.
+   *
+   * Na diagonal primeiro, de propósito: em cima da porta ele tamparia o alvo da interação, e bem na frente
+   * ele fecharia o único caminho de entrada. Só cai nas casas retas se nenhuma diagonal servir.
+   */
+  private keeperSpot(porta: Pos): Pos | null {
+    const perto = [
+      { x: porta.x + 1, y: porta.y + 1 }, { x: porta.x - 1, y: porta.y + 1 },
+      { x: porta.x + 1, y: porta.y - 1 }, { x: porta.x - 1, y: porta.y - 1 },
+      { x: porta.x + 1, y: porta.y }, { x: porta.x - 1, y: porta.y },
+    ];
+    return perto.find((p) => this.world.isFree(p)) ?? null;
+  }
+
   private toInteract(t: Target | null): InteractTarget | null {
     if (!t) return null;
     if (t.kind === 'place') return { kind: 'place', id: t.id as never };
@@ -1012,7 +1194,10 @@ export class Village3D {
   private hintFor(t: InteractTarget | null): string | null {
     if (!t) return null;
     if (t.kind === 'place') return this.data.map.places.find((p) => p.id === t.id)?.action ?? null;
-    if (t.kind === 'npc') return `Falar com ${this.data.npcs.find((n) => n.id === t.id)?.name ?? 'colega'}`;
+    if (t.kind === 'npc') {
+      const dono = keeperFromId(t.id);
+      return `Falar com ${dono ? dono.name : (this.data.npcs.find((n) => n.id === t.id)?.name ?? 'colega')}`;
+    }
     const m = this.data.mobs.find((x) => x.id === t.id);
     if (!m) return 'Monstro';
     return m.state === 'aberto' ? `Chamado em andamento: ${m.title}` : `Derrotar chamado: ${m.title} (+${m.xp ?? 0} XP)`;
@@ -1073,6 +1258,7 @@ export class Village3D {
       this.applyDaylight(daylightAt(nowHours()));
     }
     this.syncActors(time);
+    this.chatter(time);
     for (const f of [...this.animated]) f(time, dt);
 
     // Câmera: segue o herói com suavidade, em ângulo de diorama.
@@ -1081,7 +1267,7 @@ export class Village3D {
     // Perto da borda sul a câmera para antes: a fileira de árvores da frente não cobre o herói
     const goal = new THREE.Vector3(THREE.MathUtils.clamp(p.x + 0.5, 6, width - 6), 0, THREE.MathUtils.clamp(p.y + 0.5, 4, height - 6));
     this.camTarget.lerp(goal, 1 - Math.pow(0.0015, dt));
-    const dist = this.camera.aspect < 1 ? 26 : 20;
+    const dist = camDist(this.camera.aspect);
     this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(PITCH) * dist, this.camTarget.z + Math.cos(PITCH) * dist);
     this.camera.lookAt(this.camTarget.x, 0.6, this.camTarget.z);
 
