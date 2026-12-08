@@ -81,6 +81,32 @@ export const RaidMsg = z.discriminatedUnion('t', [
 ]);
 export type RaidMsg = z.infer<typeof RaidMsg>;
 
+const pct = (dmg: Record<string, number>, who: string) => {
+  const total = Object.values(dmg).reduce((a, b) => a + b, 0);
+  return total > 0 ? Math.round(((dmg[who] ?? 0) / total) * 100) : 0;
+};
+
+/**
+ * Divide o XP do chamado pelo dano de cada um (T103). Soma exata (sobras vão para as maiores frações); o dono leva
+ * pelo menos 1 (a linha dele marca o chamado como coletado). Sem dano registrado, tudo vai para o dono.
+ */
+export function splitXp(total: number, owner: string, dmg: Record<string, number>): Record<string, number> {
+  const entries = Object.entries(dmg).filter(([, d]) => d > 0);
+  const sum = entries.reduce((a, [, d]) => a + d, 0);
+  if (total <= 0) return { [owner]: 0 };
+  if (sum <= 0) return { [owner]: total };
+  const raw = entries.map(([who, d]) => ({ who, v: (total * d) / sum }));
+  const out: Record<string, number> = Object.fromEntries(raw.map((x) => [x.who, Math.floor(x.v)]));
+  let left = total - Object.values(out).reduce((a, b) => a + b, 0);
+  for (const x of [...raw].sort((a, b) => (b.v % 1) - (a.v % 1))) { if (left <= 0) break; out[x.who]! += 1; left -= 1; }
+  if (!out[owner]) {
+    const top = Object.keys(out).filter((k) => k !== owner).sort((a, b) => out[b]! - out[a]!)[0];
+    if (top && out[top]! > 1) out[top]! -= 1;
+    out[owner] = 1;
+  }
+  return Object.fromEntries(Object.entries(out).filter(([k, v]) => v > 0 || k === owner));
+}
+
 export class RaidManager {
   private raids = new Map<string, Raid>();
   private byMember = new Map<string, string>();
@@ -222,20 +248,43 @@ export class RaidManager {
     this.toMembers(r, { t: 'raidHp', ticketId, hp: m.hp, maxHp: m.maxHp, by: who, amount: dealt });
     if (m.hp > 0) return;
     m.dead = true;
-    const xp = await this.awardOwner(r.host, m);
-    this.toMembers(r, { t: 'raidKill', ticketId, by: who, owner: r.host, xp, difficulty: m.difficulty, dmg: Object.fromEntries(r.damage.get(m.ticketId) ?? []) });
+    const dmg = Object.fromEntries(r.damage.get(m.ticketId) ?? []);
+    const shares = await this.awardSplit(r.host, m, dmg).catch(() => ({} as Record<string, number>));
+    this.toMembers(r, { t: 'raidKill', ticketId, by: who, owner: r.host, xp: shares[r.host] ?? 0, shares, difficulty: m.difficulty, dmg });
     if (r.monsters.every((x) => x.dead)) this.close(r, 'won');
   }
 
-  /** XP do chamado para o dono, uma única vez (mesma chave da coleta normal: nunca duplica). */
-  private async awardOwner(owner: string, m: RaidMonster): Promise<number> {
-    const ins = await this.db.query(
-      `insert into xp_ledger (id, character_id, source_type, source_id, amount, reason, approved_by)
-       select $1, $2, 'QUEST', $3, $4, $5, 'grti'
-       where exists (select 1 from tickets where ticket_id = $6 and character_id = $2 and status = 'CLOSED')
-       on conflict (character_id, source_type, source_id) do nothing`,
-      [`xp_${owner}::QUEST::${m.questId}`, owner, m.questId, m.xp, `Monstro do chamado derrotado em raid: ${m.title} (${m.points} pts)`, m.ticketId]);
-    return ins.rowCount ? m.xp : 0;
+  /**
+   * XP do chamado dividido pelo dano (T103): cada um leva a sua parte, uma única vez. A linha do dono usa a mesma
+   * chave da coleta normal (marca o chamado como coletado); a de quem ajudou usa `raid:<chamado>`. Tudo numa transação.
+   */
+  private async awardSplit(owner: string, m: RaidMonster, dmg: Record<string, number>): Promise<Record<string, number>> {
+    const shares = splitXp(m.xp, owner, dmg);
+    const c = await this.db.connect();
+    try {
+      await c.query('begin');
+      const ins = await c.query(
+        `insert into xp_ledger (id, character_id, source_type, source_id, amount, reason, approved_by)
+         select $1, $2, 'QUEST', $3, $4, $5, 'grti'
+         where exists (select 1 from tickets where ticket_id = $6 and character_id = $2 and status = 'CLOSED')
+         on conflict (character_id, source_type, source_id) do nothing`,
+        [`xp_${owner}::QUEST::${m.questId}`, owner, m.questId, shares[owner]!, `Monstro do chamado derrotado em raid: ${m.title} (${m.points} pts, ${pct(dmg, owner)}% do dano)`, m.ticketId]);
+      if (!ins.rowCount) { await c.query('rollback'); return {}; }                 // já coletado: ninguém ganha de novo
+      for (const [who, amount] of Object.entries(shares)) {
+        if (who === owner || amount <= 0) continue;
+        await c.query(
+          `insert into xp_ledger (id, character_id, source_type, source_id, amount, reason, approved_by)
+           values ($1, $2, 'QUEST', $3, $4, $5, 'grti') on conflict (character_id, source_type, source_id) do nothing`,
+          [`xp_${who}::QUEST::raid:${m.ticketId}`, who, `raid:${m.ticketId}`, amount, `Raid: ajudou a derrotar ${m.title} (${m.points} pts, ${pct(dmg, who)}% do dano)`]);
+      }
+      await c.query('commit');
+      return shares;
+    } catch (e) {
+      await c.query('rollback').catch(() => undefined);
+      throw e;
+    } finally {
+      c.release();
+    }
   }
 
   private close(r: Raid, result: 'won' | 'cancelled' | 'abandoned') {

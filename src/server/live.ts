@@ -19,7 +19,7 @@ export type RaidMonster = { ticketId: string; questId: string; title: string; re
 export type RaidInfo = { raidId: string; host: string; leader?: string; state: 'lobby' | 'fight' | 'done'; members: string[]; monsters: RaidMonster[] };
 export type RaidEvent =
   | { t: 'raidHp'; ticketId: string; hp: number; maxHp: number; by: string; amount?: number }
-  | { t: 'raidKill'; ticketId: string; by: string; owner: string; xp: number; difficulty?: RaidMonster['difficulty']; dmg?: Record<string, number> }
+  | { t: 'raidKill'; ticketId: string; by: string; owner: string; xp: number; shares?: Record<string, number>; difficulty?: RaidMonster['difficulty']; dmg?: Record<string, number> }
   | { t: 'raidMobs'; mobs: { id: string; x: number; y: number; a: boolean }[] }
   | { t: 'raidAtk'; id: string; atk: EnemyAttack }
   | { t: 'raidLeader'; id: string }
