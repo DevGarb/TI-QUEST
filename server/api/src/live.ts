@@ -14,10 +14,11 @@ import { RaidManager, RaidMsg } from './raid.js';
  */
 type Facing = 'up' | 'down' | 'left' | 'right';
 export type LivePos = { x: number; y: number; f: Facing };
-type Peer = { socket: WebSocket; characterId: string; pos: LivePos; window: number[] };
+/** `away`: conectado, mas fora da vila (no painel): não aparece para os outros. */
+type Peer = { socket: WebSocket; characterId: string; pos: LivePos; window: number[]; away: boolean };
 
 const Pos = z.object({ x: z.number().int().min(0).max(500), y: z.number().int().min(0).max(500), f: z.enum(['up', 'down', 'left', 'right']) });
-const Hello = z.object({ t: z.literal('hello'), token: z.string().min(1).max(4096), pos: Pos.optional() });
+const Hello = z.object({ t: z.literal('hello'), token: z.string().min(1).max(4096), pos: Pos.optional(), session: z.string().max(64).optional(), away: z.boolean().optional() });
 const Move = z.object({ t: z.literal('pos') }).merge(Pos);
 
 /** Limite de mensagens por segundo de cada jogador (um passo por casa já fica bem abaixo disso). */
@@ -27,6 +28,8 @@ const PING_MS = 25_000;                                                 // o Clo
 
 export class LiveHub {
   private peers = new Map<string, Peer>();
+  /** Sessão (aba/computador) que está valendo para cada herói: a última que entrou. As outras não salvam. */
+  private sessions = new Map<string, string>();
   private watchers = new Set<WebSocket>();                              // Mestre sem herói: vê, mas não aparece
   private maintenanceAt: number | null = null;
   private pinger: NodeJS.Timeout;
@@ -51,7 +54,7 @@ export class LiveHub {
   }
 
   get online() {
-    return [...this.peers.values()].map((p) => ({ id: p.characterId, ...p.pos }));
+    return [...this.peers.values()].filter((p) => !p.away).map((p) => ({ id: p.characterId, ...p.pos }));
   }
 
   /** Nova conexão: espera o `hello` com o token do GRTI antes de entrar na vila. */
@@ -70,7 +73,7 @@ export class LiveHub {
         const h = Hello.safeParse(msg);
         if (!h.success) return socket.close(4002, 'mensagem inválida');
         pending = true;
-        void this.join(socket, h.data.token, h.data.pos).then((r) => {
+        void this.join(socket, h.data.token, h.data.pos, h.data.session, h.data.away).then((r) => {
           pending = false;
           clearTimeout(timer);
           if (r === 'denied') return socket.close(4003, 'não autorizado');
@@ -96,10 +99,19 @@ export class LiveHub {
         if (rm.success) void this.raids.handle(joined.characterId, rm.data);
         return;
       }
+      // Saiu da vila para o painel (ou voltou): some/aparece para os outros, sem desligar.
+      if (kind === 'away' || kind === 'back') {
+        const away = kind === 'away';
+        if (joined.away === away) return;
+        joined.away = away;
+        if (away) this.broadcast({ t: 'leave', id: joined.characterId }, joined.characterId);
+        else this.broadcast({ t: 'join', id: joined.characterId, ...joined.pos }, joined.characterId);
+        return;
+      }
       const m = Move.safeParse(msg);
       if (!m.success) return;
       joined.pos = { x: m.data.x, y: m.data.y, f: m.data.f };
-      this.broadcast({ t: 'pos', id: joined.characterId, ...joined.pos }, joined.characterId);
+      if (!joined.away) this.broadcast({ t: 'pos', id: joined.characterId, ...joined.pos }, joined.characterId);
     });
 
     socket.on('close', () => {
@@ -113,7 +125,7 @@ export class LiveHub {
     });
   }
 
-  private async join(socket: WebSocket, token: string, pos?: LivePos): Promise<Peer | 'watcher' | 'denied'> {
+  private async join(socket: WebSocket, token: string, pos?: LivePos, session?: string, away = false): Promise<Peer | 'watcher' | 'denied'> {
     const actor = await this.auth.verify(token).catch(() => null);
     if (!actor) return 'denied';
     const me = await characterOf(this.db, actor.userId);
@@ -130,11 +142,18 @@ export class LiveHub {
     // Mesmo herói em outra aba: a aba nova assume, a antiga sai.
     const old = this.peers.get(me);
     if (old) old.socket.close(4004, 'aberto em outra aba');
-    const peer: Peer = { socket, characterId: me, pos: pos ?? { x: 0, y: 0, f: 'down' }, window: [] };
+    if (session) this.sessions.set(me, session);
+    const peer: Peer = { socket, characterId: me, pos: pos ?? { x: 0, y: 0, f: 'down' }, window: [], away };
     this.peers.set(me, peer);
     welcome(me);
-    this.broadcast({ t: 'join', id: me, ...peer.pos }, me);
+    if (old && !old.away) this.broadcast({ t: 'leave', id: me }, me);
+    if (!away) this.broadcast({ t: 'join', id: me, ...peer.pos }, me);
     return peer;
+  }
+
+  /** A sessão que vale para o herói agora (a última aba/computador que entrou). */
+  activeSession(characterId: string): string | undefined {
+    return this.sessions.get(characterId);
   }
 
   /** Aviso de atualização: todo mundo vê a contagem regressiva; quem entrar depois também. */

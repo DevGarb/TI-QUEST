@@ -1,4 +1,5 @@
 import { useGame } from '../store/gameStore';
+import { isKicked } from './session';
 import { api, ApiError } from './api';
 import { accessToken } from './auth';
 import { API_BASE } from './config';
@@ -136,6 +137,7 @@ export async function flushSave() {
 
 async function pushSave() {
   saveTimer = null;
+  if (isKicked()) return;                                              // outro computador assumiu o herói: este não salva por cima
   const id = me?.characterId;
   if (!id) return;
   const s = useGame.getState() as unknown as Record<string, unknown>;

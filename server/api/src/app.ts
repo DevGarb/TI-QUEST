@@ -146,8 +146,12 @@ export async function buildApp(deps: Deps) {
     const a = needUser(req);
     const body = parse(z.record(z.unknown()), req.body);
     const next = Object.fromEntries(SAVE_KEYS.filter((k) => k in body).map((k) => [k, body[k]]));
+    const session = String(req.headers['x-tiquest-session'] ?? '');
     return tx(async (c) => {
       const me = await myCharacter(a, c);
+      // Um herói, um computador: se o mesmo login foi aberto em outro lugar, só a última sessão salva.
+      const active = deps.live?.activeSession(me);
+      if (session && active && session !== active) throw new HttpError(409, 'seu herói está aberto em outro computador');
       await c.query(`insert into saves (character_id, data) values ($1, '{}') on conflict do nothing`, [me]);
       await c.query('insert into progress (character_id) values ($1) on conflict do nothing', [me]);
       const { rows: [s] } = await c.query(`select data, value_credit, material_credit, extract(epoch from (now() - checked_at)) as secs from saves where character_id = $1 for update`, [me]);

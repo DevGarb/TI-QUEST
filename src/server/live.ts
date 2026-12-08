@@ -3,6 +3,7 @@ import { gameBus, type LiveSpot } from '../game/bus';
 import { accessToken } from './auth';
 import { API_BASE } from './config';
 import { flushSave } from './sync';
+import { isKicked, markKicked, onKicked, SESSION_ID } from './session';
 import type { EnemyAttack, GhostShot, GhostZone } from '../domain/arena';
 import type { Character } from '../domain/types';
 import { useGame } from '../store/gameStore';
@@ -71,6 +72,10 @@ let sentAt = 0;
 let queued: ReturnType<typeof setTimeout> | null = null;
 let retry = 1000;
 let started = false;
+/** O herói está na vila (tela do jogo)? Fora dela (painel, login), não aparece para os outros. */
+let inVillage = false;
+let offMoved: (() => void) | null = null;
+onKicked(() => { useLive.setState({ elsewhere: true }); ws?.close(1000, 'outra sessão'); });
 
 const liveUrl = () => {
   const base = API_BASE || `${location.protocol}//${location.host}`;
@@ -111,7 +116,7 @@ async function connect() {
   ws.onopen = () => {
     retry = 1000;
     useLive.setState({ connected: true });
-    send({ t: 'hello', token, ...(last ? { pos: last } : {}) });
+    send({ t: 'hello', token, session: SESSION_ID, away: !inVillage, ...(last ? { pos: last } : {}) });
   };
   ws.onmessage = (ev) => {
     let m: Record<string, unknown> & { t: string };
@@ -159,7 +164,8 @@ async function connect() {
   ws.onclose = (ev) => {
     ws = null;
     useLive.setState({ connected: false, online: {}, invites: {} });
-    if (ev.code === 4004) return useLive.setState({ elsewhere: true });   // outra aba assumiu
+    if (ev.code === 4004) { markKicked(); return useLive.setState({ elsewhere: true }); }   // outro computador/aba assumiu
+    if (!started || isKicked()) return;                                  // saiu do jogo ou outra sessão assumiu: não reconecta
     // Recusado (herói ainda sendo criado, token renovando): tenta de novo com calma.
     if (ev.code === 4003) retry = Math.max(retry, 5000);
     setTimeout(() => void connect(), retry);
@@ -167,10 +173,25 @@ async function connect() {
   };
 }
 
+/** Entrou ou saiu da tela do jogo (T106): no painel o herói some da vila dos outros, sem desligar. */
+export function setInVillage(here: boolean) {
+  inVillage = here;
+  send({ t: here ? 'back' : 'away' });
+}
+
+/** Sair do jogo: salva, desliga a vila (o herói some na hora para os outros). */
+export function stopLive() {
+  inVillage = false;
+  started = false;
+  offMoved?.();
+  offMoved = null;
+  ws?.close(1000, 'saiu');
+}
+
 /** Liga a vila ao vivo (uma vez, depois do login e com herói criado, ou para o Mestre). */
 export function startLive() {
   if (started) return;
   started = true;
-  gameBus.on('heroMoved', sendPos);
+  offMoved = gameBus.on('heroMoved', sendPos);
   void connect();
 }

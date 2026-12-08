@@ -611,6 +611,46 @@ describe('atributos do zero e ponto de atributo na caça (T105)', () => {
   });
 });
 
+describe('um herói, um computador e sumir da vila no painel (T106)', () => {
+  type Msg = Record<string, unknown> & { t: string };
+  const connect = async (token: string, extra: object = {}) => {
+    const ws = await app.injectWS('/api/live');
+    const inbox: Msg[] = [];
+    const closed: { code?: number } = {};
+    ws.on('message', (d: Buffer) => inbox.push(JSON.parse(String(d))));
+    ws.on('close', (code: number) => { closed.code = code; });
+    ws.send(JSON.stringify({ t: 'hello', token, pos: { x: 10, y: 10, f: 'down' }, ...extra }));
+    return { ws, inbox, closed, send: (m: object) => ws.send(JSON.stringify(m)), last: (t: string) => [...inbox].reverse().find((m) => m.t === t) };
+  };
+  const until = async (fn: () => boolean) => { for (let i = 0; i < 80 && !fn(); i++) await new Promise((r) => setTimeout(r, 25)); };
+  const save = (session: string) => app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_fel', 'content-type': 'application/json', 'x-tiquest-session': session }, payload: JSON.stringify({ rewardDays: {} }) });
+
+  it('o mesmo login em outro computador: o antigo é derrubado e não salva mais por cima', async () => {
+    const a = await connect('tok_fel', { session: 'pc-a' });
+    await until(() => !!a.last('welcome'));
+    expect((await save('pc-a')).statusCode).toBe(200);
+    const b = await connect('tok_fel', { session: 'pc-b' });
+    await until(() => !!b.last('welcome') && a.closed.code !== undefined);
+    expect(a.closed.code).toBe(4004);
+    expect((await save('pc-a')).statusCode).toBe(409);                        // o computador antigo não atropela o novo
+    expect((await save('pc-b')).statusCode).toBe(200);
+    b.ws.terminate();
+  });
+
+  it('foi para o painel: some da vila dos outros; voltou: aparece de novo', async () => {
+    const isa = await connect('tok_isa', { session: 'isa-1' });
+    const fel = await connect('tok_fel', { session: 'fel-1', away: true });   // entrou direto no painel
+    await until(() => !!isa.last('welcome') && !!fel.last('welcome'));
+    expect(isa.inbox.some((m) => m.t === 'join' && m.id === 'char_felipe')).toBe(false);
+    fel.send({ t: 'back' });
+    await until(() => isa.inbox.some((m) => m.t === 'join' && m.id === 'char_felipe'));
+    fel.send({ t: 'away' });
+    await until(() => isa.inbox.some((m) => m.t === 'leave' && m.id === 'char_felipe'));
+    expect(isa.inbox.some((m) => m.t === 'leave' && m.id === 'char_felipe')).toBe(true);
+    isa.ws.terminate(); fel.ws.terminate();
+  });
+});
+
 describe('XP da raid dividido pelo dano (T103)', () => {
   it('proporcional, soma exata e o dono com pelo menos 1', async () => {
     const { splitXp } = await import('../src/raid');
