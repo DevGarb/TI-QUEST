@@ -24,6 +24,10 @@ export type RaidEvent =
   | { t: 'raidMobs'; mobs: { id: string; x: number; y: number; a: boolean }[] }
   | { t: 'raidAtk'; id: string; atk: EnemyAttack }
   | { t: 'raidLeader'; id: string }
+  /** Voltou a conexão no meio da luta (T107): vida atual dos monstros e quem comanda. */
+  | { t: 'raidResume'; raid: RaidInfo }
+  /** Voltou a conexão, mas a raid já acabou ou a pessoa ficou fora tempo demais. */
+  | { t: 'raidMissing' }
   | { t: 'raidFx'; id: string; fx: Record<string, unknown>[]; pr: GhostShot[]; zn: GhostZone[] }
   | { t: 'raidPos'; id: string; x: number; y: number }
   | { t: 'raidEnd'; raidId: string; result: 'won' | 'cancelled' | 'abandoned' };
@@ -55,6 +59,8 @@ export const raidActions = {
   join: (raidId: string) => { useLive.setState({ raidError: null }); send({ t: 'raidJoin', raidId }); },
   leave: () => { send({ t: 'raidLeave' }); useLive.setState({ raid: null }); },
   start: () => send({ t: 'raidStart' }),
+  /** Ainda estou na raid? (depois de a conexão voltar) */
+  sync: () => send({ t: 'raidSync' }),
   hit: (ticketId: string, amount: number) => send({ t: 'raidHit', ticketId, amount: Math.max(1, Math.min(2000, Math.round(amount))) }),
   /** Só o dono: onde estão os monstros e que golpe começaram (os aliados repetem). */
   mobs: (mobs: { id: string; x: number; y: number; a: boolean }[]) => send({ t: 'raidMobs', mobs }),
@@ -129,6 +135,8 @@ async function connect() {
       const invites: Record<string, RaidInfo> = {};
       for (const r of (m.raids as RaidInfo[]) ?? []) if (r.host !== m.you) invites[r.raidId] = r;
       useLive.setState({ online, invites, maintenanceAt: typeof m.maintenance === 'number' ? Date.now() + m.maintenance * 1000 : null });
+      // Conexão voltou no meio de uma raid (T107): pergunta se ainda está nela (o servidor guarda o lugar por 30 s).
+      if (useLive.getState().raid?.state === 'fight') send({ t: 'raidSync' });
     } else if (m.t === 'join' || m.t === 'pos') {
       const p = { id: String(m.id), x: Number(m.x), y: Number(m.y), f: m.f as LiveSpot['f'] };
       useLive.setState((s) => ({ online: { ...s.online, [p.id]: p } }));
@@ -154,8 +162,9 @@ async function connect() {
       useLive.setState((s) => { const invites = { ...s.invites }; delete invites[r.raidId]; return { raid: r, invites }; });
     } else if (m.t === 'raidError') {
       useLive.setState({ raidError: String(m.error) });
-    } else if (m.t === 'raidHp' || m.t === 'raidKill' || m.t === 'raidPos' || m.t === 'raidEnd' || m.t === 'raidMobs' || m.t === 'raidAtk' || m.t === 'raidLeader' || m.t === 'raidFx') {
-      if (m.t === 'raidEnd') useLive.setState({ raid: null });
+    } else if (m.t === 'raidHp' || m.t === 'raidKill' || m.t === 'raidPos' || m.t === 'raidEnd' || m.t === 'raidMobs' || m.t === 'raidAtk' || m.t === 'raidLeader' || m.t === 'raidFx' || m.t === 'raidResume' || m.t === 'raidMissing') {
+      if (m.t === 'raidEnd' || m.t === 'raidMissing') useLive.setState({ raid: null });
+      if (m.t === 'raidResume') useLive.setState({ raid: m.raid as RaidInfo });
       raidListeners.forEach((fn) => fn(m as unknown as RaidEvent));
     } else if (m.t === 'maintenance') {
       useLive.setState({ maintenanceAt: Date.now() + Number(m.seconds) * 1000 });

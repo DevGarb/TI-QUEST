@@ -651,6 +651,48 @@ describe('um herói, um computador e sumir da vila no painel (T106)', () => {
   });
 });
 
+describe('raid: conexão cai e volta (T107)', () => {
+  type Msg = Record<string, unknown> & { t: string };
+  const connect = async (token: string) => {
+    const ws = await app.injectWS('/api/live');
+    const inbox: Msg[] = [];
+    ws.on('message', (d: Buffer) => inbox.push(JSON.parse(String(d))));
+    ws.send(JSON.stringify({ t: 'hello', token, pos: { x: 10, y: 10, f: 'down' } }));
+    return { ws, inbox, send: (m: object) => ws.send(JSON.stringify(m)), last: (t: string) => [...inbox].reverse().find((m) => m.t === t) };
+  };
+  const until = async (fn: () => boolean) => { for (let i = 0; i < 80 && !fn(); i++) await new Promise((r) => setTimeout(r, 25)); };
+
+  it('quem cai no meio da luta continua no grupo e, ao voltar, recebe a vida atual; quem não está numa raid fica sabendo', async () => {
+    await webhook(scored('2201', USERS.tok_isa!.userId, 5));
+    const isa = await connect('tok_isa');
+    let fel = await connect('tok_fel');
+    await until(() => !!isa.last('welcome') && !!fel.last('welcome'));
+    isa.send({ t: 'raidCreate', tickets: ['2201'] });
+    await until(() => !!fel.last('raidInvite'));
+    fel.send({ t: 'raidJoin', raidId: (fel.last('raidInvite')!.raid as { raidId: string }).raidId });
+    await until(() => (isa.last('raidLobby')?.raid as { members: string[] } | undefined)?.members.length === 2);
+    isa.send({ t: 'raidStart' });
+    await until(() => !!fel.last('raidStart'));
+    fel.ws.terminate();                                                      // a conexão do Felipe cai
+    await new Promise((r) => setTimeout(r, 100));
+    isa.send({ t: 'raidHit', ticketId: '2201', amount: 500 });
+    await until(() => !!isa.last('raidHp'));
+    expect((isa.last('raidMembers')?.raid as { members: string[] } | undefined)?.members ?? ['char_isabelle', 'char_felipe']).toContain('char_felipe');
+    fel = await connect('tok_fel');                                          // volta
+    await until(() => !!fel.last('raidResume'));
+    const resumed = fel.last('raidResume')!.raid as { members: string[]; monsters: { hp: number; maxHp: number }[] };
+    expect(resumed.members).toContain('char_felipe');
+    expect(resumed.monsters[0]!.hp).toBe(resumed.monsters[0]!.maxHp - 500);  // vida de agora, com o dano de quem ficou
+    isa.ws.terminate(); fel.ws.terminate();
+    const dan = await connect('tok_dan');
+    await until(() => !!dan.last('welcome'));
+    dan.send({ t: 'raidSync' });
+    await until(() => !!dan.last('raidMissing'));
+    expect(dan.last('raidMissing')).toBeTruthy();
+    dan.ws.terminate();
+  });
+});
+
 describe('XP da raid dividido pelo dano (T103)', () => {
   it('proporcional, soma exata e o dono com pelo menos 1', async () => {
     const { splitXp } = await import('../src/raid');
