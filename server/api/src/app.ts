@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { Actor, AuthVerifier } from './auth.js';
 import type { Config } from './config.js';
 import type { Db } from './db.js';
-import { autoScore, CLASSES, HUNT_RULES, LIMITS, levelFromXp, monthPoints, PASS_SCORE, RARITY_ORDER, weaponRewardOf, xpFromPoints, type Exam, type Question, type Quest } from './domain.js';
+import { ATTR_HUNT_RULES, autoScore, CLASSES, HUNT_RULES, LIMITS, levelFromXp, monthPoints, PASS_SCORE, RARITY_ORDER, weaponRewardOf, xpFromPoints, type Exam, type Question, type Quest } from './domain.js';
 import { attrEarnedOf, sanitizeSave } from './antiabuse.js';
 import { GrtiEvent, ingestGrtiEvent, verifySignature } from './grti.js';
 import type { RealtimeHub } from './realtime.js';
@@ -151,7 +151,7 @@ export async function buildApp(deps: Deps) {
       await c.query(`insert into saves (character_id, data) values ($1, '{}') on conflict do nothing`, [me]);
       await c.query('insert into progress (character_id) values ($1) on conflict do nothing', [me]);
       const { rows: [s] } = await c.query(`select data, value_credit, material_credit, extract(epoch from (now() - checked_at)) as secs from saves where character_id = $1 for update`, [me]);
-      const { rows: [p] } = await c.query('select hunt_total, skill_baseline from progress where character_id = $1 for update', [me]);
+      const { rows: [p] } = await c.query('select hunt_total, skill_baseline, attr_total from progress where character_id = $1 for update', [me]);
       const months = Number((await c.query(`select coalesce(sum(points), 0) as n from month_grants where character_id = $1 and claimed_at is not null`, [me])).rows[0].n);
       const marcos = Number((await c.query(`select count(*) as n from pdi_milestones where character_id = $1 and data->>'status' = 'CONCLUIDO'`, [me])).rows[0].n);
       const xp = Number((await c.query('select coalesce(sum(amount), 0) as n from xp_ledger where character_id = $1', [me])).rows[0].n);
@@ -161,7 +161,7 @@ export async function buildApp(deps: Deps) {
       const r = sanitizeSave({
         cid: me, prev: s.data as Record<string, unknown>, next, elapsedMin: s.secs === null ? 1e6 : Number(s.secs) / 60,
         valueCredit: s.value_credit === null ? null : Number(s.value_credit), materialCredit: s.material_credit === null ? null : Number(s.material_credit),
-        attrEarned: attrEarnedOf(months, marcos, levelFromXp(xp)), weaponTier, huntTotal: p.hunt_total, skillBaseline: p.skill_baseline,
+        attrEarned: attrEarnedOf(months, marcos, levelFromXp(xp)) + p.attr_total, attrHunt: p.attr_total, weaponTier, huntTotal: p.hunt_total, skillBaseline: p.skill_baseline,
       });
       const merged = { ...(s.data as Record<string, unknown>), ...r.data };
       await c.query('update saves set data = $2, value_credit = $3, material_credit = $4, checked_at = now(), updated_at = now() where character_id = $1',
@@ -362,24 +362,38 @@ export async function buildApp(deps: Deps) {
   // ───────────── caça: pontos de habilidade com limite diário aplicado AQUI ─────────────
   app.post('/api/hunt', async (req) => {
     const a = needUser(req);
-    const b = parse(z.object({ points: z.number().int().min(0).max(HUNT_RULES.dailyCap), progress: z.number().min(0).max(1) }), req.body);
+    const b = parse(z.object({
+      points: z.number().int().min(0).max(HUNT_RULES.dailyCap), progress: z.number().min(0).max(1),
+      attrPoints: z.number().int().min(0).max(ATTR_HUNT_RULES.dailyCap).optional(), attrProgress: z.number().min(0).max(1).optional(),
+    }), req.body);
     return tx(async (c) => {
       const me = await myCharacter(a, c);
       await c.query('insert into progress (character_id) values ($1) on conflict do nothing', [me]);
       const day = today();
-      const { rows: [p] } = await c.query<{ used: number; bucket: string | null; mins: string | null }>(
+      const { rows: [p] } = await c.query<{ used: number; bucket: string | null; mins: string | null; aused: number; abucket: string | null; amins: string | null }>(
         `select case when hunt_date = $2::date then hunt_points else 0 end as used, hunt_bucket as bucket,
-                extract(epoch from (now() - hunt_bucket_at)) / 60 as mins from progress where character_id = $1 for update`, [me, day]);
+                extract(epoch from (now() - hunt_bucket_at)) / 60 as mins,
+                case when attr_date = $2::date then attr_points else 0 end as aused, attr_bucket as abucket,
+                extract(epoch from (now() - attr_bucket_at)) / 60 as amins
+         from progress where character_id = $1 for update`, [me, day]);
+      // Balde por tempo: enche por minuto até o limite diário; pontos não saem do nada.
+      const fillOf = (cap: number, stored: string | null | undefined, mins: string | null | undefined, perMin: number) =>
+        Math.min(cap, (stored === null || stored === undefined ? cap : Number(stored)) + Number(mins ?? 1e6) * perMin);
       const used = p?.used ?? 0;
-      // Balde por tempo: enche LIMITS.hunt.perMin por minuto até o limite diário; pontos de caça não saem do nada.
-      const bucket = Math.min(HUNT_RULES.dailyCap, (p?.bucket === null || p?.bucket === undefined ? HUNT_RULES.dailyCap : Number(p.bucket)) + Number(p?.mins ?? 1e6) * LIMITS.hunt.perMin);
+      const bucket = fillOf(HUNT_RULES.dailyCap, p?.bucket, p?.mins, LIMITS.hunt.perMin);
       const byDay = Math.max(0, HUNT_RULES.dailyCap - used);
       const ok = Math.max(0, Math.min(b.points, byDay, Math.floor(bucket)));
       if (b.points - ok >= 3 && ok < byDay) await flag(c, me, 'caca_rapida_demais', { pedido: b.points, liberado: ok, balde: Math.round(bucket * 10) / 10 });
+      // Pontos de atributo (T105): mesmo esquema, limite de 4 por dia
+      const aused = p?.aused ?? 0;
+      const abucket = fillOf(ATTR_HUNT_RULES.dailyCap, p?.abucket, p?.amins, LIMITS.attr.perMin);
+      const aok = Math.max(0, Math.min(b.attrPoints ?? 0, ATTR_HUNT_RULES.dailyCap - aused, Math.floor(abucket)));
       await c.query(`update progress set skill_points = skill_points + $2, skill_progress = least($3, 0.99), hunt_date = $4::date, hunt_points = $5,
-                       hunt_total = hunt_total + $2, hunt_bucket = $6, hunt_bucket_at = now() where character_id = $1`,
-        [me, ok, b.progress, day, used + ok, bucket - ok]);
-      return { awarded: ok, usedToday: used + ok, cap: HUNT_RULES.dailyCap };
+                       hunt_total = hunt_total + $2, hunt_bucket = $6, hunt_bucket_at = now(),
+                       attr_total = attr_total + $7, attr_date = $4::date, attr_points = $8, attr_bucket = $9, attr_bucket_at = now()
+                     where character_id = $1`,
+        [me, ok, b.progress, day, used + ok, bucket - ok, aok, aused + aok, abucket - aok]);
+      return { awarded: ok, usedToday: used + ok, cap: HUNT_RULES.dailyCap, attrAwarded: aok, attrUsedToday: aused + aok, attrCap: ATTR_HUNT_RULES.dailyCap };
     });
   });
 

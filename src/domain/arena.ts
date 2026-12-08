@@ -10,7 +10,7 @@
  * Por desempenho, `step` altera o estado recebido.
  */
 import { CLASSES } from './classes';
-import { combatStats, totalAttrs, type CombatAttrs } from './attributes';
+import { ATTR_HUNT_RULES, combatStats, totalAttrs, type CombatAttrs } from './attributes';
 import { scaleEffect, skillCooldownMult, skillManaMult } from './skills';
 import { isUnlocked, powerById, powersOf, type Power, type PowerEffect } from './powers';
 import { DROPS } from './drops';
@@ -319,6 +319,7 @@ export type ArenaEvent =
   | { t: 'spawnWarn'; x: number; y: number }
   | { t: 'telegraph'; name: string; critical: boolean }
   | { t: 'skillPoint'; x: number; y: number; amount: number; lucky: boolean }
+  | { t: 'attrPoint'; x: number; y: number; amount: number }
   | { t: 'ticketXp'; x: number; y: number; amount: number; questId: string }
   | { t: 'cast'; powerId: string; x: number; y: number; tx: number; ty: number; color: string }
   | { t: 'nova'; x: number; y: number; r: number; color: string; /** Poder ou monstro de origem (visual). */ src?: string }
@@ -352,6 +353,10 @@ export type HuntState = {
   progress: number;
   /** Pontos ganhos nesta caçada. */
   earned: number;
+  /** Pontos de atributo (T105): o que ainda cabe hoje, a barra e o ganho desta caçada. */
+  attrCapLeft: number;
+  attrProgress: number;
+  attrEarned: number;
   kills: { common: number; elite: number; ticket: number };
   /** Chamados (missões) derrotados nesta caçada que dão recompensa hoje. */
   ticketKills: string[];
@@ -437,8 +442,10 @@ export function createArena(opts: {
   character: Character; level: number; monster: Monster; items?: Inventory; seed?: number; practice?: boolean;
   /** Raridade de cada arma do herói (o que não estiver aqui é comum). */
   weaponRarity?: Partial<Record<WeaponId, Rarity>>;
-  /** Pontos distribuídos nos atributos de combate (somados à base da classe). */
+  /** Pontos distribuídos nos atributos de combate (somados à base da classe, se ainda não começou do zero). */
   allocated?: Partial<CombatAttrs>;
+  /** T105: começou do zero (sem a base da classe). */
+  attrV2?: boolean;
   /** Nível de cada habilidade (1–10). */
   skillLevels?: Record<string, number>;
   /** Bônus fixos extras (insígnias e equipamentos), em fração; vida, mana e mana/s em valor absoluto. */
@@ -447,7 +454,7 @@ export function createArena(opts: {
   const { character, level, monster, practice = false } = opts;
   const cls = CLASSES[character.classId];
   const wid = equippedWeapon(character.classId, character.weapon);
-  const cs = combatStats(totalAttrs(character.classId, opts.allocated), wid);
+  const cs = combatStats(totalAttrs(character.classId, opts.allocated, !opts.attrV2), wid);
   const lvlMult = 1 + (Math.max(1, level) - 1) * 0.05;
   const ex = opts.extra ?? {};
   const maxHp = heroMaxHp(level) + cs.bonusHp + Math.round(ex.hp ?? 0);
@@ -1374,6 +1381,8 @@ export function eliteStats(level: number) {
 export function createHunt(opts: Parameters<typeof createArena>[0] extends infer O ? Omit<O & object, 'monster'> & {
   capLeft: number;
   progress?: number;
+  attrCapLeft?: number;
+  attrProgress?: number;
   tickets?: Array<Monster & { xp?: number }>;
   rewardable?: string[];
   /** Campo dos Chamados: os chamados fechados viram monstros com a força da pontuação e dão XP. */
@@ -1390,6 +1399,9 @@ export function createHunt(opts: Parameters<typeof createArena>[0] extends infer
       capLeft: Math.max(0, opts.capLeft),
       progress: opts.progress ?? 0,
       earned: 0,
+      attrCapLeft: Math.max(0, opts.attrCapLeft ?? 0),
+      attrProgress: opts.attrProgress ?? 0,
+      attrEarned: 0,
       kills: { common: 0, elite: 0, ticket: 0 },
       ticketKills: [],
       rewardable: [...(opts.rewardable ?? [])],
@@ -1438,6 +1450,34 @@ function farSpot(s: ArenaState, minDist: number): Vec {
 }
 
 /** Pontos de habilidade por abate, respeitando o limite diário. */
+/** Ponto de atributo (T105): barra própria; chamado derrotado dá 1. Respeita o limite do dia. */
+function attrReward(s: ArenaState, x: number, y: number, fill: number, whole = 0) {
+  const hu = s.hunt!;
+  let pts = whole;
+  hu.attrProgress += fill;
+  while (hu.attrProgress >= 1 - 1e-9) { hu.attrProgress -= 1; pts += 1; }
+  const got = Math.min(pts, hu.attrCapLeft);
+  if (got > 0) {
+    hu.attrCapLeft -= got;
+    hu.attrEarned += got;
+    s.events.push({ t: 'attrPoint', x, y: y - 1.3, amount: got });
+  }
+  if (hu.attrCapLeft <= 0) hu.attrProgress = Math.min(hu.attrProgress, 0.99);
+}
+
+/** Raid: chamado derrubado pelo grupo. Quem causou dano leva os pontos de habilidade e 1 de atributo (T105). */
+export function raidKillReward(s: ArenaState, x: number, y: number) {
+  const hu = s.hunt;
+  if (!hu) return;
+  const got = Math.min(HUNT_RULES.ticketPoints, hu.capLeft);
+  if (got > 0) {
+    hu.capLeft -= got;
+    hu.earned += got;
+    s.events.push({ t: 'skillPoint', x, y: y - 0.8, amount: got, lucky: false });
+  }
+  attrReward(s, x, y, 0, ATTR_HUNT_RULES.ticketPoints);
+}
+
 function huntReward(s: ArenaState, e: EnemyState) {
   const hu = s.hunt!;
   let points = 0;
@@ -1452,6 +1492,7 @@ function huntReward(s: ArenaState, e: EnemyState) {
   if (e.kind === 'common') {
     hu.kills.common += 1;
     fill(HUNT_RULES.commonProgress);
+    attrReward(s, e.x, e.y, ATTR_HUNT_RULES.commonProgress);
     if (rand(s) < HUNT_RULES.luckyChance) {
       points += 1;
       lucky = true;
@@ -1463,6 +1504,7 @@ function huntReward(s: ArenaState, e: EnemyState) {
       if (!hu.ticketKills.includes(e.questId)) {
         hu.ticketKills.push(e.questId);
         s.events.push({ t: 'ticketXp', x: e.x, y: e.y - 1, amount: e.xp ?? 0, questId: e.questId });
+        attrReward(s, e.x, e.y, 0, ATTR_HUNT_RULES.ticketPoints);
       }
     } else if (e.questId) {
       hu.kills.ticket += 1;
@@ -1474,6 +1516,7 @@ function huntReward(s: ArenaState, e: EnemyState) {
     } else {
       hu.kills.elite += 1;
       fill(HUNT_RULES.eliteProgress);
+      attrReward(s, e.x, e.y, ATTR_HUNT_RULES.eliteProgress);
     }
   }
   if (points <= 0) return;

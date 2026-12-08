@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import PxIcon from '../components/PxIcon';
-import { ATTR_POINTS_PER_LEVEL, CLASS_BASE_ATTRS, attrCostToAdd, attrPointCost, COMBAT_ATTRS, COMBAT_ATTR_HINT, COMBAT_ATTR_LABEL, combatStats, respecCost, totalAttrs, type CombatAttr } from '../domain/attributes';
+import { ATTR_HUNT_RULES, ATTR_POINTS_PER_LEVEL, CLASS_BASE_ATTRS, START_ATTR_POINTS, COMBAT_ATTRS, COMBAT_ATTR_HINT, COMBAT_ATTR_LABEL, combatStats, respecCost, totalAttrs, type CombatAttr } from '../domain/attributes';
 import { SKILL_MAX, skillCost, skillCooldownMult, skillManaMult, skillMilestones, skillPowerMult, HUNT_RULES } from '../domain/skills';
 import { isUnlocked, powersOf } from '../domain/powers';
 import { equippedWeapon } from '../domain/weapons';
@@ -50,17 +50,19 @@ export function AttributesPanel({ characterId }: { characterId: string }) {
   const publicLevels = useGame((s) => s.publicLevels);
   const st = useMemo(() => ({ monthGrants, quests, progress, pdiMilestones, ledger, publicLevels }), [monthGrants, quests, progress, pdiMilestones, ledger, publicLevels]);
   const allocateAttrs = useGame((s) => s.allocateAttrs);
+  const startAttrsFromZero = useGame((s) => s.startAttrsFromZero);
   const pr = progressOf(st.progress, characterId);
   const free = attrPointsFree(st, characterId);
   const earned = attrPointsEarned(st, characterId);
   const [draft, setDraft] = useState<Partial<Record<CombatAttr, number>>>({});
   const draftSum = COMBAT_ATTRS.reduce((n, k) => n + (draft[k] ?? 0), 0);
-  const draftCost = COMBAT_ATTRS.reduce((n, k) => n + attrCostToAdd(pr.allocated[k] ?? 0, draft[k] ?? 0), 0);
+  const draftCost = draftSum;
+  const v2 = !!pr.attrV2;
   const weapon = equippedWeapon(character.classId, character.weapon);
-  const preview = totalAttrs(character.classId, Object.fromEntries(COMBAT_ATTRS.map((k) => [k, (pr.allocated[k] ?? 0) + (draft[k] ?? 0)])));
-  const now = combatStats(totalAttrs(character.classId, pr.allocated), weapon);
+  const preview = totalAttrs(character.classId, Object.fromEntries(COMBAT_ATTRS.map((k) => [k, (pr.allocated[k] ?? 0) + (draft[k] ?? 0)])), !v2);
+  const now = combatStats(totalAttrs(character.classId, pr.allocated, !v2), weapon);
   const next = combatStats(preview, weapon);
-  const base = CLASS_BASE_ATTRS[character.classId];
+  const base = v2 ? null : CLASS_BASE_ATTRS[character.classId];
 
   const confirm = () => {
     if (allocateAttrs(characterId, draft)) setDraft({});
@@ -69,8 +71,14 @@ export function AttributesPanel({ characterId }: { characterId: string }) {
   return (
     <div className="space-y-4">
       <p className="text-[17px] text-parchment/85">
-        Pontos vêm do <b>nível do herói</b> (+{ATTR_POINTS_PER_LEVEL} por nível), do <b>check-in de cada mês</b> fechado pelo Mestre (até 21) e de <b>marcos do PDI</b> validados (+3). Cada ponto num atributo custa mais que o anterior (1, 2, 3, 5, 8…). Atributos são do jogo: não aparecem em avaliação.
+        Cada ponto custa 1. Pontos vêm do <b>começo</b> ({START_ATTR_POINTS}), do <b>nível do herói</b> (+{ATTR_POINTS_PER_LEVEL} por nível), da <b>caça e da raid</b> (barra rosa, até {ATTR_HUNT_RULES.dailyCap} por dia), do <b>check-in de cada mês</b> (até 21) e de <b>marcos do PDI</b> (+3). Atributos são do jogo: não aparecem em avaliação.
       </p>
+      {!v2 && (
+        <div className="px-card flex flex-wrap items-center justify-between gap-2 p-2">
+          <p className="text-sm text-parchment/85">Seu herói ainda usa a base da classe. Quer <b>começar do zero</b> e distribuir os {START_ATTR_POINTS} pontos + os que já ganhou do seu jeito? É grátis, uma vez.</p>
+          <button type="button" onClick={() => { if (startAttrsFromZero(characterId)) setDraft({}); }} className="px-btn px-3 py-1 text-xs">Começar do zero</button>
+        </div>
+      )}
       <p className="font-tome text-sm text-gilt">Pontos livres: {free - draftCost} <span className="font-fell text-xs text-parchment/60">(ganhos no total: {earned})</span></p>
       <ul className="space-y-2">
         {COMBAT_ATTRS.map((k) => (
@@ -78,14 +86,14 @@ export function AttributesPanel({ characterId }: { characterId: string }) {
             <div className="min-w-0 flex-1">
               <p className="font-tome text-sm font-bold text-parchment">
                 {COMBAT_ATTR_LABEL[k]} <span className="font-fell text-base text-gilt">{preview[k]}</span>
-                <span className="ml-2 font-fell text-xs text-parchment/50">base {base[k]} + {(pr.allocated[k] ?? 0) + (draft[k] ?? 0)} · próximo ponto custa {attrPointCost((pr.allocated[k] ?? 0) + (draft[k] ?? 0))}</span>
+                {base && <span className="ml-2 font-fell text-xs text-parchment/50">base {base[k]} + {(pr.allocated[k] ?? 0) + (draft[k] ?? 0)}</span>}
               </p>
               <p className="text-xs text-parchment/65">{COMBAT_ATTR_HINT[k]}</p>
             </div>
             <button onClick={() => setDraft((d) => ({ ...d, [k]: Math.max(0, (d[k] ?? 0) - 1) }))} disabled={!draft[k]} className="grid h-8 w-8 place-items-center rounded border border-gilt/50 disabled:opacity-30" aria-label={`Tirar ponto de ${COMBAT_ATTR_LABEL[k]}`}>
               <PxIcon name="menos" className="h-4 w-4" />
             </button>
-            <button onClick={() => setDraft((d) => ({ ...d, [k]: (d[k] ?? 0) + 1 }))} disabled={free - draftCost < attrPointCost((pr.allocated[k] ?? 0) + (draft[k] ?? 0))} className="grid h-8 w-8 place-items-center rounded border border-gilt/50 disabled:opacity-30" aria-label={`Pôr ponto em ${COMBAT_ATTR_LABEL[k]}`}>
+            <button onClick={() => setDraft((d) => ({ ...d, [k]: (d[k] ?? 0) + 1 }))} disabled={free - draftCost <= 0} className="grid h-8 w-8 place-items-center rounded border border-gilt/50 disabled:opacity-30" aria-label={`Pôr ponto em ${COMBAT_ATTR_LABEL[k]}`}>
               <PxIcon name="mais" className="h-4 w-4" />
             </button>
           </li>
@@ -104,7 +112,7 @@ export function AttributesPanel({ characterId }: { characterId: string }) {
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-parchment/55">Redistribuir: no Ferreiro, com moedas.</p>
         <button onClick={confirm} disabled={draftSum === 0} className="rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125 disabled:opacity-40">
-          Confirmar {draftSum > 0 ? `(${draftCost} pts)` : ''}
+          Confirmar {draftSum > 0 ? `(${draftSum})` : ''}
         </button>
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyRaidHp, addGhosts, heroShotsSince, applyRemoteAttack, applyRemoteMobs, raidMobsOf, ARENA, canCast, canRoll, COMBO, createArena, createHunt, FIELD_RULES, type ArenaEvent, IDLE_INPUT, inShape, mergeExtra, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
+import { raidKillReward, applyRaidHp, addGhosts, heroShotsSince, applyRemoteAttack, applyRemoteMobs, raidMobsOf, ARENA, canCast, canRoll, COMBO, createArena, createHunt, FIELD_RULES, type ArenaEvent, IDLE_INPUT, inShape, mergeExtra, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
 import { CLASS_LIST, CLASSES } from './classes';
 import { CLASS_WEAPONS } from './weapons';
 import { monsterFromQuest } from './monsters';
@@ -655,5 +655,24 @@ describe('raid: a luta só acaba com o aviso de abate (T104)', () => {
     m.hp = 0;                                       // raidKill
     step(s, IDLE_INPUT, DT);
     expect(s.phase).toBe('won');
+  });
+});
+
+describe('ponto de atributo na caça e na raid (T105)', () => {
+  it('chamado do Campo dá 1; raid dá 2 de habilidade e 1 de atributo; respeita o limite do dia', () => {
+    const s = createHunt({
+      character: hero('arquimago'), level: 3, seed: 5, capLeft: 12, attrCapLeft: 1, field: true,
+      tickets: [{ ...monsterFromQuest({ ...quest('EASY'), id: 'qa', points: 3 }), xp: 30 }],
+    });
+    const t = s.enemies.find((e) => e.questId)!;
+    t.hp = 1;
+    t.dots.push({ dps: 100, until: s.t + 1 });
+    const evs: ArenaEvent[] = [];
+    for (let i = 0; i < 20; i++) evs.push(...step(s, IDLE_INPUT, DT));
+    expect(s.hunt!.attrEarned).toBe(1);
+    expect(evs.some((e) => e.t === 'attrPoint')).toBe(true);
+    raidKillReward(s, 5, 5);                                  // limite de atributo do dia já gasto: só os 2 de habilidade
+    expect(s.hunt!.attrEarned).toBe(1);
+    expect(s.hunt!.earned).toBeGreaterThanOrEqual(2);
   });
 });

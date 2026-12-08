@@ -2,10 +2,11 @@
  * Atributos de combate (recreativos): Força, Agilidade, Vitalidade, Inteligência e Destreza.
  * O jogador distribui pontos; os atributos da TI (PDI) continuam separados e não são distribuídos.
  *
- * Pontos vêm de: base da classe (40) + até 21 por mês fechado pelo Mestre (só falta injustificada reduz)
- * + 3 por marco de PDI validado + 2 por nível do herói. Cada ponto num atributo custa Fibonacci (1, 2, 3, 5, 8…). Os efeitos têm retorno decrescente: bônus = máx × x / (x + k).
+ * Pontos (T105): o herói começa com os atributos zerados e 40 pontos para distribuir; ganha mais com o nível (+2),
+ * o fechamento do mês (até 21), os marcos do PDI (+3) e a caça/raid (barra própria, até 4 por dia). Cada ponto custa 1
+ * (sem Fibonacci: o custo crescente é só das habilidades). Os efeitos têm retorno decrescente: bônus = máx × x / (x + k).
+ * Heróis de antes da T105 continuam com a base da classe até escolherem começar do zero (uma vez, grátis).
  */
-import { fibCost, fibTotal } from './fibonacci';
 import type { ClassId, WeaponId } from './types';
 
 export type CombatAttr = 'for' | 'agi' | 'vit' | 'int' | 'des';
@@ -26,13 +27,22 @@ export const PDI_MILESTONE_POINTS = 3;
 /** Pontos de atributo por nível do herói acima do 1º (T98): o XP do PDI também fortalece o herói. */
 export const ATTR_POINTS_PER_LEVEL = 2;
 
-/** Custo do ponto que levaria o atributo de `current` para `current + 1` (Fibonacci: 1, 2, 3, 5, 8…). */
-export const attrPointCost = (current: number) => fibCost(current + 1);
-/** Custo de pôr `add` pontos num atributo que já tem `current` distribuídos. */
-export const attrCostToAdd = (current: number, add: number) => fibTotal(current, current + add);
-/** Pontos gastos com tudo o que já foi distribuído. */
+/** Pontos para distribuir ao criar o herói (T105). */
+export const START_ATTR_POINTS = 40;
+/** Atributo cai na caça e na raid (T105): barra própria, mais lenta que a de habilidade. */
+export const ATTR_HUNT_RULES = {
+  /** Barra por monstro comum (~125 abates = 1 ponto). */
+  commonProgress: 0.008,
+  /** Elite: 15% da barra. */
+  eliteProgress: 0.15,
+  /** Chamado derrotado (Campo ou raid): 1 ponto. */
+  ticketPoints: 1,
+  dailyCap: 4,
+} as const;
+
+/** Cada ponto num atributo custa 1 (T105: sem Fibonacci; o custo crescente é só das habilidades). Pontos gastos com tudo o que já foi distribuído. */
 export function attrSpent(a: Partial<CombatAttrs>): number {
-  return COMBAT_ATTRS.reduce((n, k) => n + fibTotal(0, a[k] ?? 0), 0);
+  return COMBAT_ATTRS.reduce((n, k) => n + Math.max(0, a[k] ?? 0), 0);
 }
 
 /** Base de cada classe (soma 40). */
@@ -55,9 +65,9 @@ export function sumAttrs(a: Partial<CombatAttrs>): number {
   return COMBAT_ATTRS.reduce((n, k) => n + (a[k] ?? 0), 0);
 }
 
-/** Base da classe + pontos distribuídos. */
-export function totalAttrs(classId: ClassId, allocated: Partial<CombatAttrs> = {}): CombatAttrs {
-  const base = CLASS_BASE_ATTRS[classId];
+/** Pontos distribuídos (+ a base da classe, para quem ainda não começou do zero). */
+export function totalAttrs(classId: ClassId, allocated: Partial<CombatAttrs> = {}, withBase = true): CombatAttrs {
+  const base = withBase ? CLASS_BASE_ATTRS[classId] : EMPTY_ATTRS;
   const out = { ...EMPTY_ATTRS };
   for (const k of COMBAT_ATTRS) out[k] = base[k] + (allocated[k] ?? 0);
   return out;

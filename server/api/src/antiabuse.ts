@@ -1,6 +1,6 @@
 import {
   ATTR_POINTS_PER_LEVEL, COMBAT_ATTRS, GEAR, ITEMS, LIMITS, MATERIAL_IDS, PDI_MILESTONE_POINTS, RARITY_ORDER, SKILL_MAX,
-  attrSpent, legacySkillCost,
+  ATTR_HUNT_RULES, START_ATTR_POINTS, attrSpent, legacySkillCost,
 } from './domain.js';
 
 /**
@@ -19,8 +19,10 @@ export type SaveCtx = {
   elapsedMin: number;
   valueCredit: number | null;
   materialCredit: number | null;
-  /** Pontos de atributo realmente ganhos (mês + marcos + nível). */
+  /** Pontos de atributo realmente ganhos (mês + marcos + nível + caça/raid). Os 40 do começo entram se começou do zero. */
   attrEarned: number;
+  /** Pontos de atributo aceitos da caça e da raid (o save não pode dizer mais que isso). */
+  attrHunt?: number;
   /** Maior melhoria de arma ganha em missão aprovada (índice em RARITY_ORDER; 0 = nenhuma). */
   weaponTier: number;
   /** Pontos de habilidade da caça aceitos pelo servidor desde sempre, e a base de quem já tinha antes. */
@@ -134,13 +136,14 @@ export function sanitizeSave(c: SaveCtx): SaveResult {
   if (isRec(p)) {
     const allocated: Record<string, number> = {};
     if (isRec(p.allocated)) for (const k of COMBAT_ATTRS) if (p.allocated[k] !== undefined) allocated[k] = int(p.allocated[k], 0, 1000);
+    const limit = c.attrEarned + (p.attrV2 ? START_ATTR_POINTS : 0);
     const before = attrSpent(allocated);
-    while (attrSpent(allocated) > c.attrEarned) {
+    while (attrSpent(allocated) > limit) {
       const top = COMBAT_ATTRS.reduce((m, k) => ((allocated[k] ?? 0) > (allocated[m] ?? 0) ? k : m), COMBAT_ATTRS[0]!);
       if (!(allocated[top] ?? 0)) break;
       allocated[top] = (allocated[top] ?? 0) - 1;
     }
-    if (attrSpent(allocated) < before) flags.push({ kind: 'atributos_acima_do_ganho', detail: { gastoTentado: before, ganho: c.attrEarned } });
+    if (attrSpent(allocated) < before) flags.push({ kind: 'atributos_acima_do_ganho', detail: { gastoTentado: before, ganho: limit } });
 
     const levels: Record<string, number> = {};
     if (isRec(p.skillLevels)) for (const [id, l] of Object.entries(p.skillLevels)) { const n = int(l, 1, SKILL_MAX, 1); if (n > 1) levels[id] = n; }
@@ -167,6 +170,8 @@ export function sanitizeSave(c: SaveCtx): SaveResult {
         respecs: int(p.respecs, 0, 1000), skillRespecs: int(p.skillRespecs, 0, 1000),
         skillProgress: typeof p.skillProgress === 'number' ? Math.min(1, Math.max(0, p.skillProgress)) : 0,
         ...(p.skillSpent !== undefined ? { skillSpent: int(p.skillSpent, 0, 10000) } : {}),
+        ...(p.attrBonus !== undefined ? { attrBonus: Math.min(int(p.attrBonus, 0, 10000), (c.attrHunt ?? 0) + ATTR_HUNT_RULES.dailyCap) } : {}),
+        ...(p.attrV2 !== undefined ? { attrV2: !!p.attrV2 } : {}),
       },
     };
   }

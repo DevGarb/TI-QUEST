@@ -271,7 +271,7 @@ describe('mês, atributos, habilidades e provas', () => {
     expect(useGame.getState().claimMonth('char_isabelle', g.id)).toBe(true);
     expect(useGame.getState().claimMonth('char_isabelle', g.id)).toBe(false);
     expect(useGame.getState().wallets.char_isabelle!.items.elixir).toBe(1);
-    expect(attrPointsFree(useGame.getState(), 'char_isabelle')).toBe(20);
+    expect(attrPointsFree(useGame.getState(), 'char_isabelle')).toBe(20 + 40);   // 40 do começo (T105) + 20 do mês
     // mês já resgatado não é sobrescrito
     expect(useGame.getState().closeMonth('2026-11', [{ characterId: 'char_isabelle', absences: 0 }])).toBe(0);
   });
@@ -281,13 +281,13 @@ describe('mês, atributos, habilidades e provas', () => {
     s.loginAsGameMaster();
     s.closeMonth('2026-10', [{ characterId: 'char_felipe', absences: 0 }]);
     useGame.getState().claimMonth('char_felipe', 'mg_2026-10_char_felipe');
-    const free = attrPointsFree(useGame.getState(), 'char_felipe');   // 21 do mês + 2 por nível do herói
-    expect(free).toBeGreaterThanOrEqual(21);
-    expect(useGame.getState().allocateAttrs('char_felipe', { for: 40 })).toBe(false);     // 40 pontos em um atributo custam centenas
-    expect(useGame.getState().allocateAttrs('char_felipe', { for: 3, vit: 2 })).toBe(true); // (1+2+3) + (1+2) = 9
-    expect(attrPointsFree(useGame.getState(), 'char_felipe')).toBe(free - 9);
-    expect(useGame.getState().allocateAttrs('char_felipe', { for: 1 })).toBe(true);         // o 4º ponto de Força custa 5
-    expect(attrPointsFree(useGame.getState(), 'char_felipe')).toBe(free - 14);
+    const free = attrPointsFree(useGame.getState(), 'char_felipe');   // 40 do começo + 21 do mês + 2 por nível
+    expect(free).toBeGreaterThanOrEqual(61);
+    expect(useGame.getState().allocateAttrs('char_felipe', { for: free + 1 })).toBe(false);  // mais do que tem
+    expect(useGame.getState().allocateAttrs('char_felipe', { for: 3, vit: 2 })).toBe(true);  // cada ponto custa 1
+    expect(attrPointsFree(useGame.getState(), 'char_felipe')).toBe(free - 5);
+    expect(useGame.getState().allocateAttrs('char_felipe', { for: 1 })).toBe(true);
+    expect(attrPointsFree(useGame.getState(), 'char_felipe')).toBe(free - 6);
     expect(useGame.getState().respecAttrs('char_felipe')).toBe(true);
     expect(useGame.getState().wallets.char_felipe!.gold).toBe(0);
     expect(attrPointsFree(useGame.getState(), 'char_felipe')).toBe(free);
@@ -330,6 +330,24 @@ describe('mês, atributos, habilidades e provas', () => {
     expect(useGame.getState().claimTicketXp('char_isabelle', 'q_demo_014')).toBe(0);
     const open = useGame.getState().quests.find((q) => q.assignedCharacterIds.includes('char_isabelle') && q.type === 'TICKET' && q.status !== 'APPROVED');
     if (open) expect(useGame.getState().claimTicketXp('char_isabelle', open.id)).toBe(0);
+  });
+});
+
+describe('atributos do zero (T105)', () => {
+  it('herói de antes troca a base da classe por 40 pontos livres, uma vez', () => {
+    useGame.getState().resetDemo();
+    useGame.setState((s) => ({ progress: { ...s.progress, char_isabelle: { ...EMPTY_PROGRESS, attrV2: undefined, allocated: { int: 2 } } } }));
+    const before = attrPointsFree(useGame.getState(), 'char_isabelle');
+    expect(useGame.getState().startAttrsFromZero('char_isabelle')).toBe(true);
+    expect(attrPointsFree(useGame.getState(), 'char_isabelle')).toBeGreaterThanOrEqual(Math.max(40, before + 40));   // 40 do começo, base da classe some
+    expect(useGame.getState().startAttrsFromZero('char_isabelle')).toBe(false);           // só uma vez
+  });
+  it('caça: pontos de atributo somam e respeitam o limite de 4 por dia', () => {
+    useGame.getState().resetDemo();
+    const before = attrPointsFree(useGame.getState(), 'char_isabelle');
+    useGame.getState().addHuntPoints('char_isabelle', 0, 0, '2026-12-08', 3, 0.5);
+    useGame.getState().addHuntPoints('char_isabelle', 0, 0, '2026-12-08', 3, 0.1);
+    expect(attrPointsFree(useGame.getState(), 'char_isabelle')).toBe(before + 4);
   });
 });
 

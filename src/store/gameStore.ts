@@ -27,7 +27,7 @@ import { CLASS_WEAPONS, canUpgrade, pendingWeaponRewards, type Rarity } from '..
 import { buyGear as buyGearRule, EMPTY_GEAR, equipGear as equipGearRule, type GearId, type GearSet, type GearSlot } from '../domain/gear';
 import type { WeaponId } from '../domain/types';
 
-import { ATTR_POINTS_PER_LEVEL, COMBAT_ATTRS, PDI_MILESTONE_POINTS, attrCostToAdd, attrSpent, monthPoints, respecCost, sumAttrs, type CombatAttrs } from '../domain/attributes';
+import { ATTR_HUNT_RULES, ATTR_POINTS_PER_LEVEL, START_ATTR_POINTS, COMBAT_ATTRS, PDI_MILESTONE_POINTS, attrSpent, monthPoints, respecCost, sumAttrs, type CombatAttrs } from '../domain/attributes';
 import { SKILL_MAX, legacySkillCost, skillCost } from '../domain/skills';
 
 /** Quem subiu habilidade antes do custo em Fibonacci gastou pela tabela antiga. */
@@ -66,8 +66,14 @@ export type Progress = {
   /** Barra de progresso para o próximo ponto (0–1). */
   skillProgress: number;
   huntDay: { date: string; points: number };
+  /** T105: começou do zero (40 pontos livres, sem a base da classe). Ausente = herói de antes, ainda com a base. */
+  attrV2?: boolean;
+  /** Pontos de atributo ganhos jogando (caça e raid), a barra do próximo e quantos hoje. */
+  attrBonus?: number;
+  attrProgress?: number;
+  attrDay?: { date: string; points: number };
 };
-export const EMPTY_PROGRESS: Progress = { allocated: {}, respecs: 0, skillLevels: {}, skillPoints: 0, skillRespecs: 0, skillProgress: 0, huntDay: { date: '', points: 0 } };
+export const EMPTY_PROGRESS: Progress = { allocated: {}, respecs: 0, skillLevels: {}, skillPoints: 0, skillRespecs: 0, skillProgress: 0, huntDay: { date: '', points: 0 }, attrV2: true };
 
 /** Fechamento do mês lançado pelo Mestre: só o número de pontos (o motivo de faltas nunca é registrado). */
 export type MonthGrant = { id: string; characterId: string; month: string; points: number; grantedBy: string; at: string; claimedAt?: string };
@@ -76,18 +82,22 @@ export function progressOf(progress: Record<string, Progress>, characterId: stri
   return progress[characterId] ?? EMPTY_PROGRESS;
 }
 
-/** Pontos de atributo ganhos: meses resgatados + 3 por marco de PDI concluído + 2 por nível do herói (T98). */
-type PointsState = { monthGrants: MonthGrant[]; pdiMilestones: PdiMilestone[]; ledger?: XpLedgerEntry[]; publicLevels?: Record<string, number> };
+/**
+ * Pontos de atributo ganhos (T105): 40 do começo (quem começou do zero) + meses resgatados + 3 por marco de PDI
+ * + 2 por nível do herói + os ganhos na caça e na raid. Cada ponto custa 1.
+ */
+type PointsState = { monthGrants: MonthGrant[]; pdiMilestones: PdiMilestone[]; ledger?: XpLedgerEntry[]; publicLevels?: Record<string, number>; progress?: Record<string, Progress> };
 
 export function attrPointsEarned(st: PointsState, characterId: string): number {
   const months = st.monthGrants.filter((g) => g.characterId === characterId && g.claimedAt).reduce((n, g) => n + g.points, 0);
   // Passo do PDI marcado como feito pelo Game Master.
   const milestones = st.pdiMilestones.filter((m) => m.characterId === characterId && m.status === 'CONCLUIDO').length;
   const level = st.ledger ? heroLevel(st.ledger, st.publicLevels, characterId) : 1;
-  return months + milestones * PDI_MILESTONE_POINTS + (level - 1) * ATTR_POINTS_PER_LEVEL;
+  const pr = st.progress ? progressOf(st.progress, characterId) : EMPTY_PROGRESS;
+  return (pr.attrV2 ? START_ATTR_POINTS : 0) + (pr.attrBonus ?? 0) + months + milestones * PDI_MILESTONE_POINTS + (level - 1) * ATTR_POINTS_PER_LEVEL;
 }
 
-/** Pontos livres. Quem distribuiu antes do custo em Fibonacci pode ficar com 0 (nunca negativo). */
+/** Pontos livres (nunca negativo). */
 export function attrPointsFree(st: PointsState & { progress: Record<string, Progress> }, characterId: string): number {
   return Math.max(0, attrPointsEarned(st, characterId) - attrSpent(progressOf(st.progress, characterId).allocated));
 }
@@ -213,7 +223,9 @@ type GameState = {
   /** Zera os níveis de habilidade (devolve os pontos) pagando moedas. */
   respecSkills: (characterId: string) => boolean;
   /** Soma os pontos de habilidade ganhos na caça (o limite diário já vem aplicado pelo motor). */
-  addHuntPoints: (characterId: string, points: number, progress: number, day: string) => void;
+  addHuntPoints: (characterId: string, points: number, progress: number, day: string, attrPoints?: number, attrProgress?: number) => void;
+  /** T105: herói de antes começa do zero (uma vez, grátis): some a base da classe e ficam 40 pontos + os ganhos para distribuir. */
+  startAttrsFromZero: (characterId: string) => boolean;
   /** Envia uma prova (nota automática ≥ 70%) para validação do Mestre. */
   submitExam: (characterId: string, examId: string, answers: (number | string | null)[], telemetry: Telemetry) => Attempt | null;
   /** GM: aprova, reprova ou pede para refazer. */
@@ -610,7 +622,7 @@ export const useGame = create<GameState>()(
         const st = get();
         const pr = progressOf(st.progress, characterId);
         const add = COMBAT_ATTRS.reduce((n, k) => n + Math.max(0, Math.floor(delta[k] ?? 0)), 0);
-        const cost = COMBAT_ATTRS.reduce((n, k) => n + attrCostToAdd(pr.allocated[k] ?? 0, Math.max(0, Math.floor(delta[k] ?? 0))), 0);
+        const cost = add;
         if (add <= 0 || COMBAT_ATTRS.some((k) => (delta[k] ?? 0) < 0) || attrPointsFree(st, characterId) < cost) return false;
         const allocated = { ...pr.allocated };
         for (const k of COMBAT_ATTRS) allocated[k] = (allocated[k] ?? 0) + Math.floor(delta[k] ?? 0);
@@ -659,17 +671,29 @@ export const useGame = create<GameState>()(
         return true;
       },
 
-      addHuntPoints: (characterId, points, progress, day) =>
+      addHuntPoints: (characterId, points, progress, day, attrPoints = 0, attrProgress) =>
         set((s) => {
           const pr = progressOf(s.progress, characterId);
           const today = pr.huntDay.date === day ? pr.huntDay.points : 0;
+          const attrToday = pr.attrDay?.date === day ? pr.attrDay.points : 0;
+          const attr = Math.max(0, Math.min(attrPoints, ATTR_HUNT_RULES.dailyCap - attrToday));
           return {
             progress: {
               ...s.progress,
-              [characterId]: { ...pr, skillPoints: pr.skillPoints + points, skillProgress: progress, huntDay: { date: day, points: today + points } },
+              [characterId]: {
+                ...pr, skillPoints: pr.skillPoints + points, skillProgress: progress, huntDay: { date: day, points: today + points },
+                attrBonus: (pr.attrBonus ?? 0) + attr, attrProgress: attrProgress ?? pr.attrProgress ?? 0, attrDay: { date: day, points: attrToday + attr },
+              },
             },
           };
         }),
+
+      startAttrsFromZero: (characterId) => {
+        const pr = progressOf(get().progress, characterId);
+        if (pr.attrV2) return false;
+        set((s) => ({ progress: { ...s.progress, [characterId]: { ...pr, allocated: {}, attrV2: true } } }));
+        return true;
+      },
 
       submitExam: (characterId, examId, answers, telemetry) => {
         const st = get();

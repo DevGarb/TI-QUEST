@@ -76,7 +76,7 @@ const MIRRORS: Record<string, Mirror> = {
   claimTicketXp: ((_c: string, questId: string) => api(`/api/tickets/${encodeURIComponent(ticketOf(questId))}/claim`, { body: {} })) as Mirror,
   claimMonth: ((_c: string, grantId: string) => api(`/api/months/${encodeURIComponent(grantId)}/claim`, { body: {} })) as Mirror,
   closeMonth: ((month: string, entries: unknown[]) => api(`/api/gm/months/${month}/close`, { body: { entries } })) as Mirror,
-  addHuntPoints: ((_c: string, points: number, progress: number) => api('/api/hunt', { body: { points, progress } })) as Mirror,
+  addHuntPoints: ((_c: string, points: number, progress: number, _d: string, attrPoints = 0, attrProgress = 0) => api('/api/hunt', { body: { points, progress, attrPoints, attrProgress: Math.min(1, Math.max(0, attrProgress)) } })) as Mirror,
   reviewExam: ((id: string, status: string, note?: string) => api(`/api/gm/attempts/${id}/review`, { body: { status, ...(note ? { note } : {}) } })) as Mirror,
   createCharacter: ((input: { employeeDisplayName: string; jobTitle: string; classId: string; avatarId: string; appearance?: object; weapon?: string; title?: string }) =>
     api<{ id: string }>('/api/characters', { body: { displayName: input.employeeDisplayName, jobTitle: input.jobTitle, classId: input.classId, avatarId: input.avatarId } })
