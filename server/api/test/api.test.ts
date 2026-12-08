@@ -544,6 +544,59 @@ describe('antiabuso (T99)', () => {
   });
 });
 
+describe('raid: comando passa adiante e golpes de todos aparecem (T102)', () => {
+  type Msg = Record<string, unknown> & { t: string };
+  const connect = async (token: string) => {
+    const ws = await app.injectWS('/api/live');
+    const inbox: Msg[] = [];
+    ws.on('message', (d: Buffer) => inbox.push(JSON.parse(String(d))));
+    ws.send(JSON.stringify({ t: 'hello', token, pos: { x: 10, y: 10, f: 'down' } }));
+    return { ws, inbox, send: (m: object) => ws.send(JSON.stringify(m)), last: (t: string) => [...inbox].reverse().find((m) => m.t === t) };
+  };
+  const until = async (fn: () => boolean) => { for (let i = 0; i < 80 && !fn(); i++) await new Promise((r) => setTimeout(r, 25)); };
+  const xpOf = async (token: string) => (await call('GET', '/api/ledger', token)).json().total as number;
+
+  it('o dono cai: o aliado assume os monstros, a luta continua e o XP ainda vai para o dono', async () => {
+    await webhook(scored('2101', USERS.tok_isa!.userId, 2));
+    const isa = await connect('tok_isa');
+    const fel = await connect('tok_fel');
+    await until(() => !!isa.last('welcome') && !!fel.last('welcome'));
+    isa.send({ t: 'raidCreate', tickets: ['2101'] });
+    await until(() => !!fel.last('raidInvite'));
+    fel.send({ t: 'raidJoin', raidId: (fel.last('raidInvite')!.raid as { raidId: string }).raidId });
+    await until(() => (isa.last('raidLobby')?.raid as { members: string[] } | undefined)?.members.length === 2);
+    isa.send({ t: 'raidStart' });
+    await until(() => !!fel.last('raidStart'));
+    // golpe/magia de um aparece para o outro
+    fel.send({ t: 'raidFx', fx: [{ t: 'attack', x: 3, y: 4 }], pr: [{ k: 'flecha', c: '#fff', x: 3, y: 4, vx: 8, vy: 0, r: 0.2, l: 1 }], zn: [] });
+    await until(() => !!isa.last('raidFx'));
+    expect(isa.last('raidFx')).toMatchObject({ id: 'char_felipe' });
+    // o dono sai: o aliado vira quem comanda, e só ele manda a posição dos monstros
+    isa.send({ t: 'raidLeave' });
+    await until(() => !!fel.last('raidLeader'));
+    expect(fel.last('raidLeader')).toMatchObject({ id: 'char_felipe' });
+    expect(fel.last('raidEnd')).toBeUndefined();
+    const hp = (fel.last('raidStart')!.raid as { monsters: { hp: number }[] }).monsters[0]!.hp;
+    const before = await xpOf('tok_isa');
+    for (let left = hp; left > 0; left -= 2000) { fel.send({ t: 'raidHit', ticketId: '2101', amount: Math.min(2000, left) }); await new Promise((r) => setTimeout(r, 40)); }
+    await until(() => !!fel.last('raidEnd'));
+    expect(fel.last('raidEnd')).toMatchObject({ result: 'won' });
+    expect(await xpOf('tok_isa')).toBeGreaterThan(before);                   // XP do chamado foi para a dona, mesmo fora da luta
+    isa.ws.terminate(); fel.ws.terminate();
+  });
+});
+
+describe('equipamento vestido é público (T101)', () => {
+  it('o colega vê as peças que o herói está usando', async () => {
+    const r = await app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_fel', 'content-type': 'application/json' },
+      payload: JSON.stringify({ gear: { char_felipe: { owned: ['sandalias_homeoffice'], equipped: { botas: 'sandalias_homeoffice' } } } }) });
+    expect(r.statusCode).toBe(200);
+    const st = (await call('GET', '/api/state', 'tok_isa')).json();
+    expect(st.characters.find((c: { id: string }) => c.id === 'char_felipe').gear).toEqual({ botas: 'sandalias_homeoffice' });
+    expect(JSON.stringify(st.characters.find((c: { id: string }) => c.id === 'char_felipe'))).not.toContain('owned');   // só o que está vestido
+  });
+});
+
 describe('raid: todo golpe real do motor passa na conferência do servidor (T100)', () => {
   it('golpes de todos os tipos de monstro cabem no esquema do raidAtk', async () => {
     const { createHunt, step, IDLE_INPUT } = await import('../../../src/domain/arena');

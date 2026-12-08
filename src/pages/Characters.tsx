@@ -5,7 +5,7 @@ import { Crown, UserCircle2 } from 'lucide-react';
 import PxIcon from '../components/PxIcon';
 import { useGame, heroLevel } from '../store/gameStore';
 import { CLASSES } from '../domain/classes';
-import { CLASS_LOOK } from '../domain/appearance';
+import { lookOf } from '../store/lookOf';
 import SpritePreview from '../components/SpritePreview';
 import { ClassBadge, Panel, classColor } from '../components/ui';
 import { GM_USER } from '../domain/seed';
@@ -44,7 +44,7 @@ export default function Characters() {
             >
               <div className="flex items-start gap-4">
                 <div className={`grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-black/40 ring-2 ${classColor.ring[cls.color]}`}>
-                  <SpritePreview appearance={c.appearance ?? CLASS_LOOK[c.classId]} size={64} crop="portrait" mode="idle" />
+                  <SpritePreview appearance={lookOf(c)} size={64} crop="portrait" mode="idle" />
                 </div>
                 <div className="min-w-0">
                   <h2 className={`truncate text-lg font-bold ${classColor.text[cls.color]}`}>{c.employeeDisplayName}</h2>
