@@ -187,6 +187,8 @@ export type EnemyState = {
   questId?: string;
   /** Raid: quem não é o dono só repete o que o dono manda (posição e golpes); a vida vem do servidor. */
   remote?: boolean;
+  /** Raid: a vida de verdade é a do servidor. Aqui o monstro nunca cai sozinho; só cai quando o servidor avisa. */
+  shared?: boolean;
   /** Campo dos Chamados: XP que o chamado vale ao ser derrotado e etiqueta sobre o monstro. */
   xp?: number;
   label?: string;
@@ -608,7 +610,7 @@ function damageEnemy(s: ArenaState, e: EnemyState, base: number, element: Elemen
   const crit = opts.crit ?? rand(s) < RULES.critChance + h.critBonus + buffMax(h, 'crit', s.t);
   if (crit) amount *= RULES.critMult;
   const dealt = Math.max(1, Math.round(amount));
-  e.hp = Math.max(0, e.hp - dealt);
+  e.hp = Math.max(e.shared ? 1 : 0, e.hp - dealt);
   e.hitFlash = 0.12;
   e.aggro = true;
   s.events.push({ t: 'hit', x: e.x, y: e.y - e.r, amount: dealt, target: 'enemy', crit, weak, ...(e.questId ? { questId: e.questId } : {}) });
@@ -1070,6 +1072,7 @@ function enemyThink(s: ArenaState, e: EnemyState, dt: number) {
     e.hp -= amount;
     e.dotAcc += amount;
   }
+  if (e.shared) e.hp = Math.max(1, e.hp);
   showDot(s, e);
   if (e.hp <= 0) {
     e.hp = 0;
@@ -1705,6 +1708,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
       if (z.dps > 0) {
         const amount = z.dps * dt * (e.markUntil > s.t ? RULES.markMult : 1) * (e.archetype.weakness === CLASSES[h.classId].element ? RULES.weaknessMult : 1);
         e.hp -= amount;
+        if (e.shared) e.hp = Math.max(1, e.hp);
         e.dotAcc += amount;
         e.hitFlash = 0.05;
         showDot(s, e);
@@ -1891,7 +1895,7 @@ export function applyRemoteMobs(s: ArenaState, mobs: RaidMob[]) {
 /** Aliado: o monstro começou o golpe que o dono mandou. */
 export function applyRemoteAttack(s: ArenaState, questId: string, atk: EnemyAttack) {
   const e = s.enemies.find((x) => x.questId === `grti:${questId}`);
-  if (!e || !e.remote || e.hp <= 0) return;
+  if (!e || !e.remote || e.hp <= 0 || !Array.isArray(atk.shapes) || !Number.isFinite(atk.total)) return;
   e.state = 'windup';
   e.stateT = atk.total;
   e.attack = atk;

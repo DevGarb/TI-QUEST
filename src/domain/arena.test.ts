@@ -604,4 +604,19 @@ describe('raid: o dono comanda os monstros, os aliados repetem (T100)', () => {
     expect(guest.hero.hp).toBeLessThan(before);           // o monstro do dono acertou o aliado também
     expect(raidMobsOf(guest)[0]).toMatchObject({ id: '2001' });
   });
+
+  it('monstro da raid não cai sozinho no navegador: só quando o servidor avisa', () => {
+    const s = raid();
+    const m = s.enemies.find((e) => e.questId)!;
+    m.shared = true;
+    m.hp = 5;
+    m.dots.push({ dps: 500, until: s.t + 2 });                     // dano de sobra
+    for (let i = 0; i < 30; i++) step(s, IDLE_INPUT, DT);
+    expect(m.hp).toBe(1);
+    expect(s.enemies).toContain(m);
+    expect(s.phase).toBe('fight');                                  // a raid não "acaba" sozinha neste navegador
+    m.hp = 0;                                                       // servidor: monstro derrotado
+    step(s, IDLE_INPUT, DT);
+    expect(s.phase).toBe('won');
+  });
 });

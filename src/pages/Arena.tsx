@@ -274,7 +274,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       // Vida dos monstros da raid = a do servidor (já somando o dano de quem bateu antes).
       for (const e of s.enemies) {
         const m = e.questId ? raid.monsters.find((x) => x.questId === e.questId) : undefined;
-        if (m) { e.maxHp = m.maxHp; e.hp = m.dead ? 0 : m.hp; }
+        if (m) { e.maxHp = m.maxHp; e.hp = m.dead ? 0 : m.hp; e.shared = true; }
       }
       raidOpen.current = true;
     }
@@ -358,6 +358,9 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
         if (raid) {
           raidPosT.current += frame;
           if (raidPosT.current > 0.15) { raidPosT.current = 0; raidActions.pos(s.hero.x, s.hero.y); }
+          // Aliado que parou de mandar posição (saiu ou caiu a conexão) some e deixa de ser alvo.
+          const nowMs = performance.now();
+          for (const [id, a] of allies.current) if (nowMs - a.at > 3000) allies.current.delete(id);
           const list = [...allies.current.values()];
           s.allies = list.map((a) => ({ x: a.x, y: a.y }));
           renderer.allies = list;

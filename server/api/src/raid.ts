@@ -41,6 +41,22 @@ export interface RaidIO {
   broadcast(msg: object, except?: string): void;
 }
 
+const num = (min: number, max: number) => z.number().finite().min(min).max(max);
+const Vec = z.object({ x: num(-2, 2), y: num(-2, 2) });
+const Pt = { x: num(-10, 210), y: num(-10, 210) };
+/** Golpe do monstro como o motor descreve (o aliado repete): tudo com limites, para um dono malicioso não derrubar ninguém. */
+const Attack = z.object({
+  pattern: z.string().max(40), name: z.string().max(60), kind: z.enum(['melee', 'heavy', 'ranged', 'charge']),
+  shapes: z.array(z.discriminatedUnion('shape', [
+    z.object({ shape: z.literal('circle'), ...Pt, r: num(0, 20) }),
+    z.object({ shape: z.literal('cone'), ...Pt, dir: Vec, range: num(0, 20), angle: num(0, 360) }),
+    z.object({ shape: z.literal('line'), ...Pt, dir: Vec, length: num(0, 30), width: num(0, 5) }),
+    z.object({ shape: z.literal('ring'), ...Pt, r0: num(0, 20), r1: num(0, 25) }),
+    z.object({ shape: z.literal('safe'), safes: z.array(z.object({ ...Pt, r: num(0, 10) })).max(4) }),
+  ])).min(1).max(8),
+  mult: num(0, 5), total: num(0.1, 4), critical: z.boolean(),
+}).strict();
+
 export const RaidMsg = z.discriminatedUnion('t', [
   z.object({ t: z.literal('raidCreate'), tickets: z.array(z.string().min(1).max(100)).min(1).max(RAID_RULES.maxMonsters) }),
   z.object({ t: z.literal('raidJoin'), raidId: z.string().uuid() }),
@@ -51,7 +67,7 @@ export const RaidMsg = z.discriminatedUnion('t', [
   /** Só o dono: onde estão os monstros dos chamados (o combate dos aliados repete isto). */
   z.object({ t: z.literal('raidMobs'), mobs: z.array(z.object({ id: z.string().min(1).max(100), x: z.number().min(0).max(200), y: z.number().min(0).max(200), a: z.boolean() })).max(RAID_RULES.maxMonsters) }),
   /** Só o dono: um monstro começou um golpe. */
-  z.object({ t: z.literal('raidAtk'), id: z.string().min(1).max(100), atk: z.record(z.unknown()) }),
+  z.object({ t: z.literal('raidAtk'), id: z.string().min(1).max(100), atk: Attack }),
 ]);
 export type RaidMsg = z.infer<typeof RaidMsg>;
 
