@@ -44,7 +44,8 @@ export async function buildState(q: Q, a: Actor) {
 
   const characters = (await q.query(
     `select c.id, c.display_name, c.job_title, c.class_id, c.avatar_id, c.weapon, c.appearance, c.title, c.created_at,
-            coalesce((select sum(amount) from xp_ledger l where l.character_id = c.id), 0)::int as xp
+            coalesce((select sum(amount) from xp_ledger l where l.character_id = c.id), 0)::int as xp,
+            (select s.data->'gear'->c.id->'equipped' from saves s where s.character_id = c.id) as gear
      from characters c where c.is_active order by c.display_name`)).rows;
   const levels = Object.fromEntries(characters.map((c) => [c.id, levelFromXp(c.xp)]));
 
@@ -79,6 +80,7 @@ function publicCharacter(c: Record<string, unknown>) {
   return {
     id: c.id, employeeDisplayName: c.display_name, jobTitle: c.job_title, classId: c.class_id, avatarId: c.avatar_id,
     ...(c.weapon ? { weapon: c.weapon } : {}), ...(c.appearance ? { appearance: c.appearance } : {}), ...(c.title ? { title: c.title } : {}),
+    ...(c.gear && typeof c.gear === 'object' && Object.keys(c.gear).length ? { gear: c.gear } : {}),
     isActive: true, skillPoints: 0, unlockedSkills: {}, createdAt: (c.created_at as Date).toISOString(),
   };
 }

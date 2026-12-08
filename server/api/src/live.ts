@@ -91,7 +91,7 @@ export class LiveHub {
       joined.window = joined.window.filter((t) => now - t < 1000);
       if (joined.window.length >= LIVE_MAX_PER_SECOND) return;            // excesso: ignora (não derruba)
       joined.window.push(now);
-      if (kind === 'raidPos' || kind === 'raidMobs' || kind === 'raidAtk') {
+      if (kind === 'raidPos' || kind === 'raidMobs' || kind === 'raidAtk' || kind === 'raidFx') {
         const rm = RaidMsg.safeParse(msg);
         if (rm.success) void this.raids.handle(joined.characterId, rm.data);
         return;

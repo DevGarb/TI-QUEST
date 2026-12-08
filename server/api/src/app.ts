@@ -168,6 +168,11 @@ export async function buildApp(deps: Deps) {
         [me, JSON.stringify(merged), r.valueCredit, r.materialCredit]);
       if (p.skill_baseline === null && 'progress' in next) await c.query('update progress set skill_baseline = $2 where character_id = $1', [me, r.skillBaseline]);
       for (const f of r.flags) await flag(c, me, f.kind, f.detail);
+      // Trocou de equipamento: os colegas online veem na hora (o visual do herói é público).
+      const eqOf = (d: Record<string, unknown> | null) => JSON.stringify(((d?.gear as Record<string, { equipped?: unknown }> | undefined)?.[me])?.equipped ?? {});
+      const before = eqOf(s.data as Record<string, unknown>);
+      const after = eqOf(merged);
+      if (before !== after) deps.live?.broadcast({ t: 'look', id: me, gear: JSON.parse(after) }, me);
       return { ok: true };
     });
   });
@@ -186,7 +191,7 @@ export async function buildApp(deps: Deps) {
   });
 
   // ───────────── vila ao vivo e aviso de atualização (T92) ─────────────
-  await app.register(fastifyWebsocket, { options: { maxPayload: 4096 } });
+  await app.register(fastifyWebsocket, { options: { maxPayload: 16384 } });
   app.get('/api/live', { websocket: true }, (socket) => {
     if (!deps.live) return socket.close(1013, 'indisponível');
     deps.live.accept(socket);

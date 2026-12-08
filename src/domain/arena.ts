@@ -306,9 +306,11 @@ export type Projectile = {
   crit?: boolean;
   /** Ricochetes restantes (Livro épico). */
   bounce?: number;
+  /** Raid: disparo de um aliado, só para ver (não dá dano aqui; o dano dele já foi contado no navegador dele). */
+  ghost?: boolean;
 };
 
-export type Zone = { id: number; x: number; y: number; r: number; until: number; start: number; dps: number; follow: boolean; slow?: { mult: number; secs: number }; pull?: number; heal?: number; color: string; kind: string };
+export type Zone = { id: number; x: number; y: number; r: number; until: number; start: number; dps: number; follow: boolean; slow?: { mult: number; secs: number }; pull?: number; heal?: number; color: string; kind: string; /** Raid: área de um aliado, só visual. */ ghost?: boolean };
 export type Strike = { at: number; x: number; y: number; r: number; damage: number; stun?: number; slow?: { mult: number; secs: number }; color: string; /** Poder que lançou (visual). */ src?: string };
 export type Summon = { id: number; kind: 'automato' | 'golem' | 'espirito'; x: number; y: number; until: number; damage: number; every: number; range: number; cd: number; color: string; dir: Dir };
 export type Pickup = { id: number; x: number; y: number; kind: 'gold' | ItemId | MaterialId; amount: number; born: number };
@@ -1662,7 +1664,11 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.life -= dt;
-    if (p.owner === 'hero') {
+    if (p.owner === 'hero' && p.ghost) {
+      // Disparo de aliado (raid): voa e some no primeiro monstro, sem dano; frasco e bola de fogo só fazem o estouro.
+      if (!p.lob) for (const e of s.enemies) if (e.hp > 0 && dist(p, e) <= e.r + p.r) { p.life = 0; break; }
+      if (p.life <= 0 && p.explode) s.events.push({ t: 'explode', x: p.x, y: p.y, r: p.explode, color: p.color, kind: p.kind });
+    } else if (p.owner === 'hero') {
       for (const e of [...s.enemies]) {
         if (p.lob) break;                                                 // frasco no ar: só explode ao cair
         if (e.hp <= 0 || p.hit.includes(e.id) || dist(p, e) > e.r + p.r) continue;
@@ -1718,6 +1724,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
       z.x = h.x;
       z.y = h.y;
     }
+    if (z.ghost) continue;                                              // área de aliado: só aparece
     for (const e of [...s.enemies]) {
       if (e.hp <= 0 || dist(z, e) > z.r + e.r) continue;
       if (z.dps > 0) {
@@ -1914,4 +1921,40 @@ export function applyRemoteAttack(s: ArenaState, questId: string, atk: EnemyAtta
   e.state = 'windup';
   e.stateT = atk.total;
   e.attack = atk;
+}
+
+/* ───────── Raid: o que cada um faz aparece para os outros ───────── */
+
+export type GhostShot = { k: string; c: string; x: number; y: number; vx: number; vy: number; r: number; l: number; e?: number; lob?: boolean; h?: boolean };
+export type GhostZone = { k: string; c: string; x: number; y: number; r: number; d: number };
+
+/** Disparos e áreas do herói criados depois de `since` (id), para mandar aos aliados. */
+export function heroShotsSince(s: ArenaState, since: number): { shots: GhostShot[]; zones: GhostZone[]; last: number } {
+  let last = since;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const shots = s.projectiles.filter((p) => p.owner === 'hero' && !p.ghost && p.id > since).map((p) => {
+    last = Math.max(last, p.id);
+    return { k: p.kind, c: p.color, x: r2(p.x), y: r2(p.y), vx: r2(p.vx), vy: r2(p.vy), r: r2(p.r), l: r2(p.life), ...(p.explode ? { e: r2(p.explode) } : {}), ...(p.lob ? { lob: true } : {}), ...(p.homing ? { h: true } : {}) };
+  });
+  const zones = s.zones.filter((z) => !z.ghost && z.id > since).map((z) => {
+    last = Math.max(last, z.id);
+    return { k: z.kind, c: z.color, x: r2(z.x), y: r2(z.y), r: r2(z.r), d: r2(Math.max(0, z.until - s.t)) };
+  });
+  return { shots, zones, last };
+}
+
+/** Aliado: mostra os disparos e áreas que ele lançou (sem dano aqui). */
+export function addGhosts(s: ArenaState, shots: GhostShot[], zones: GhostZone[]) {
+  for (const g of shots.slice(0, 12)) {
+    if (![g.x, g.y, g.vx, g.vy, g.r, g.l].every(Number.isFinite)) continue;
+    s.projectiles.push({
+      id: id(s), owner: 'hero', kind: String(g.k).slice(0, 30), color: String(g.c).slice(0, 12), x: g.x, y: g.y, vx: g.vx, vy: g.vy,
+      r: Math.min(2, Math.max(0.05, g.r)), life: Math.min(4, Math.max(0, g.l)), damage: 0, element: null, pierce: false, homing: false, hit: [], ghost: true,
+      ...(g.e && Number.isFinite(g.e) ? { explode: Math.min(6, g.e) } : {}), ...(g.lob ? { lob: true } : {}),
+    });
+  }
+  for (const z of zones.slice(0, 4)) {
+    if (![z.x, z.y, z.r, z.d].every(Number.isFinite)) continue;
+    s.zones.push({ id: id(s), x: z.x, y: z.y, r: Math.min(8, Math.max(0.2, z.r)), start: s.t, until: s.t + Math.min(15, z.d), dps: 0, follow: false, color: String(z.c).slice(0, 12), kind: String(z.k).slice(0, 30), ghost: true });
+  }
 }

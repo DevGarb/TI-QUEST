@@ -3,7 +3,9 @@ import { gameBus, type LiveSpot } from '../game/bus';
 import { accessToken } from './auth';
 import { API_BASE } from './config';
 import { flushSave } from './sync';
-import type { EnemyAttack } from '../domain/arena';
+import type { EnemyAttack, GhostShot, GhostZone } from '../domain/arena';
+import type { Character } from '../domain/types';
+import { useGame } from '../store/gameStore';
 
 /**
  * Vila ao vivo (T92): conexão WebSocket com o servidor. Manda os passos do herói e recebe os dos colegas online.
@@ -14,12 +16,14 @@ export type LivePeer = LiveSpot & { id: string };
 
 /** Raid em grupo (T93): monstro (chamado do dono) com a vida guardada no servidor. */
 export type RaidMonster = { ticketId: string; questId: string; title: string; region: string; points: number; difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'BOSS'; xp: number; maxHp: number; hp: number; dead: boolean };
-export type RaidInfo = { raidId: string; host: string; state: 'lobby' | 'fight' | 'done'; members: string[]; monsters: RaidMonster[] };
+export type RaidInfo = { raidId: string; host: string; leader?: string; state: 'lobby' | 'fight' | 'done'; members: string[]; monsters: RaidMonster[] };
 export type RaidEvent =
   | { t: 'raidHp'; ticketId: string; hp: number; maxHp: number; by: string; amount?: number }
   | { t: 'raidKill'; ticketId: string; by: string; owner: string; xp: number; difficulty?: RaidMonster['difficulty']; dmg?: Record<string, number> }
   | { t: 'raidMobs'; mobs: { id: string; x: number; y: number; a: boolean }[] }
   | { t: 'raidAtk'; id: string; atk: EnemyAttack }
+  | { t: 'raidLeader'; id: string }
+  | { t: 'raidFx'; id: string; fx: Record<string, unknown>[]; pr: GhostShot[]; zn: GhostZone[] }
   | { t: 'raidPos'; id: string; x: number; y: number }
   | { t: 'raidEnd'; raidId: string; result: 'won' | 'cancelled' | 'abandoned' };
 
@@ -54,6 +58,8 @@ export const raidActions = {
   /** Só o dono: onde estão os monstros e que golpe começaram (os aliados repetem). */
   mobs: (mobs: { id: string; x: number; y: number; a: boolean }[]) => send({ t: 'raidMobs', mobs }),
   atk: (id: string, atk: EnemyAttack) => send({ t: 'raidAtk', id, atk }),
+  /** O que o meu herói fez (golpes, magias, disparos), para os aliados verem. */
+  fx: (fx: object[], pr: GhostShot[], zn: GhostZone[]) => send({ t: 'raidFx', fx, pr, zn }),
   pos: (x: number, y: number) => send({ t: 'raidPos', x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }),
   dismissInvite: (raidId: string) => useLive.setState((s) => { const invites = { ...s.invites }; delete invites[raidId]; return { invites }; }),
 };
@@ -122,6 +128,11 @@ async function connect() {
       const p = { id: String(m.id), x: Number(m.x), y: Number(m.y), f: m.f as LiveSpot['f'] };
       useLive.setState((s) => ({ online: { ...s.online, [p.id]: p } }));
       gameBus.emit('livePos', p);
+    } else if (m.t === 'look') {
+      // Colega trocou de equipamento: a vila e a raid passam a mostrar o herói como ele está.
+      const id = String(m.id);
+      const gear = (m.gear && typeof m.gear === 'object' ? m.gear : {}) as Character['gear'];
+      useGame.setState((s) => ({ characters: s.characters.map((c) => (c.id === id ? { ...c, gear } : c)) }));
     } else if (m.t === 'leave') {
       useLive.setState((s) => {
         const online = { ...s.online };
@@ -138,7 +149,7 @@ async function connect() {
       useLive.setState((s) => { const invites = { ...s.invites }; delete invites[r.raidId]; return { raid: r, invites }; });
     } else if (m.t === 'raidError') {
       useLive.setState({ raidError: String(m.error) });
-    } else if (m.t === 'raidHp' || m.t === 'raidKill' || m.t === 'raidPos' || m.t === 'raidEnd' || m.t === 'raidMobs' || m.t === 'raidAtk') {
+    } else if (m.t === 'raidHp' || m.t === 'raidKill' || m.t === 'raidPos' || m.t === 'raidEnd' || m.t === 'raidMobs' || m.t === 'raidAtk' || m.t === 'raidLeader' || m.t === 'raidFx') {
       if (m.t === 'raidEnd') useLive.setState({ raid: null });
       raidListeners.forEach((fn) => fn(m as unknown as RaidEvent));
     } else if (m.t === 'maintenance') {

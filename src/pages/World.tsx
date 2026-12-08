@@ -18,6 +18,7 @@ import { PDI_STATUS_LABEL, TRAININGS, milestonesOf, pdiPlanOf, stepWhen, type Pd
 import { ATTRIBUTE_LABELS } from '../domain/classes';
 import spriteCredits from '../assets/lpc/credits.json';
 import { CLASS_LOOK } from '../domain/appearance';
+import { lookOf } from '../store/lookOf';
 import { isUnlocked, powersOf, type Power } from '../domain/powers';
 import PowerIcon from '../components/PowerIcon';
 import { archetypeFor } from '../domain/monsters';
@@ -149,7 +150,7 @@ function WorldScreen() {
     // Modo servidor (T92): a vila mostra só quem está online, ao vivo. Demonstração: colegas passeando sozinhos.
     npcs: SERVER_MODE ? [] : characters
       .filter((c) => c.id !== active.id && c.isActive)
-      .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: heroLevel(ledger, publicLevels, c.id), appearance: { ...(c.appearance ?? CLASS_LOOK[c.classId]), gear: gearOf(gearState, c.id).equipped } })),
+      .map((c) => ({ id: c.id, name: c.employeeDisplayName, classId: c.classId, level: heroLevel(ledger, publicLevels, c.id), appearance: lookOf(c, gearState) })),
     mobs: worldMobs,
   }));
   // Equipou ou tirou uma peça no Ferreiro: o herói na vila troca de visual na hora.
@@ -177,7 +178,7 @@ function WorldScreen() {
       const p = useLive.getState().online[id];
       if (!c || !p) return [];
       return [{ ...p, name: c.employeeDisplayName, classId: c.classId, level: heroLevel(ledger, publicLevels, c.id),
-        appearance: { ...(c.appearance ?? CLASS_LOOK[c.classId]), gear: gearOf(gearState, c.id).equipped } }];
+        appearance: lookOf(c, gearState) }];
     }) : [];
   }, [rosterKey, characters, ledger, publicLevels, gearState]);
   useEffect(() => {

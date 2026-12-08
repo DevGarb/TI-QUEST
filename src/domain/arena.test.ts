@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyRemoteAttack, applyRemoteMobs, raidMobsOf, ARENA, canCast, canRoll, COMBO, createArena, createHunt, FIELD_RULES, type ArenaEvent, IDLE_INPUT, inShape, mergeExtra, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
+import { addGhosts, heroShotsSince, applyRemoteAttack, applyRemoteMobs, raidMobsOf, ARENA, canCast, canRoll, COMBO, createArena, createHunt, FIELD_RULES, type ArenaEvent, IDLE_INPUT, inShape, mergeExtra, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
 import { CLASS_LIST, CLASSES } from './classes';
 import { CLASS_WEAPONS } from './weapons';
 import { monsterFromQuest } from './monsters';
@@ -618,5 +618,24 @@ describe('raid: o dono comanda os monstros, os aliados repetem (T100)', () => {
     m.hp = 0;                                                       // servidor: monstro derrotado
     step(s, IDLE_INPUT, DT);
     expect(s.phase).toBe('won');
+  });
+});
+
+describe('raid: o aliado vê os disparos dos outros (T102)', () => {
+  it('disparo do aliado voa e some no monstro sem tirar vida; o meu vai para os aliados', () => {
+    const s = createHunt({
+      character: hero('arquimago'), level: 3, seed: 5, capLeft: 30, field: true,
+      tickets: [{ ...monsterFromQuest({ ...quest('EASY'), id: 'grti:2001', points: 5 }), xp: 50 }],
+    });
+    const m = s.enemies.find((e) => e.questId)!;
+    m.shared = true;
+    const hp = m.hp;
+    addGhosts(s, [{ k: 'centelha', c: '#fff', x: m.x - 3, y: m.y, vx: 10, vy: 0, r: 0.3, l: 1 }, { k: 'frasco', c: '#0f0', x: m.x - 2, y: m.y, vx: 6, vy: 0, r: 0.3, l: 0.3, e: 1.5, lob: true }], [{ k: 'nevoa', c: '#0ff', x: m.x, y: m.y, r: 2, d: 2 }]);
+    const evs: ArenaEvent[] = [];
+    for (let i = 0; i < 30; i++) evs.push(...step(s, IDLE_INPUT, DT));
+    expect(m.hp).toBe(hp);                                                    // nada de dano em dobro
+    expect(evs.some((e) => e.t === 'explode')).toBe(true);                    // o frasco do aliado estoura na tela
+    expect(evs.some((e) => e.t === 'hit' && e.target === 'enemy')).toBe(false);
+    expect(heroShotsSince(s, 0).shots).toHaveLength(0);                       // disparo de aliado não volta para a rede
   });
 });
