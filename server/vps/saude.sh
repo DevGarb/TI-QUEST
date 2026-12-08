@@ -13,8 +13,10 @@ done
 
 sec "Erros na API nas últimas 24 h"
 for s in $(docker service ls --format '{{.Name}}' | grep -i tiquest); do
-  echo "-- $s"; docker service logs --since 24h --raw "$s" 2>&1 | grep -Ei '"level":(50|60)|error|erro|exception|unhandled|ECONN|timeout' | tail -20
-  echo "total de linhas de erro: $(docker service logs --since 24h --raw "$s" 2>&1 | grep -Eic '"level":(50|60)|error|exception|unhandled')"
+  # Lê os logs uma vez só (com limite de tempo e de linhas: em serviço muito falante o docker demora)
+  LOGS=$(timeout 60 docker service logs --since 24h --tail 20000 --raw "$s" 2>&1)
+  echo "-- $s: $(printf '%s\n' "$LOGS" | wc -l) linhas lidas, $(printf '%s\n' "$LOGS" | grep -Eic '"level":(50|60)|error|exception|unhandled') com erro"
+  printf '%s\n' "$LOGS" | grep -Ei '"level":(50|60)|error|erro|exception|unhandled|ECONN|timeout' | cut -c1-300 | tail -20
 done
 
 sec "Versão no ar e saúde"
