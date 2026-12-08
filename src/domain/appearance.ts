@@ -27,6 +27,12 @@ export type Appearance = {
   glasses: boolean;
   /** Equipamentos vestidos (elmo, armadura, amuleto, anel), desenhados por cima da roupa. Vem do Ferreiro, não da criação. */
   gear?: Partial<Record<GearSlot, GearId>>;
+  /**
+   * Folha pronta, em `src/assets/lpc/folhas` e sem a extensão (experimento da T124): um desenho só, no lugar das
+   * camadas LPC. Quem tem isso ignora pele, cabelo, roupa e equipamento — o desenho já vem fechado. Campo
+   * opcional e sem padrão: herói salvo sem ele continua montado por camadas, como sempre.
+   */
+  sheet?: string;
 };
 
 /** Ordem de desenho de cada espaço de equipamento (entre as camadas LPC do herói). */
