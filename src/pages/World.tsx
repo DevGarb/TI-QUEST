@@ -9,6 +9,7 @@ import { CLASSES } from '../domain/classes';
 import type { Quest } from '../domain/types';
 import { gameBus, type InteractTarget } from '../game/bus';
 import { buildVillage } from '../game/villageMap';
+import { keeperFromId, tipsFor, type VillageState } from '../game/shopkeepers';
 import type { WorldData, WorldMob } from '../game/types';
 import Grimoire from './Grimoire';
 import CharacterProfile from './CharacterProfile';
@@ -24,12 +25,14 @@ import { archetypeFor } from '../domain/monsters';
 import { difficultyFromPoints, isTicketQuest, ticketState, ticketXpValue } from '../domain/tickets';
 import type { ArenaResult } from './Arena';
 import { ITEM_LIST } from '../domain/items';
-import { armoryOf, gearOf, TEST_MODE, walletOf } from '../store/gameStore';
+import { armoryOf, attrPointsFree, gearOf, progressOf, TEST_MODE, walletOf } from '../store/gameStore';
 import { AttributesPanel, ExamsSection, MonthCheckin, RespecSection, SkillsPanel } from './ProgressPanels';
 import { HUNT_RULES } from '../domain/skills';
 import { allExams } from '../store/gameStore';
 import { SERVER_MODE } from '../server/config';
-import { raidActions, useLive, type RaidInfo } from '../server/live';
+import { raidActions, setInVillage, stopLive, useLive, type RaidInfo } from '../server/live';
+import { flushSave } from '../server/sync';
+import { signOut } from '../server/auth';
 import type { LiveHero } from '../game/bus';
 import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
@@ -74,6 +77,12 @@ const MENU: Array<{ id: PanelId; label: string; key: string; icon: typeof User }
   { id: 'ferreiro', label: 'Ferreiro', key: 'F', icon: Hammer },
 ];
 
+/** Qual janela cada lugar da vila abre. Fica fora do componente porque o dono do lugar também usa. */
+const PANEL_DO_LUGAR: Record<string, PanelId> = {
+  taverna: 'missoes', biblioteca: 'grimorio', torre: 'torre', academia: 'academia',
+  arena: 'arena', masmorra: 'masmorra', ferreiro: 'ferreiro', botica: 'loja',
+};
+
 export default function World() {
   const active = useActiveCharacter();
   const role = useGame((s) => s.session.role);
@@ -92,6 +101,11 @@ function WorldScreen() {
   const logout = useGame((s) => s.logout);
   const progress = useCharacterProgress(active.id);
   const navigate = useNavigate();
+
+  const wallets = useGame((s) => s.wallets);
+  const armory = useGame((s) => s.armory[active.id]);
+  const progressMap = useGame((s) => s.progress);
+  const pointsState = useGame((s) => s);
 
   const [panel, setPanel] = useState<PanelId | null>(null);
   // Som de fundo da vila (noite com grilos e lanternas) e um toque ao abrir cada painel.
@@ -185,12 +199,51 @@ function WorldScreen() {
   useEffect(() => gameBus.on('hint', setHint), []);
   useEffect(() => gameBus.emit('overlay', battle !== null), [battle]);
 
+  /**
+   * O que os donos dos lugares enxergam do herói (T115). Só leitura: a conversa comenta o estado, nunca o muda.
+   * Fica aqui porque é a única tela que tem o store inteiro à mão; `shopkeepers.ts` recebe pronto e continua puro.
+   */
+  const villageState = useMemo<VillageState>(() => {
+    const w = walletOf(wallets, active.id);
+    const prog = progressOf(progressMap, active.id);
+    const arma = equippedWeapon(active.classId, active.weapon);
+    let prontos = 0;
+    let abertos = 0;
+    for (const q of quests) {
+      const st = ticketState(q, ledger, active.id);
+      if (st === 'pronto') prontos++;
+      else if (st === 'aberto') abertos++;
+    }
+    return {
+      level: progress.level,
+      skillPoints: prog.skillPoints,
+      attrPoints: attrPointsFree(pointsState, active.id),
+      gold: w.gold,
+      potions: (w.items.pocao_vida ?? 0) + (w.items.pocao_mana ?? 0),
+      elixirs: w.items.elixir ?? 0,
+      rarity: armory?.rarity[arma] ?? 'comum',
+      prontos,
+      abertos,
+    };
+  }, [wallets, progressMap, pointsState, armory, active.id, active.classId, active.weapon, progress.level, quests, ledger]);
+
   const onInteract = useCallback(
     (t: InteractTarget) => {
       if (t.kind === 'place') {
-        const map: Record<string, PanelId> = { taverna: 'missoes', biblioteca: 'grimorio', torre: 'torre', academia: 'academia', arena: 'arena', masmorra: 'masmorra', ferreiro: 'ferreiro', botica: 'loja' };
-        setPanel(map[t.id]!);
+        setPanel(PANEL_DO_LUGAR[t.id]!);
       } else if (t.kind === 'npc') {
+        // Dono do lugar (T114): se apresenta e abre a janela pelo botão, em vez da porta abrir sozinha.
+        const dono = keeperFromId(t.id);
+        if (dono) {
+          setDialog({
+            speaker: dono.name,
+            // A apresentação é sempre a mesma; o que muda é a dica no fim, tirada do estado do herói.
+            lines: [...dono.lines, ...tipsFor(dono, villageState)],
+            // Fecha a fala junto: senão a caixa fica atrás do painel e reaparece quando ele fecha.
+            actions: [{ label: dono.enter, primary: true, run: () => { setDialog(null); setPanel(PANEL_DO_LUGAR[dono.place]!); } }],
+          });
+          return;
+        }
         const c = characters.find((x) => x.id === t.id);
         if (!c) return;
         const lvl = heroLevel(ledger, publicLevels, c.id);
@@ -235,9 +288,25 @@ function WorldScreen() {
         }
       }
     },
-    [characters, ledger, publicLevels, quests, startBattle, active.id, openField],
+    [characters, ledger, publicLevels, quests, startBattle, active.id, openField, villageState],
   );
   useEffect(() => gameBus.on('interact', onInteract), [onInteract]);
+
+  // Vila ao vivo (T106): entrou na tela do jogo, aparece para os outros; foi para o painel ou saiu, some.
+  useEffect(() => {
+    if (!SERVER_MODE) return;
+    setInVillage(true);
+    return () => setInVillage(false);
+  }, []);
+
+  /** Sair do jogo (Esc → Sair): salva, some da vila e volta para a tela de login. */
+  const exitGame = async () => {
+    if (!SERVER_MODE) { logout(); navigate('/characters'); return; }
+    await flushSave().catch(() => undefined);
+    stopLive();
+    await signOut();
+    window.location.assign('/');
+  };
 
   // Atalhos de teclado.
   useEffect(() => {
@@ -351,6 +420,13 @@ function WorldScreen() {
               </span>
               <span className="font-tome text-xs font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">Trocar</span>
               <span className="font-tome text-xs leading-none text-gilt/70">herói</span>
+            </button>
+            <button onClick={() => void exitGame()} className="group flex w-[4.6rem] flex-col items-center gap-0.5 focus:outline-none" title="Sair do jogo (salva e desconecta)">
+              <span className="px-slot grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
+                <PxIcon name="fechar" className="h-8 w-8" />
+              </span>
+              <span className="font-tome text-xs font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">Sair</span>
+              <span className="font-tome text-xs leading-none text-gilt/70">do jogo</span>
             </button>
           </div>
         )}

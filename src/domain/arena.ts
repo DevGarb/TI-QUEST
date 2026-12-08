@@ -10,7 +10,7 @@
  * Por desempenho, `step` altera o estado recebido.
  */
 import { CLASSES } from './classes';
-import { combatStats, totalAttrs, type CombatAttrs } from './attributes';
+import { ATTR_HUNT_RULES, combatStats, totalAttrs, type CombatAttrs } from './attributes';
 import { scaleEffect, skillCooldownMult, skillManaMult } from './skills';
 import { isUnlocked, powerById, powersOf, type Power, type PowerEffect } from './powers';
 import { DROPS } from './drops';
@@ -130,7 +130,17 @@ export type HeroState = {
   attackCd: number;
   itemCd: number;
   /** Animação atual (para o desenho). */
-  anim: { name: 'attack' | 'cast' | 'hurt' | 'roll' | 'none'; start: number; dur: number; /** Instante do contato do golpe. */ hit?: number };
+  anim: {
+    name: 'attack' | 'cast' | 'hurt' | 'roll' | 'none';
+    start: number;
+    dur: number;
+    /** Instante do contato do golpe. */
+    hit?: number;
+    /** Só em 'hurt': peso da pancada (0..1 do máximo de vida) e de onde ela veio (unitário). */
+    power?: number;
+    kx?: number;
+    ky?: number;
+  };
   /** Invulnerável até (s). */
   invulnUntil: number;
   /** Empurrão recebido (casas/s), decai rápido. */
@@ -305,6 +315,9 @@ export type Strike = { at: number; x: number; y: number; r: number; damage: numb
 export type Summon = { id: number; kind: 'automato' | 'golem' | 'espirito'; x: number; y: number; until: number; damage: number; every: number; range: number; cd: number; color: string; dir: Dir };
 export type Pickup = { id: number; x: number; y: number; kind: 'gold' | ItemId | MaterialId; amount: number; born: number };
 
+/** Quanto tempo um coletável fica no chão (s). O desenho usa isto para piscar antes de sumir. */
+export const PICKUP_LIFE = { arena: 15, hunt: 20 } as const;
+
 export type ArenaEvent =
   /** Raid: o monstro de um chamado começou um golpe (o dono repassa aos aliados). */
   | { t: 'eatk'; questId: string; atk: EnemyAttack }
@@ -319,6 +332,7 @@ export type ArenaEvent =
   | { t: 'spawnWarn'; x: number; y: number }
   | { t: 'telegraph'; name: string; critical: boolean }
   | { t: 'skillPoint'; x: number; y: number; amount: number; lucky: boolean }
+  | { t: 'attrPoint'; x: number; y: number; amount: number }
   | { t: 'ticketXp'; x: number; y: number; amount: number; questId: string }
   | { t: 'cast'; powerId: string; x: number; y: number; tx: number; ty: number; color: string }
   | { t: 'nova'; x: number; y: number; r: number; color: string; /** Poder ou monstro de origem (visual). */ src?: string }
@@ -352,6 +366,10 @@ export type HuntState = {
   progress: number;
   /** Pontos ganhos nesta caçada. */
   earned: number;
+  /** Pontos de atributo (T105): o que ainda cabe hoje, a barra e o ganho desta caçada. */
+  attrCapLeft: number;
+  attrProgress: number;
+  attrEarned: number;
   kills: { common: number; elite: number; ticket: number };
   /** Chamados (missões) derrotados nesta caçada que dão recompensa hoje. */
   ticketKills: string[];
@@ -437,8 +455,10 @@ export function createArena(opts: {
   character: Character; level: number; monster: Monster; items?: Inventory; seed?: number; practice?: boolean;
   /** Raridade de cada arma do herói (o que não estiver aqui é comum). */
   weaponRarity?: Partial<Record<WeaponId, Rarity>>;
-  /** Pontos distribuídos nos atributos de combate (somados à base da classe). */
+  /** Pontos distribuídos nos atributos de combate (somados à base da classe, se ainda não começou do zero). */
   allocated?: Partial<CombatAttrs>;
+  /** T105: começou do zero (sem a base da classe). */
+  attrV2?: boolean;
   /** Nível de cada habilidade (1–10). */
   skillLevels?: Record<string, number>;
   /** Bônus fixos extras (insígnias e equipamentos), em fração; vida, mana e mana/s em valor absoluto. */
@@ -447,7 +467,7 @@ export function createArena(opts: {
   const { character, level, monster, practice = false } = opts;
   const cls = CLASSES[character.classId];
   const wid = equippedWeapon(character.classId, character.weapon);
-  const cs = combatStats(totalAttrs(character.classId, opts.allocated), wid);
+  const cs = combatStats(totalAttrs(character.classId, opts.allocated, !opts.attrV2), wid);
   const lvlMult = 1 + (Math.max(1, level) - 1) * 0.05;
   const ex = opts.extra ?? {};
   const maxHp = heroMaxHp(level) + cs.bonusHp + Math.round(ex.hp ?? 0);
@@ -667,11 +687,13 @@ function damageHero(s: ArenaState, amount: number, from?: Vec & { kind?: EnemySt
   h.hp = Math.max(0, h.hp - dealt);
   s.events.push({ t: 'hit', x: h.x, y: h.y - 0.6, amount: dealt, target: 'hero', absorbed: Math.round(absorbed) });
   if (dealt > 0) {
-    h.anim = { name: 'hurt', start: s.t, dur: 0.25 };
+    // Pancada forte cambaleia mais e por mais tempo (o desenho usa power/kx/ky em game/animStyle.ts)
+    const power = Math.max(0, Math.min(1, dealt / Math.max(1, h.maxHp) / 0.3));
+    const d = from ? norm({ x: h.x - from.x, y: h.y - from.y }) : { x: 0, y: 0 };
+    const k = d.x === 0 && d.y === 0 ? { x: -Math.cos(Math.atan2(h.aim.y, h.aim.x)), y: -Math.sin(Math.atan2(h.aim.y, h.aim.x)) } : d;
+    h.anim = { name: 'hurt', start: s.t, dur: 0.22 + 0.22 * power, power, kx: k.x, ky: k.y };
     h.invulnUntil = s.t + RULES.hurtInvuln;
     if (from) {
-      const d = norm({ x: h.x - from.x, y: h.y - from.y });
-      const k = d.x === 0 && d.y === 0 ? { x: -1, y: 0 } : d;
       h.kb = { x: k.x * RULES.hurtKnock, y: k.y * RULES.hurtKnock };
     }
     if (dealt >= h.maxHp * 0.15) s.events.push({ t: 'hitstop', secs: 0.08, scale: 0.05 });
@@ -1374,6 +1396,8 @@ export function eliteStats(level: number) {
 export function createHunt(opts: Parameters<typeof createArena>[0] extends infer O ? Omit<O & object, 'monster'> & {
   capLeft: number;
   progress?: number;
+  attrCapLeft?: number;
+  attrProgress?: number;
   tickets?: Array<Monster & { xp?: number }>;
   rewardable?: string[];
   /** Campo dos Chamados: os chamados fechados viram monstros com a força da pontuação e dão XP. */
@@ -1390,6 +1414,9 @@ export function createHunt(opts: Parameters<typeof createArena>[0] extends infer
       capLeft: Math.max(0, opts.capLeft),
       progress: opts.progress ?? 0,
       earned: 0,
+      attrCapLeft: Math.max(0, opts.attrCapLeft ?? 0),
+      attrProgress: opts.attrProgress ?? 0,
+      attrEarned: 0,
       kills: { common: 0, elite: 0, ticket: 0 },
       ticketKills: [],
       rewardable: [...(opts.rewardable ?? [])],
@@ -1438,6 +1465,34 @@ function farSpot(s: ArenaState, minDist: number): Vec {
 }
 
 /** Pontos de habilidade por abate, respeitando o limite diário. */
+/** Ponto de atributo (T105): barra própria; chamado derrotado dá 1. Respeita o limite do dia. */
+function attrReward(s: ArenaState, x: number, y: number, fill: number, whole = 0) {
+  const hu = s.hunt!;
+  let pts = whole;
+  hu.attrProgress += fill;
+  while (hu.attrProgress >= 1 - 1e-9) { hu.attrProgress -= 1; pts += 1; }
+  const got = Math.min(pts, hu.attrCapLeft);
+  if (got > 0) {
+    hu.attrCapLeft -= got;
+    hu.attrEarned += got;
+    s.events.push({ t: 'attrPoint', x, y: y - 1.3, amount: got });
+  }
+  if (hu.attrCapLeft <= 0) hu.attrProgress = Math.min(hu.attrProgress, 0.99);
+}
+
+/** Raid: chamado derrubado pelo grupo. Quem causou dano leva os pontos de habilidade e 1 de atributo (T105). */
+export function raidKillReward(s: ArenaState, x: number, y: number) {
+  const hu = s.hunt;
+  if (!hu) return;
+  const got = Math.min(HUNT_RULES.ticketPoints, hu.capLeft);
+  if (got > 0) {
+    hu.capLeft -= got;
+    hu.earned += got;
+    s.events.push({ t: 'skillPoint', x, y: y - 0.8, amount: got, lucky: false });
+  }
+  attrReward(s, x, y, 0, ATTR_HUNT_RULES.ticketPoints);
+}
+
 function huntReward(s: ArenaState, e: EnemyState) {
   const hu = s.hunt!;
   let points = 0;
@@ -1452,6 +1507,7 @@ function huntReward(s: ArenaState, e: EnemyState) {
   if (e.kind === 'common') {
     hu.kills.common += 1;
     fill(HUNT_RULES.commonProgress);
+    attrReward(s, e.x, e.y, ATTR_HUNT_RULES.commonProgress);
     if (rand(s) < HUNT_RULES.luckyChance) {
       points += 1;
       lucky = true;
@@ -1463,6 +1519,7 @@ function huntReward(s: ArenaState, e: EnemyState) {
       if (!hu.ticketKills.includes(e.questId)) {
         hu.ticketKills.push(e.questId);
         s.events.push({ t: 'ticketXp', x: e.x, y: e.y - 1, amount: e.xp ?? 0, questId: e.questId });
+        attrReward(s, e.x, e.y, 0, ATTR_HUNT_RULES.ticketPoints);
       }
     } else if (e.questId) {
       hu.kills.ticket += 1;
@@ -1474,6 +1531,7 @@ function huntReward(s: ArenaState, e: EnemyState) {
     } else {
       hu.kills.elite += 1;
       fill(HUNT_RULES.eliteProgress);
+      attrReward(s, e.x, e.y, ATTR_HUNT_RULES.eliteProgress);
     }
   }
   if (points <= 0) return;
@@ -1803,7 +1861,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
     s.enemies = s.enemies.filter((e) => e.hp > 0);
     huntSpawns(s, dt);
     for (const p of s.pickups) if (dist(p, h) < 0.7) collect(s, p);
-    s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < 20);
+    s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < PICKUP_LIFE.hunt);
     if (h.hp <= 0) {
       s.phase = 'lost';
       s.events.push({ t: 'end', result: 'lost' });
@@ -1839,9 +1897,9 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
     spawnMinion(s);
   }
 
-  // Coleta (passando por cima) — itens somem depois de 15 s
+  // Coleta (passando por cima) — itens somem depois de PICKUP_LIFE segundos
   for (const p of s.pickups) if (dist(p, h) < 0.7) collect(s, p);
-  s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < 15);
+  s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < PICKUP_LIFE.arena);
 
   if (h.hp <= 0 || s.t >= RULES.timeLimit) {
     s.phase = 'lost';
@@ -1942,4 +2000,12 @@ export function addGhosts(s: ArenaState, shots: GhostShot[], zones: GhostZone[])
     if (![z.x, z.y, z.r, z.d].every(Number.isFinite)) continue;
     s.zones.push({ id: id(s), x: z.x, y: z.y, r: Math.min(8, Math.max(0.2, z.r)), start: s.t, until: s.t + Math.min(15, z.d), dps: 0, follow: false, color: String(z.c).slice(0, 12), kind: String(z.k).slice(0, 30), ghost: true });
   }
+}
+
+/**
+ * Vida do monstro da raid avisada pelo servidor. Nunca zera por aqui: o "vida 0" chega antes do aviso de abate
+ * (que espera o XP ser gravado). Se zerasse, a luta acabava neste navegador sem o abate, sem XP e sem ouro.
+ */
+export function applyRaidHp(e: EnemyState, hp: number) {
+  if (e.hp > 0 && Number.isFinite(hp)) e.hp = Math.max(1, Math.min(e.hp, hp));
 }

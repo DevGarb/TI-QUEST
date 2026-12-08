@@ -541,7 +541,7 @@ describe('antiabuso (T99)', () => {
   it('atributos e habilidades: só valem os pontos realmente ganhos', async () => {
     await put('tok_isa', { progress: { char_isabelle: { allocated: { for: 40, vit: 40 }, skillLevels: { frasco_volatil: 10 }, skillPoints: 500, respecs: 0, skillRespecs: 0, skillProgress: 0, huntDay: { date: '', points: 0 } } } });
     const p = (await savedOf('tok_isa')).progress.char_isabelle;
-    expect((p.allocated.for ?? 0) + (p.allocated.vit ?? 0)).toBeLessThan(10);     // sem nível nem mês, quase nenhum ponto
+    expect((p.allocated.for ?? 0) + (p.allocated.vit ?? 0)).toBeLessThan(40);     // pediu 80: só fica o que ela ganhou (mês, nível)
     expect(p.skillPoints).toBeLessThan(100);
     const kinds = (await flagsOf()).filter((f) => f.characterId === 'char_isabelle').map((f) => f.kind);
     expect(kinds).toEqual(expect.arrayContaining(['atributos_acima_do_ganho']));
@@ -587,6 +587,66 @@ describe('raid: comando passa adiante e golpes de todos aparecem (T102)', () => 
     expect(fel.last('raidEnd')).toMatchObject({ result: 'won' });
     expect(await xpOf('tok_isa')).toBe(before + 1);                         // a dona saiu sem bater: leva o mínimo (a linha que marca o chamado)
     expect((fel.last('raidKill')!.shares as Record<string, number>).char_felipe).toBe(19);   // 20 XP: o resto vai para quem lutou
+    isa.ws.terminate(); fel.ws.terminate();
+  });
+});
+
+describe('atributos do zero e ponto de atributo na caça (T105)', () => {
+  it('caça dá no máximo 4 pontos de atributo por dia, com balde de tempo', async () => {
+    await db.query(`update tiquest.progress set attr_bucket = null, attr_date = null, attr_points = 0 where character_id = 'char_felipe'`);
+    expect((await call('POST', '/api/hunt', 'tok_fel', { points: 0, progress: 0, attrPoints: 3, attrProgress: 0.2 })).json().attrAwarded).toBe(3);
+    expect((await call('POST', '/api/hunt', 'tok_fel', { points: 0, progress: 0, attrPoints: 3, attrProgress: 0.2 })).json()).toMatchObject({ attrAwarded: 1, attrUsedToday: 4 });
+    expect((await call('POST', '/api/hunt', 'tok_fel', { points: 0, progress: 0, attrPoints: 9, attrProgress: 0 })).statusCode).toBe(400);
+  });
+
+  it('quem começou do zero pode distribuir os 40 + o que ganhou; mais que isso é desfeito', async () => {
+    const put = (body: unknown) => app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_fel', 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+    const prog = (allocated: object) => ({ progress: { char_felipe: { attrV2: true, allocated, skillLevels: {}, skillPoints: 0, respecs: 0, skillRespecs: 0, skillProgress: 0, huntDay: { date: '', points: 0 } } } });
+    await put(prog({ des: 30, int: 14 }));                                    // 44 = 40 do começo + 4 da caça
+    let p = (await call('GET', '/api/state', 'tok_fel')).json().save.progress.char_felipe;
+    expect(p.allocated.des + p.allocated.int).toBeGreaterThanOrEqual(44);
+    await put(prog({ des: 200, int: 14 }));                                   // muito além
+    p = (await call('GET', '/api/state', 'tok_fel')).json().save.progress.char_felipe;
+    expect(p.allocated.des + p.allocated.int).toBeLessThan(150);
+  });
+});
+
+describe('um herói, um computador e sumir da vila no painel (T106)', () => {
+  type Msg = Record<string, unknown> & { t: string };
+  const connect = async (token: string, extra: object = {}) => {
+    const ws = await app.injectWS('/api/live');
+    const inbox: Msg[] = [];
+    const closed: { code?: number } = {};
+    ws.on('message', (d: Buffer) => inbox.push(JSON.parse(String(d))));
+    ws.on('close', (code: number) => { closed.code = code; });
+    ws.send(JSON.stringify({ t: 'hello', token, pos: { x: 10, y: 10, f: 'down' }, ...extra }));
+    return { ws, inbox, closed, send: (m: object) => ws.send(JSON.stringify(m)), last: (t: string) => [...inbox].reverse().find((m) => m.t === t) };
+  };
+  const until = async (fn: () => boolean) => { for (let i = 0; i < 80 && !fn(); i++) await new Promise((r) => setTimeout(r, 25)); };
+  const save = (session: string) => app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_fel', 'content-type': 'application/json', 'x-tiquest-session': session }, payload: JSON.stringify({ rewardDays: {} }) });
+
+  it('o mesmo login em outro computador: o antigo é derrubado e não salva mais por cima', async () => {
+    const a = await connect('tok_fel', { session: 'pc-a' });
+    await until(() => !!a.last('welcome'));
+    expect((await save('pc-a')).statusCode).toBe(200);
+    const b = await connect('tok_fel', { session: 'pc-b' });
+    await until(() => !!b.last('welcome') && a.closed.code !== undefined);
+    expect(a.closed.code).toBe(4004);
+    expect((await save('pc-a')).statusCode).toBe(409);                        // o computador antigo não atropela o novo
+    expect((await save('pc-b')).statusCode).toBe(200);
+    b.ws.terminate();
+  });
+
+  it('foi para o painel: some da vila dos outros; voltou: aparece de novo', async () => {
+    const isa = await connect('tok_isa', { session: 'isa-1' });
+    const fel = await connect('tok_fel', { session: 'fel-1', away: true });   // entrou direto no painel
+    await until(() => !!isa.last('welcome') && !!fel.last('welcome'));
+    expect(isa.inbox.some((m) => m.t === 'join' && m.id === 'char_felipe')).toBe(false);
+    fel.send({ t: 'back' });
+    await until(() => isa.inbox.some((m) => m.t === 'join' && m.id === 'char_felipe'));
+    fel.send({ t: 'away' });
+    await until(() => isa.inbox.some((m) => m.t === 'leave' && m.id === 'char_felipe'));
+    expect(isa.inbox.some((m) => m.t === 'leave' && m.id === 'char_felipe')).toBe(true);
     isa.ws.terminate(); fel.ws.terminate();
   });
 });

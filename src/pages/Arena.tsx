@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { snapshot, withLerp, type Snapshot } from '../game/interp';
 import PxIcon, { type PxIconName } from '../components/PxIcon';
-import { addGhosts, applyRemoteAttack, applyRemoteMobs, heroShotsSince, canCast, canRoll, createArena, createHunt, mergeExtra, nearestEnemy, raidMobsOf, RULES, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { addGhosts, applyRaidHp, raidKillReward, applyRemoteAttack, applyRemoteMobs, heroShotsSince, canCast, canRoll, createArena, createHunt, mergeExtra, nearestEnemy, raidMobsOf, RULES, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
 import { sound } from '../game/audio';
 import { IS_TOUCH } from '../game/pointerMode';
 import { CREATURE_VOICE, creatureOfEnemy } from '../game/lpcMonsters';
@@ -15,6 +15,7 @@ import { DROPS } from '../domain/drops';
 import { MATERIAL_LIST } from '../domain/materials';
 import { monsterFromQuest } from '../domain/monsters';
 import { HUNT_RULES } from '../domain/skills';
+import { ATTR_HUNT_RULES } from '../domain/attributes';
 import { ticketState, ticketXpValue, weakenedHpMult } from '../domain/tickets';
 import { isUnlocked, powerById, powersOf, type Power } from '../domain/powers';
 import type { Character, Quest, WeaponId } from '../domain/types';
@@ -43,7 +44,7 @@ type Hud = {
   hp: number; maxHp: number; mana: number; maxMana: number; shield: number; stamina: number; maxStamina: number; tiredAt: number;
   cds: Record<string, number>; items: Record<ItemId, number>; gold: number;
   bossHp: number; bossMax: number; t: number;
-  hunt?: { earned: number; capLeft: number; progress: number; kills: number; elites: number; tickets: number };
+  hunt?: { earned: number; capLeft: number; progress: number; attr: number; attrCapLeft: number; attrProgress: number; kills: number; elites: number; tickets: number };
 };
 
 /** Quando o jogador tentou esquivar sem vigor (a barra pisca). */
@@ -58,7 +59,7 @@ const hudOf = (s: ArenaState): Hud => {
     stamina: Math.floor(s.hero.stamina), maxStamina: s.hero.maxStamina, tiredAt: tiredAt.t,
     shield: s.hero.shieldUntil > s.t ? Math.round(s.hero.shield) : 0, cds, items: { ...s.hero.items }, gold: s.loot.gold,
     bossHp: boss ? Math.ceil(boss.hp) : 0, bossMax: boss?.maxHp ?? 1, t: s.t,
-    hunt: s.hunt ? { earned: s.hunt.earned, capLeft: s.hunt.capLeft, progress: s.hunt.progress, kills: s.hunt.kills.common, elites: s.hunt.kills.elite, tickets: s.hunt.kills.ticket } : undefined,
+    hunt: s.hunt ? { earned: s.hunt.earned, capLeft: s.hunt.capLeft, progress: s.hunt.progress, attr: s.hunt.attrEarned, attrCapLeft: s.hunt.attrCapLeft, attrProgress: s.hunt.attrProgress, kills: s.hunt.kills.common, elites: s.hunt.kills.elite, tickets: s.hunt.kills.ticket } : undefined,
   };
 };
 
@@ -159,7 +160,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
     sound.ambient('arena');
     return () => sound.ambient('vila');
   }, []);
-  const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none'; xp?: number; hunt?: { earned: number; kills: number; elites: number; tickets: number; total?: number }; raid?: { kills: number; damage: number; share: number } } | null>(null);
+  const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none'; xp?: number; hunt?: { earned: number; attr?: number; kills: number; elites: number; tickets: number; total?: number }; raid?: { kills: number; damage: number; share: number } } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fxRef = useRef<HTMLCanvasElement>(null);
@@ -204,7 +205,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       if (s.hunt) {
         // Caça: pontos de habilidade (já limitados pelo motor), recompensa diária dos chamados e saque.
         const day = today();
-        addHuntPoints(character.id, s.hunt.earned, s.hunt.progress, day);
+        addHuntPoints(character.id, s.hunt.earned, s.hunt.progress, day, s.hunt.attrEarned, s.hunt.attrProgress);
         let xp = 0;
         if (raid) {
           // Raid: o XP dos chamados é dado pelo servidor (só ao dono), ao derrotar cada monstro.
@@ -223,7 +224,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
           where: raid ? 'raid' : hu.field ? 'Campo dos Chamados' : 'caça', gold: loot.gold, items: loot.items,
           skillPoints: hu.earned, xp, kills: hu.kills.common + hu.kills.elite + hu.kills.ticket,
         });
-        window.setTimeout(() => setResult({ res, loot, daily, xp, hunt: { earned: hu.earned, kills: hu.kills.common, elites: hu.kills.elite, tickets: hu.kills.ticket, total: hu.field?.total }, ...(raid ? { raid: { ...raidStats.current } } : {}) }), res === 'FLED' ? 0 : 900);
+        window.setTimeout(() => setResult({ res, loot, daily, xp, hunt: { earned: hu.earned, attr: hu.attrEarned, kills: hu.kills.common, elites: hu.kills.elite, tickets: hu.kills.ticket, total: hu.field?.total }, ...(raid ? { raid: { ...raidStats.current } } : {}) }), res === 'FLED' ? 0 : 900);
         return;
       }
       let xp = 0;
@@ -298,7 +299,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
     raidLeader.current = raid ? raid.leader ?? raid.host : null;
     fxOut.current = { fx: [], last: 0, t: 0 };
     setResult(null);
-    const common = { character, level, items: practice ? { pocao_vida: 5, pocao_mana: 5, elixir: 1 } : wallet.items, seed: (Date.now() ^ (round * 7919)) >>> 0, practice, weaponRarity: armory?.rarity, allocated: progress?.allocated, skillLevels: progress?.skillLevels, extra };
+    const common = { character, level, items: practice ? { pocao_vida: 5, pocao_mana: 5, elixir: 1 } : wallet.items, seed: (Date.now() ^ (round * 7919)) >>> 0, practice, weaponRarity: armory?.rarity, allocated: progress?.allocated, attrV2: !!progress?.attrV2 || !progress, skillLevels: progress?.skillLevels, extra };
     const day = today();
     const huntToday = progress?.huntDay.date === day ? progress.huntDay.points : 0;
     const s = monster
@@ -307,6 +308,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
           ...common,
           capLeft: HUNT_RULES.dailyCap - huntToday,
           progress: progress?.skillProgress ?? 0,
+          attrCapLeft: ATTR_HUNT_RULES.dailyCap - (progress?.attrDay?.date === day ? progress.attrDay.points : 0),
+          attrProgress: progress?.attrProgress ?? 0,
           ...(raid ? raidTickets(raid) : field ? fieldTickets() : {
             tickets: tickets.map((t) => monsterFromQuest(t)),
             rewardable: tickets.filter((t) => rewardDays[`${character.id}:hunt:${t.id}`] !== day).map((t) => t.id),
@@ -360,18 +363,25 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       }
       const e = s.enemies.find((x) => x.questId === `grti:${ev.ticketId}`);
       if (ev.t === 'raidHp' && e && e.hp > 0) {
-        e.hp = Math.min(e.hp, ev.hp);
+        applyRaidHp(e, ev.hp);                                          // só o raidKill derruba (o XP chega junto)
         if (ev.by !== character.id) {
           e.aggro = true;                                               // quem bateu primeiro acordou o monstro para todos
           e.hitFlash = 0.12;
         }
       }
       if (ev.t === 'raidKill') {
+        if (ended.current) {
+          // A luta já tinha acabado aqui (caiu ou saiu): o XP foi gravado mesmo assim; a tela final mostra.
+          const mine = ev.shares?.[character.id] ?? 0;
+          if (mine > 0) setResult((r) => (r ? { ...r, xp: (r.xp ?? 0) + mine, ...(r.raid ? { raid: { ...r.raid, kills: r.raid.kills + 1 } } : {}) } : r));
+          return;
+        }
         if (e && e.hp > 0) e.hp = 0;
         raidStats.current.kills += 1;
         // XP dividido pelo dano (T103): cada um recebe a sua parte (já gravada no servidor).
         raidXp.current += ev.shares ? ev.shares[character.id] ?? 0 : ev.owner === character.id ? ev.xp : 0;
         // Quem ajudou leva uma parte do ouro do chamado (e talvez um material). XP nunca: é do dono.
+        if ((ev.dmg?.[character.id] ?? 0) > 0) raidKillReward(s, e?.x ?? s.hero.x, e?.y ?? s.hero.y);   // pontos de habilidade e de atributo (T105)
         if ((ev.dmg?.[character.id] ?? 0) > 0 && ev.difficulty) {
           const gold = Math.floor(DROPS.questGold[ev.difficulty] * 0.5);
           s.loot.gold += gold;
@@ -704,9 +714,9 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
           window.setTimeout(() => setBanner((b) => (b?.text === `⚠ ${e.name}` ? null : b)), 1800);
           break;
         case 'cast': {
+          // O nome sai em cima de quem lançou (battleVfx.skillName), não mais numa placa no meio da tela.
           const p = powerById(e.powerId);
-          if (p) setBanner({ text: p.name, color: p.color });
-          window.setTimeout(() => setBanner((b) => (b?.text === p?.name ? null : b)), 1200);
+          if (p) fx.skillName(p.name, at(e.x, e.y - 1.25), p.color);
           break;
         }
         // Nova, cone, golpes em área, escudos e erupções dos chefes: sprites em r.spellEvent (spellFx.ts)
@@ -777,6 +787,10 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
         case 'item':
           r.drinkFx(e.id, e.x, e.y, s.t);
           fx.rise(at(e.x, e.y - 0.4), ITEMS[e.id].color, 12, 'sq', 22);
+          break;
+        case 'attrPoint':
+          fx.text(`+${e.amount} ponto de atributo`, at(e.x, e.y), '#ff9ecf', 18, 1400);
+          fx.rise(at(e.x, e.y), '#ff9ecf', 10, 'star', 18);
           break;
         case 'skillPoint':
           fx.text(e.lucky ? `Sorte! +${e.amount} ponto` : `+${e.amount} ponto de habilidade`, at(e.x, e.y), e.lucky ? '#7ef0ff' : '#ffd36b', e.lucky ? 22 : 18, 1300);
@@ -899,7 +913,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       {/* Chefe (Torre) ou placar da caça */}
       {hunting && hud?.hunt && (
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2 sm:pl-[calc(min(46vw,260px)+1.5rem)] sm:pr-[5.5rem]" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
-          <div className="hud-frame w-full max-w-xl px-3 py-1.5">
+          <div className="px-plate px-plate--caca w-full max-w-xl px-3 py-1.5">
             <div className="flex items-baseline justify-between gap-2">
               <p className="truncate font-tome text-sm font-bold">{raid ? `Raid em grupo · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : field ? `Campo dos Chamados · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : 'Campos de Caça'}</p>
               <span className="shrink-0 font-tome text-xs text-gilt">+{hud.hunt.earned} pontos · restam hoje {hud.hunt.capLeft}</span>
@@ -907,21 +921,26 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Próximo ponto de habilidade" aria-valuenow={Math.round(hud.hunt.progress * 100)} aria-valuemax={100}>
               <div className="h-full bg-gradient-to-r from-[#c9a24a] to-[#f6e3a1] transition-[width] duration-150" style={{ width: `${hud.hunt.progress * 100}%` }} />
             </div>
+            {/* Ponto de atributo (T105): barra própria, mais lenta */}
+            <div className="mt-1 flex items-center gap-2">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/60 ring-1 ring-[#ff9ecf]/40" role="progressbar" aria-label="Próximo ponto de atributo" aria-valuenow={Math.round(hud.hunt.attrProgress * 100)} aria-valuemax={100}>
+                <div className="h-full bg-gradient-to-r from-[#b84d86] to-[#ff9ecf] transition-[width] duration-150" style={{ width: `${hud.hunt.attrProgress * 100}%` }} />
+              </div>
+              <span className="shrink-0 font-tome text-xs text-[#ff9ecf]">+{hud.hunt.attr} atributo · restam {hud.hunt.attrCapLeft}</span>
+            </div>
             <p className="mt-0.5 text-xs text-parchment/65">Abates: {hud.hunt.kills} comuns · {hud.hunt.elites} elites · {hud.hunt.tickets} chamados</p>
           </div>
         </div>
       )}
       {monster && quest && (
       <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2 sm:pl-[calc(min(46vw,260px)+1.5rem)] sm:pr-[5.5rem]" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
-        <div className="hud-frame flex w-full max-w-xl items-center gap-2 px-3 py-1.5">
+        <div className="px-plate px-plate--chefe flex w-full max-w-xl items-center gap-2 px-3 py-1.5">
           <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
             <p className="truncate font-tome text-sm font-bold">{monster.archetype.name}</p>
             <span className="shrink-0 font-tome text-xs text-gilt">{DIFFICULTY_LABEL[quest.difficulty]}{practice ? ' · treino' : ''}</span>
           </div>
-          <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Vida do monstro" aria-valuenow={hud?.bossHp ?? 0} aria-valuemax={hud?.bossMax ?? 1}>
-            <div className="h-full bg-gradient-to-r from-[#c0392b] to-[#ff7a59] transition-[width] duration-150" style={{ width: `${((hud?.bossHp ?? 0) / (hud?.bossMax ?? 1)) * 100}%` }} />
-          </div>
+          <BossBar hp={hud?.bossHp ?? 0} max={hud?.bossMax ?? 1} />
           <p className="mt-0.5 truncate text-xs text-parchment/65" title={quest.title}>
             Chamado: {quest.title}
             {quest.points !== undefined && ` · ${quest.points} pts`}
@@ -936,7 +955,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
 
       {/* Herói */}
       <div className="pointer-events-none absolute left-2 top-[78px] w-[min(46vw,260px)] sm:left-4 sm:top-4">
-        <div className="hud-frame px-2.5 py-2">
+        <div className="px-plate px-plate--heroi px-2.5 py-2">
           <div className="flex items-center gap-2">
             <WeaponIcon weapon={weaponId} rarity={weapon.rarity} size={28} />
             <div className="min-w-0">
@@ -1059,6 +1078,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
               {result.raid && <p className="text-sm text-parchment/80">{result.raid.kills} de {result.hunt.total ?? 0} chamados do grupo derrotados · você causou {Math.round(result.raid.damage)} de dano</p>}
               {result.raid && result.raid.share > 0 && <p className="text-sm text-[#ffd36b]">+{result.raid.share} moedas pela sua parte nos chamados</p>}
               <p className="mt-2 text-[17px]"><b className="text-gilt">+{result.hunt.earned} pontos de habilidade</b> para distribuir em Skills.</p>
+              <p className="text-[17px]"><b className="text-[#ff9ecf]">+{result.hunt.attr ?? 0} pontos de atributo</b> para distribuir em Atributos.</p>
               <p className="mt-1 text-sm text-parchment/75">{result.hunt.kills} comuns · {result.hunt.elites} elites{result.raid ? '' : ` · ${result.hunt.tickets} chamados`}</p>
             </>
           ) : (
@@ -1122,9 +1142,37 @@ const clampJoy = (v: number) => Math.max(-36, Math.min(36, v));
 const BAR_IMG = import.meta.glob<string>('../assets/ui/gpt_bar_*.png', { eager: true, query: '?url', import: 'default' });
 const bar = (n: string) => BAR_IMG[`../assets/ui/gpt_bar_${n}.png`];
 
+/**
+ * Rastro da barra: quando ela cai, uma faixa clara fica para trás e só então escorre até o novo nível — é
+ * assim que se vê QUANTO o golpe tirou. Subindo (cura, poção), acompanha na hora: ninguém precisa ver o
+ * ganho duas vezes.
+ */
+function useGhost(k: number): number {
+  const [ghost, setGhost] = useState(k);
+  useEffect(() => {
+    if (k >= ghost) return setGhost(k);
+    const id = window.setTimeout(() => setGhost(k), 260);
+    return () => window.clearTimeout(id);
+  }, [k, ghost]);
+  return ghost;
+}
+
+/** Vida do chefe, com o mesmo rastro das barras do herói: dá para ver o tamanho da mordida. */
+function BossBar({ hp, max }: { hp: number; max: number }) {
+  const k = Math.max(0, Math.min(1, hp / Math.max(1, max)));
+  const ghost = useGhost(k);
+  return (
+    <div className="relative mt-1 h-2.5 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Vida do monstro" aria-valuenow={hp} aria-valuemax={max}>
+      {ghost > k && <div className="absolute inset-y-0 left-0 bg-[#ffd8c2]/70 transition-[width] duration-500 ease-out" style={{ width: `${ghost * 100}%` }} aria-hidden />}
+      <div className="absolute inset-y-0 left-0 bg-gradient-to-r from-[#c0392b] to-[#ff7a59] transition-[width] duration-150" style={{ width: `${k * 100}%` }} />
+    </div>
+  );
+}
+
 /** Barra da HUD em pixel art: moldura de ferro, preenchimento esticado e, na vida, o escudo por cima. */
 function Bar({ label, icon, fill, value, max, extra = 0, low = false, flash = false, hint }: { label: string; icon: PxIconName; fill: 'hp' | 'mana' | 'stamina'; value: number; max: number; extra?: number; low?: boolean; flash?: boolean; hint?: string }) {
   const k = Math.max(0, Math.min(1, value / max));
+  const ghost = useGhost(k);
   return (
     <div className="mt-1">
       <div className="flex items-center gap-1">
@@ -1134,6 +1182,13 @@ function Bar({ label, icon, fill, value, max, extra = 0, low = false, flash = fa
           role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemax={max}
           style={{ borderStyle: 'solid', borderWidth: '4px 8px', borderImage: `url(${bar('frame')}) 6 10 fill / 4px 8px / 0 stretch`, imageRendering: 'pixelated' }}
         >
+          {ghost > k && (
+            <div
+              className="absolute inset-y-0 left-0 bg-[#ffd8c2]/70 transition-[width] duration-500 ease-out"
+              style={{ width: `${ghost * 100}%` }}
+              aria-hidden
+            />
+          )}
           <div className="absolute inset-y-0 left-0 overflow-hidden transition-[width] duration-100" style={{ width: `${k * 100}%` }}>
             <img src={bar(fill)} alt="" className={`h-full w-[200px] max-w-none [image-rendering:pixelated] ${low ? 'brightness-75 saturate-50' : ''}`} style={{ width: '100%', minWidth: '100%' }} />
           </div>
