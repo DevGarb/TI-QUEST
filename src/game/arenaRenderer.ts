@@ -910,14 +910,15 @@ export class ArenaRenderer {
         if (e.hit) this.addFx({ sheet: sparkSheet('#ffe680'), ...tip, angle: 0, start: t, dur: 0.22, w: fin ? 1.4 : 1 });
         break;
       case 'maca_escudo':
-        // Pancada de cima para baixo: poeira curta no chão e estrela de impacto.
-        this.addFx({ sheet: crackSheet(), ...at(e.reach * 0.65, 0), angle: 0, start: t, dur: 0.35, w: fin ? 1.8 : 1.3, ground: true });
-        if (e.hit) this.addFx({ sheet: bonkSheet('#ffd36b'), ...tip, angle: 0, start: t, dur: 0.26, w: fin ? 1.6 : 1.2 });
+        // Pancada de cima para baixo: poeira curta no chão e estrela de impacto, na cor da classe.
+        this.addFx({ sheet: crackSheet(e.color), ...at(e.reach * 0.65, 0), angle: 0, start: t, dur: 0.35, w: fin ? 1.8 : 1.3, ground: true });
+        if (e.hit) this.addFx({ sheet: bonkSheet(e.color), ...tip, angle: 0, start: t, dur: 0.26, w: fin ? 1.6 : 1.2 });
         break;
       case 'martelo':
-        // O martelo bate no chão: a rachadura fica deitada no chão, à frente do herói.
-        this.addFx({ sheet: crackSheet(), ...at(e.reach * 0.7, 0), angle: 0, start: t, dur: fin ? 0.75 : 0.55, w: fin ? 3.6 : 2.6, ground: true });
-        if (e.hit) this.addFx({ sheet: bonkSheet('#ffffff'), ...tip, angle: 0, start: t, dur: 0.2, w: 1.2 });
+        // O martelo bate no chão: a rachadura fica deitada no chão, à frente do herói, com a fenda acesa na cor
+        // da classe — o mesmo martelo na mão do Ferreiro e do Cavaleiro deixa marca de ofício diferente.
+        this.addFx({ sheet: crackSheet(e.color), ...at(e.reach * 0.7, 0), angle: 0, start: t, dur: fin ? 0.75 : 0.55, w: fin ? 3.6 : 2.6, ground: true });
+        if (e.hit) this.addFx({ sheet: bonkSheet(e.color), ...tip, angle: 0, start: t, dur: 0.2, w: 1.2 });
         break;
       case 'lanca':
         this.addFx({ sheet: thrustSheet(e.color), x: hand.x + e.dir.x * e.reach * 0.5, y: hand.y + e.dir.y * e.reach * 0.5, angle: a, start: t, dur: 0.18, w: e.reach * 1.1 });
