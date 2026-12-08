@@ -55,8 +55,11 @@ const ExamScreen = lazy(() => import('./ExamScreen'));
 
 type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja' | 'ferreiro' | 'atributos' | 'arvore' | 'inventario';
 type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }>;
-  /** Quem fala, para o retrato ao lado do texto. `look` é NPC da vila; `face` é monstro de chamado. */
-  look?: Appearance; face?: FaceId };
+  /**
+   * Quem fala, para o retrato ao lado do texto. `art` é o desenho em `assets/ui/retratos_npc` (o lugar, no dono;
+   * a classe, no colega) e `look` é a reserva recortada da folha LPC; `face` é monstro de chamado.
+   */
+  art?: string; look?: Appearance; face?: FaceId };
 /** hunt = mapa aberto; field = Campo dos Chamados (os chamados prontos do herói, todos juntos). */
 type BattleSetup = { questId: string; practice: boolean; hunt?: boolean; field?: boolean; raid?: RaidInfo };
 
@@ -241,6 +244,7 @@ function WorldScreen() {
         if (dono) {
           setDialog({
             speaker: dono.name,
+            art: dono.place,
             look: dono.look,
             // A apresentação é sempre a mesma; o que muda é a dica no fim, tirada do estado do herói.
             lines: [...dono.lines, ...tipsFor(dono, villageState)],
@@ -254,6 +258,7 @@ function WorldScreen() {
         const lvl = heroLevel(ledger, publicLevels, c.id);
         setDialog({
           speaker: c.employeeDisplayName,
+          art: c.classId,
           look: lookOf(c, gearState),
           lines: [
             `Saudações! Sou ${c.employeeDisplayName}, ${CLASSES[c.classId].name}, nível ${lvl}.`,
@@ -937,13 +942,23 @@ function DialogBox({ dialog, onClose }: { dialog: Dialog; onClose: () => void })
   return (
     <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center p-3 sm:p-6" style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }}>
       <div role="dialog" aria-label={dialog.speaker} className="hud-frame w-full max-w-3xl px-6 py-4">
-        <div className="flex gap-3">
-          {/* Retrato de quem fala: NPC sai da folha LPC dele; monstro usa o PNG que já existia. */}
-          {dialog.look && <NpcPortrait appearance={dialog.look} label={dialog.speaker} className="h-20 w-20" />}
-          {!dialog.look && dialog.face && <MonsterFace id={dialog.face} label={dialog.speaker} className="h-20 w-20" />}
+        {/*
+          Retrato grande na esquerda, com o nome em placa logo abaixo, e a fala ocupando o resto da largura.
+          O retrato pequeno ao lado do texto não lia: em 80 px o rosto desenhado vira mancha.
+        */}
+        <div className="flex gap-4">
+          <div className="hidden shrink-0 flex-col items-center gap-2 sm:flex">
+            <div className="px-slot p-0 leading-[0]">
+              {dialog.look
+                ? <NpcPortrait appearance={dialog.look} art={dialog.art} label={dialog.speaker} className="h-32 w-32 md:h-40 md:w-40" bare />
+                : dialog.face && <MonsterFace id={dialog.face} label={dialog.speaker} className="h-32 w-32 md:h-40 md:w-40" bare />}
+            </div>
+            <p className="px-card w-full px-2 py-1 text-center font-tome text-sm uppercase tracking-wider text-gilt">{dialog.speaker}</p>
+          </div>
           <div className="min-w-0 flex-1">
-            <p className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">{dialog.speaker}</p>
-            <div className="mt-2 space-y-1 text-[17px] leading-relaxed text-parchment">
+            {/* No celular o retrato não cabe ao lado da fala: fica só o nome, como era antes. */}
+            <p className="font-tome text-sm font-bold uppercase tracking-widest text-gilt sm:hidden">{dialog.speaker}</p>
+            <div className="space-y-1 text-[17px] leading-relaxed text-parchment max-sm:mt-2">
               {dialog.lines.map((l) => <p key={l}>{l}</p>)}
             </div>
           </div>
