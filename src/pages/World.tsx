@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { Award, Backpack, BookOpen, Coins, Dumbbell, GitBranch, Hammer, Compass, Network, ScrollText, Swords, User } from 'lucide-react';
 import GameClock from '../components/GameClock';
 import PxIcon from '../components/PxIcon';
+import NpcPortrait from '../components/NpcPortrait';
 import { useGame, heroLevel } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { CLASSES } from '../domain/classes';
@@ -43,7 +44,8 @@ import TouchPad from '../components/TouchPad';
 import { sound } from '../game/audio';
 import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponStats } from '../domain/weapons';
 import { PlayerQuestActions, lastGmNote } from '../components/quests';
-import MonsterFace from '../components/MonsterFace';
+import MonsterFace, { type FaceId } from '../components/MonsterFace';
+import type { Appearance } from '../domain/appearance';
 import { OPEN, PLAYER_TURN, isOverdue } from '../domain/missions';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
@@ -52,7 +54,9 @@ const ArenaScreen = lazy(() => import('./Arena'));
 const ExamScreen = lazy(() => import('./ExamScreen'));
 
 type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja' | 'ferreiro' | 'atributos' | 'arvore' | 'inventario';
-type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }> };
+type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }>;
+  /** Quem fala, para o retrato ao lado do texto. `look` é NPC da vila; `face` é monstro de chamado. */
+  look?: Appearance; face?: FaceId };
 /** hunt = mapa aberto; field = Campo dos Chamados (os chamados prontos do herói, todos juntos). */
 type BattleSetup = { questId: string; practice: boolean; hunt?: boolean; field?: boolean; raid?: RaidInfo };
 
@@ -237,6 +241,7 @@ function WorldScreen() {
         if (dono) {
           setDialog({
             speaker: dono.name,
+            look: dono.look,
             // A apresentação é sempre a mesma; o que muda é a dica no fim, tirada do estado do herói.
             lines: [...dono.lines, ...tipsFor(dono, villageState)],
             // Fecha a fala junto: senão a caixa fica atrás do painel e reaparece quando ele fecha.
@@ -249,6 +254,7 @@ function WorldScreen() {
         const lvl = heroLevel(ledger, publicLevels, c.id);
         setDialog({
           speaker: c.employeeDisplayName,
+          look: lookOf(c, gearState),
           lines: [
             `Saudações! Sou ${c.employeeDisplayName}, ${CLASSES[c.classId].name}, nível ${lvl}.`,
             c.title ? `Na guilda me chamam de “${c.title}”.` : 'Ainda não conquistei um título nesta temporada.',
@@ -266,6 +272,7 @@ function WorldScreen() {
         if (st === 'pronto') {
           setDialog({
             speaker: diff === 'BOSS' ? 'Chefe à vista!' : 'Um chamado seu virou monstro',
+            face: a.id,
             lines: [
               `${a.name} nasceu do chamado “${q.title}”, fechado com ${pts}.`,
               `Derrote-o para ganhar +${ticketXpValue(q)} XP. ${DIFFICULTY[diff]}${diff === 'BOSS' ? ': chamados de 8 pontos ou mais viram chefes' : ''}.`,
@@ -279,6 +286,7 @@ function WorldScreen() {
         } else {
           setDialog({
             speaker: 'Monstro adormecido',
+            face: a.id,
             lines: [
               `${a.name} é o chamado “${q.title}” (${pts}), ainda em andamento.`,
               `Quando ele for fechado e pontuado, o monstro acorda e vale +${ticketXpValue(q)} XP. Por enquanto, dá para treinar contra ele.`,
@@ -288,7 +296,7 @@ function WorldScreen() {
         }
       }
     },
-    [characters, ledger, publicLevels, quests, startBattle, active.id, openField, villageState],
+    [characters, ledger, publicLevels, quests, startBattle, active.id, openField, villageState, gearState],
   );
   useEffect(() => gameBus.on('interact', onInteract), [onInteract]);
 
@@ -929,9 +937,16 @@ function DialogBox({ dialog, onClose }: { dialog: Dialog; onClose: () => void })
   return (
     <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center p-3 sm:p-6" style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }}>
       <div role="dialog" aria-label={dialog.speaker} className="hud-frame w-full max-w-3xl px-6 py-4">
-        <p className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">{dialog.speaker}</p>
-        <div className="mt-2 space-y-1 text-[17px] leading-relaxed text-parchment">
-          {dialog.lines.map((l) => <p key={l}>{l}</p>)}
+        <div className="flex gap-3">
+          {/* Retrato de quem fala: NPC sai da folha LPC dele; monstro usa o PNG que já existia. */}
+          {dialog.look && <NpcPortrait appearance={dialog.look} label={dialog.speaker} className="h-20 w-20" />}
+          {!dialog.look && dialog.face && <MonsterFace id={dialog.face} label={dialog.speaker} className="h-20 w-20" />}
+          <div className="min-w-0 flex-1">
+            <p className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">{dialog.speaker}</p>
+            <div className="mt-2 space-y-1 text-[17px] leading-relaxed text-parchment">
+              {dialog.lines.map((l) => <p key={l}>{l}</p>)}
+            </div>
+          </div>
         </div>
         <div className="mt-3 flex flex-wrap justify-end gap-2">
           {dialog.actions?.map((a) => (
