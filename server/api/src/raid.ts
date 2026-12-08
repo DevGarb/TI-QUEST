@@ -16,6 +16,8 @@ export const RAID_RULES = {
   maxMembers: 5,
   /** Vida extra por participante além do dono (mais gente, monstro mais forte). */
   hpPerExtraMember: 0.6,
+  /** Na raid o monstro de cada chamado tem 5× a vida do Campo dos Chamados (balanceamento T100). */
+  hpMult: 5,
   /** Teto de dano por golpe e de golpes por segundo (o combate roda no navegador). */
   maxHit: 2000,
   maxHitsPerSecond: 30,
@@ -30,12 +32,30 @@ export type RaidMonster = {
 type Raid = {
   id: string; host: string; monsters: RaidMonster[]; members: string[]; state: 'lobby' | 'fight' | 'done';
   createdAt: number; hits: Map<string, number[]>;
+  /** Dano de cada participante em cada monstro (quem ajudou ganha a parte da recompensa). */
+  damage: Map<string, Map<string, number>>;
 };
 
 export interface RaidIO {
   sendTo(characterId: string, msg: object): void;
   broadcast(msg: object, except?: string): void;
 }
+
+const num = (min: number, max: number) => z.number().finite().min(min).max(max);
+const Vec = z.object({ x: num(-2, 2), y: num(-2, 2) });
+const Pt = { x: num(-10, 210), y: num(-10, 210) };
+/** Golpe do monstro como o motor descreve (o aliado repete): tudo com limites, para um dono malicioso não derrubar ninguém. */
+const Attack = z.object({
+  pattern: z.string().max(40), name: z.string().max(60), kind: z.enum(['melee', 'heavy', 'ranged', 'charge']),
+  shapes: z.array(z.discriminatedUnion('shape', [
+    z.object({ shape: z.literal('circle'), ...Pt, r: num(0, 20) }),
+    z.object({ shape: z.literal('cone'), ...Pt, dir: Vec, range: num(0, 20), angle: num(0, 360) }),
+    z.object({ shape: z.literal('line'), ...Pt, dir: Vec, length: num(0, 30), width: num(0, 5) }),
+    z.object({ shape: z.literal('ring'), ...Pt, r0: num(0, 20), r1: num(0, 25) }),
+    z.object({ shape: z.literal('safe'), safes: z.array(z.object({ ...Pt, r: num(0, 10) })).max(4) }),
+  ])).min(1).max(8),
+  mult: num(0, 5), total: num(0.1, 4), critical: z.boolean(),
+}).strict();
 
 export const RaidMsg = z.discriminatedUnion('t', [
   z.object({ t: z.literal('raidCreate'), tickets: z.array(z.string().min(1).max(100)).min(1).max(RAID_RULES.maxMonsters) }),
@@ -44,6 +64,10 @@ export const RaidMsg = z.discriminatedUnion('t', [
   z.object({ t: z.literal('raidStart') }),
   z.object({ t: z.literal('raidHit'), ticketId: z.string().min(1).max(100), amount: z.number().int().min(1).max(RAID_RULES.maxHit) }),
   z.object({ t: z.literal('raidPos'), x: z.number().min(0).max(200), y: z.number().min(0).max(200) }),
+  /** Só o dono: onde estão os monstros dos chamados (o combate dos aliados repete isto). */
+  z.object({ t: z.literal('raidMobs'), mobs: z.array(z.object({ id: z.string().min(1).max(100), x: z.number().min(0).max(200), y: z.number().min(0).max(200), a: z.boolean() })).max(RAID_RULES.maxMonsters) }),
+  /** Só o dono: um monstro começou um golpe. */
+  z.object({ t: z.literal('raidAtk'), id: z.string().min(1).max(100), atk: Attack }),
 ]);
 export type RaidMsg = z.infer<typeof RaidMsg>;
 
@@ -85,6 +109,11 @@ export class RaidManager {
         if (r?.state === 'fight') this.toMembers(r, { t: 'raidPos', id: who, x: msg.x, y: msg.y }, who);
         return;
       }
+      case 'raidMobs': case 'raidAtk': {
+        const r = this.raidOf(who);
+        if (r?.state === 'fight' && r.host === who) this.toMembers(r, msg, who);      // só o dono manda no combate
+        return;
+      }
     }
   }
 
@@ -107,13 +136,13 @@ export class RaidManager {
     const monsters: RaidMonster[] = rows.map((t) => {
       const points = t.points ?? 0;
       const difficulty = difficultyFromPoints(points);
-      const baseHp = Math.round(MONSTER_STATS[difficulty].maxHp * FIELD_RULES.hpMult);
+      const baseHp = Math.round(MONSTER_STATS[difficulty].maxHp * FIELD_RULES.hpMult * RAID_RULES.hpMult);
       return {
         ticketId: t.ticket_id, questId: `grti:${t.ticket_id}`, title: t.title_short || t.category || 'Chamado do GRTI',
         region: t.category || 'Torre dos Chamados', points, difficulty, xp: xpFromPoints(points), baseHp, maxHp: baseHp, hp: baseHp, dead: false,
       };
     });
-    const r: Raid = { id: randomUUID(), host, monsters, members: [host], state: 'lobby', createdAt: Date.now(), hits: new Map() };
+    const r: Raid = { id: randomUUID(), host, monsters, members: [host], state: 'lobby', createdAt: Date.now(), hits: new Map(), damage: new Map() };
     this.raids.set(r.id, r);
     this.byMember.set(host, r.id);
     this.io.sendTo(host, { t: 'raidLobby', raid: this.summary(r) });
@@ -139,6 +168,7 @@ export class RaidManager {
     this.byMember.delete(who);
     r.members = r.members.filter((m) => m !== who);
     if (r.state === 'lobby' && who === r.host) return this.close(r, 'cancelled');
+    if (r.state === 'fight' && who === r.host) return this.close(r, 'abandoned');       // o dono comanda o combate: sem ele a raid acaba
     if (r.members.length === 0) return this.close(r, 'abandoned');
     this.toMembers(r, { t: r.state === 'lobby' ? 'raidLobby' : 'raidMembers', raid: this.summary(r) });
     if (r.state === 'lobby') this.io.broadcast({ t: 'raidUpdate', raid: this.summary(r) });
@@ -165,12 +195,16 @@ export class RaidManager {
     r.hits.set(who, recent);
     const m = r.monsters.find((x) => x.ticketId === ticketId);
     if (!m || m.dead) return;
+    const dealt = Math.min(amount, m.hp);
     m.hp = Math.max(0, m.hp - amount);
-    this.toMembers(r, { t: 'raidHp', ticketId, hp: m.hp, maxHp: m.maxHp, by: who });
+    const mine = r.damage.get(m.ticketId) ?? new Map<string, number>();
+    mine.set(who, (mine.get(who) ?? 0) + dealt);
+    r.damage.set(m.ticketId, mine);
+    this.toMembers(r, { t: 'raidHp', ticketId, hp: m.hp, maxHp: m.maxHp, by: who, amount: dealt });
     if (m.hp > 0) return;
     m.dead = true;
     const xp = await this.awardOwner(r.host, m);
-    this.toMembers(r, { t: 'raidKill', ticketId, by: who, owner: r.host, xp });
+    this.toMembers(r, { t: 'raidKill', ticketId, by: who, owner: r.host, xp, difficulty: m.difficulty, dmg: Object.fromEntries(r.damage.get(m.ticketId) ?? []) });
     if (r.monsters.every((x) => x.dead)) this.close(r, 'won');
   }
 

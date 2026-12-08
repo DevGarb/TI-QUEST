@@ -219,28 +219,48 @@ export class ArenaRenderer {
   private heroLast = { x: 0, y: 0 };
 
   /** Raid em grupo (T93): onde estão os aliados (posição vinda do servidor). */
-  allies: { x: number; y: number; name: string }[] = [];
+  allies: { x: number; y: number; name: string; appearance?: Appearance; facing?: keyof typeof LPC_DIR_ROW; moving?: boolean; at?: number }[] = [];
+  private allySheets = new Map<string, HTMLCanvasElement | null>();
 
   /** Aliado da raid: anel no chão e o nome (sem desenho novo de personagem). */
-  private ally(a: { x: number; y: number; name: string }) {
+  /** Aliado da raid: o herói dele (corpo e roupa da aparência pública), andando ou parado, com o nome em cima. */
+  private ally(a: ArenaRenderer['allies'][number]) {
     const g = this.g;
     if (!g) return;
     const sc = this.cam.scale;
     const p = this.toScreen(a.x, a.y);
+    const key = a.appearance ? JSON.stringify(a.appearance) : '';
+    let sheet: HTMLCanvasElement | null = null;
+    if (a.appearance) {
+      if (!this.allySheets.has(key)) {
+        this.allySheets.set(key, null);
+        composeSheet(a.appearance).then((sh) => this.allySheets.set(key, sh)).catch(() => undefined);
+      }
+      sheet = this.allySheets.get(key) ?? null;
+    }
     g.save();
-    g.strokeStyle = 'rgba(138, 255, 193, 0.9)';
-    g.fillStyle = 'rgba(138, 255, 193, 0.18)';
-    g.lineWidth = Math.max(2, sc * 0.06);
-    g.beginPath();
-    g.ellipse(p.x, p.y, sc * 0.42, sc * 0.2, 0, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
+    if (sheet) {
+      this.shadow(a.x, a.y, 0.8);
+      const size = sc * 2;
+      const walking = !!a.moving && this.lastNow - (a.at ?? 0) < 350;
+      const col = walking ? 1 + (Math.floor(this.lastNow / 110) % 8) : 0;
+      const row = LPC_ANIM.walk.row + LPC_DIR_ROW[a.facing ?? 'down'];
+      g.drawImage(sheet, col * LPC_FRAME, row * LPC_FRAME, LPC_FRAME, LPC_FRAME, p.x - size / 2, p.y - size * 0.86, size, size);
+    } else {
+      g.strokeStyle = 'rgba(138, 255, 193, 0.9)';
+      g.fillStyle = 'rgba(138, 255, 193, 0.18)';
+      g.lineWidth = Math.max(2, sc * 0.06);
+      g.beginPath();
+      g.ellipse(p.x, p.y, sc * 0.42, sc * 0.2, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
     g.font = `${Math.round(sc * 0.32)}px "Jersey 15", sans-serif`;
     g.textAlign = 'center';
     g.fillStyle = '#000';
-    g.fillText(a.name, p.x + 1, p.y - sc * 0.55 + 1);
+    g.fillText(a.name, p.x + 1, p.y - sc * (sheet ? 1.75 : 0.55) + 1);
     g.fillStyle = '#8affc1';
-    g.fillText(a.name, p.x, p.y - sc * 0.55);
+    g.fillText(a.name, p.x, p.y - sc * (sheet ? 1.75 : 0.55));
     g.restore();
   }
 
