@@ -85,7 +85,7 @@ export class LiveHub {
       if (!joined) return;
       const kind = (msg as { t?: unknown })?.t;
       // Raid (T93): golpes têm limite próprio, no gerenciador; o resto conta no limite geral.
-      if (kind === 'raidHit' || kind === 'raidCreate' || kind === 'raidJoin' || kind === 'raidLeave' || kind === 'raidStart') {
+      if (kind === 'raidHit' || kind === 'raidCreate' || kind === 'raidJoin' || kind === 'raidLeave' || kind === 'raidStart' || kind === 'raidSync') {
         const rm = RaidMsg.safeParse(msg);
         if (rm.success) void this.raids.handle(joined.characterId, rm.data).catch(() => {});
         return;
@@ -119,7 +119,7 @@ export class LiveHub {
       this.watchers.delete(socket);
       if (joined && this.peers.get(joined.characterId)?.socket === socket) {
         this.peers.delete(joined.characterId);
-        this.raids.leave(joined.characterId);
+        this.raids.disconnect(joined.characterId);                    // na luta: espera a volta (T107)
         this.broadcast({ t: 'leave', id: joined.characterId });
       }
     });
@@ -146,6 +146,7 @@ export class LiveHub {
     const peer: Peer = { socket, characterId: me, pos: pos ?? { x: 0, y: 0, f: 'down' }, window: [], away };
     this.peers.set(me, peer);
     welcome(me);
+    this.raids.resume(me);                                              // voltou no meio de uma raid: segue nela
     if (old && !old.away) this.broadcast({ t: 'leave', id: me }, me);
     if (!away) this.broadcast({ t: 'join', id: me, ...peer.pos }, me);
     return peer;

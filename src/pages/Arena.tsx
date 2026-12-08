@@ -158,7 +158,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
     sound.ambient('arena');
     return () => sound.ambient('vila');
   }, []);
-  const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none'; xp?: number; hunt?: { earned: number; attr?: number; kills: number; elites: number; tickets: number; total?: number }; raid?: { kills: number; damage: number; share: number } } | null>(null);
+  const [result, setResult] = useState<{ res: ArenaResult; loot: Loot; daily: 'first' | 'repeat' | 'none'; xp?: number; lost?: boolean; hunt?: { earned: number; attr?: number; kills: number; elites: number; tickets: number; total?: number }; raid?: { kills: number; damage: number; share: number } } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fxRef = useRef<HTMLCanvasElement>(null);
@@ -186,6 +186,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
   const remoteFx = useRef<((evs: ArenaEvent[], s: ArenaState) => void) | null>(null);
   /** Raid: o que o grupo fez e o que eu fiz (para a tela de resultado e a parte da recompensa). */
   const raidStats = useRef({ kills: 0, damage: 0, share: 0 });
+  /** Última notícia da raid (para perceber conexão caída) e se a luta acabou por ficar sem conexão (T107). */
+  const raidHeard = useRef({ at: 0, asked: 0, lost: false });
   const allies = useRef(new Map<string, { x: number; y: number; name: string; appearance?: Appearance; facing: 'up' | 'down' | 'left' | 'right'; moving: boolean; at: number; weapon?: WeaponId; act?: { kind: 'attack' | 'cast'; at: number; dir: 'up' | 'down' | 'left' | 'right' } }>());
   // Atualização do servidor (T96): perto do fim da contagem, a luta é encerrada e tudo o que foi ganho é guardado.
   const interrupted = useRef(false);
@@ -222,7 +224,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
           where: raid ? 'raid' : hu.field ? 'Campo dos Chamados' : 'caça', gold: loot.gold, items: loot.items,
           skillPoints: hu.earned, xp, kills: hu.kills.common + hu.kills.elite + hu.kills.ticket,
         });
-        window.setTimeout(() => setResult({ res, loot, daily, xp, hunt: { earned: hu.earned, attr: hu.attrEarned, kills: hu.kills.common, elites: hu.kills.elite, tickets: hu.kills.ticket, total: hu.field?.total }, ...(raid ? { raid: { ...raidStats.current } } : {}) }), res === 'FLED' ? 0 : 900);
+        window.setTimeout(() => setResult({ res, loot, daily, xp, hunt: { earned: hu.earned, attr: hu.attrEarned, kills: hu.kills.common, elites: hu.kills.elite, tickets: hu.kills.ticket, total: hu.field?.total }, ...(raid ? { raid: { ...raidStats.current }, lost: raidHeard.current.lost } : {}) }), res === 'FLED' ? 0 : 900);
         return;
       }
       let xp = 0;
@@ -294,6 +296,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
     if (!canvas || !fxCanvas) return;
     ended.current = false;
     raidStats.current = { kills: 0, damage: 0, share: 0 };
+    raidHeard.current = { at: performance.now(), asked: 0, lost: false };
     raidLeader.current = raid ? raid.leader ?? raid.host : null;
     fxOut.current = { fx: [], last: 0, t: 0 };
     setResult(null);
@@ -323,6 +326,26 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       raidOpen.current = true;
     }
     const offRaid = raid ? onRaidEvent((ev) => {
+      raidHeard.current.at = performance.now();
+      if (ev.t === 'raidMissing') {
+        // A conexão caiu e a raid seguiu sem mim (ou acabou): encerra aqui; o XP do que o grupo derrubou já foi gravado.
+        raidHeard.current.lost = true;
+        raidOpen.current = false;
+        if (s.phase === 'fight') finish(s, 'FLED');
+        return;
+      }
+      if (ev.t === 'raidResume') {
+        // Voltou a conexão: vida atual dos monstros e quem comanda agora.
+        raidLeader.current = ev.raid.leader ?? ev.raid.host;
+        for (const m of ev.raid.monsters) {
+          const e = s.enemies.find((x) => x.questId === m.questId);
+          if (!e) continue;
+          if (m.dead) { if (e.hp > 0) { e.hp = 0; raidStats.current.kills += 1; } }
+          else applyRaidHp(e, m.hp);
+          e.remote = raidLeader.current !== character.id;
+        }
+        return;
+      }
       if (ev.t === 'raidPos') {
         const c = useGame.getState().characters.find((x) => x.id === ev.id);
         const prev = allies.current.get(ev.id);
@@ -447,6 +470,12 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
             fxOut.current.fx = [];
             while (out.length && JSON.stringify(out).length > 9000) out = out.slice(0, Math.floor(out.length / 2));
             if (out.length || g.shots.length || g.zones.length) raidActions.fx(out, g.shots.slice(0, 12), g.zones.slice(0, 4));
+          }
+          // Sem notícia da raid há 8 s (quem comanda manda a posição dos monstros várias vezes por segundo):
+          // pergunta ao servidor se ainda está nela; a resposta encerra a luta aqui se a raid seguiu sem mim.
+          if (raidLeader.current !== character.id) {
+            const now = performance.now();
+            if (now - raidHeard.current.at > 8000 && now - raidHeard.current.asked > 5000) { raidHeard.current.asked = now; raidActions.sync(); }
           }
           if (raidLeader.current === character.id) {
             raidMobsT.current += frame;
@@ -1069,6 +1098,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
           {result.hunt ? (
             <>
               <Ribbon win={result.res !== 'LOST'}>{result.res === 'LOST' ? 'Você caiu' : result.res === 'WON' && raid ? 'Raid vencida!' : result.res === 'WON' && field ? 'Campo limpo!' : 'Encerrada'}</Ribbon>
+              {result.lost && <p className="mt-1 text-sm text-[#ffcfb0]">Sua conexão caiu e a raid seguiu sem você. Se o grupo derrubou o chamado, a sua parte do XP (pelo dano que você causou) já está na ficha.</p>}
               <p className="mt-1 font-tome text-sm text-parchment/70">{result.res === 'LOST' ? 'A caçada acabou aqui.' : result.res === 'WON' && field ? 'Nenhum chamado de pé.' : 'Caçada encerrada.'}</p>
               {field && <p className="mt-2 font-tome text-2xl font-bold text-[#8affc1]">+{result.xp ?? 0} XP</p>}
               {raid && <p className="text-sm text-[#8affc1]">XP de cada chamado dividido pelo dano de quem lutou</p>}
