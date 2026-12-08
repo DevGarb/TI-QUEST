@@ -130,7 +130,17 @@ export type HeroState = {
   attackCd: number;
   itemCd: number;
   /** Animação atual (para o desenho). */
-  anim: { name: 'attack' | 'cast' | 'hurt' | 'roll' | 'none'; start: number; dur: number; /** Instante do contato do golpe. */ hit?: number };
+  anim: {
+    name: 'attack' | 'cast' | 'hurt' | 'roll' | 'none';
+    start: number;
+    dur: number;
+    /** Instante do contato do golpe. */
+    hit?: number;
+    /** Só em 'hurt': peso da pancada (0..1 do máximo de vida) e de onde ela veio (unitário). */
+    power?: number;
+    kx?: number;
+    ky?: number;
+  };
   /** Invulnerável até (s). */
   invulnUntil: number;
   /** Empurrão recebido (casas/s), decai rápido. */
@@ -304,6 +314,9 @@ export type Zone = { id: number; x: number; y: number; r: number; until: number;
 export type Strike = { at: number; x: number; y: number; r: number; damage: number; stun?: number; slow?: { mult: number; secs: number }; color: string; /** Poder que lançou (visual). */ src?: string };
 export type Summon = { id: number; kind: 'automato' | 'golem' | 'espirito'; x: number; y: number; until: number; damage: number; every: number; range: number; cd: number; color: string; dir: Dir };
 export type Pickup = { id: number; x: number; y: number; kind: 'gold' | ItemId | MaterialId; amount: number; born: number };
+
+/** Quanto tempo um coletável fica no chão (s). O desenho usa isto para piscar antes de sumir. */
+export const PICKUP_LIFE = { arena: 15, hunt: 20 } as const;
 
 export type ArenaEvent =
   /** Raid: o monstro de um chamado começou um golpe (o dono repassa aos aliados). */
@@ -674,11 +687,13 @@ function damageHero(s: ArenaState, amount: number, from?: Vec & { kind?: EnemySt
   h.hp = Math.max(0, h.hp - dealt);
   s.events.push({ t: 'hit', x: h.x, y: h.y - 0.6, amount: dealt, target: 'hero', absorbed: Math.round(absorbed) });
   if (dealt > 0) {
-    h.anim = { name: 'hurt', start: s.t, dur: 0.25 };
+    // Pancada forte cambaleia mais e por mais tempo (o desenho usa power/kx/ky em game/animStyle.ts)
+    const power = Math.max(0, Math.min(1, dealt / Math.max(1, h.maxHp) / 0.3));
+    const d = from ? norm({ x: h.x - from.x, y: h.y - from.y }) : { x: 0, y: 0 };
+    const k = d.x === 0 && d.y === 0 ? { x: -Math.cos(Math.atan2(h.aim.y, h.aim.x)), y: -Math.sin(Math.atan2(h.aim.y, h.aim.x)) } : d;
+    h.anim = { name: 'hurt', start: s.t, dur: 0.22 + 0.22 * power, power, kx: k.x, ky: k.y };
     h.invulnUntil = s.t + RULES.hurtInvuln;
     if (from) {
-      const d = norm({ x: h.x - from.x, y: h.y - from.y });
-      const k = d.x === 0 && d.y === 0 ? { x: -1, y: 0 } : d;
       h.kb = { x: k.x * RULES.hurtKnock, y: k.y * RULES.hurtKnock };
     }
     if (dealt >= h.maxHp * 0.15) s.events.push({ t: 'hitstop', secs: 0.08, scale: 0.05 });
@@ -1846,7 +1861,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
     s.enemies = s.enemies.filter((e) => e.hp > 0);
     huntSpawns(s, dt);
     for (const p of s.pickups) if (dist(p, h) < 0.7) collect(s, p);
-    s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < 20);
+    s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < PICKUP_LIFE.hunt);
     if (h.hp <= 0) {
       s.phase = 'lost';
       s.events.push({ t: 'end', result: 'lost' });
@@ -1882,9 +1897,9 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
     spawnMinion(s);
   }
 
-  // Coleta (passando por cima) — itens somem depois de 15 s
+  // Coleta (passando por cima) — itens somem depois de PICKUP_LIFE segundos
   for (const p of s.pickups) if (dist(p, h) < 0.7) collect(s, p);
-  s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < 15);
+  s.pickups = s.pickups.filter((p) => p.amount > 0 && s.t - p.born < PICKUP_LIFE.arena);
 
   if (h.hp <= 0 || s.t >= RULES.timeLimit) {
     s.phase = 'lost';

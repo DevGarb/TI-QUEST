@@ -520,6 +520,8 @@ def main():
     print('arena:', arena())
     print('retratos:', portraits())
     print('faixas:', ribbons())
+    # Ouro do chão em três quantias (T113); sai em src/assets/items, de onde `itemArt.ts` lê.
+    print('moedas:', grid_icons('moedas.png', 3, 1, ['moeda', 'moeda_pilha', 'moeda_monte'], 16))
     if '--so-novos' in sys.argv:
         return
     print('kit:', ui_kit())
@@ -528,4 +530,7 @@ def main():
     print('capa:', cover())
 
 
-main()
+# Só roda tudo quando chamado direto. Importado (para reaproveitar `grid_icons` numa grade nova), não regenera
+# o pacote inteiro — o que já apagou arte na pasta errada uma vez.
+if __name__ == '__main__':
+    main()

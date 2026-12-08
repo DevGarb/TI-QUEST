@@ -35,9 +35,10 @@ export const ATTACK_MOTION: Record<WeaponId, AttackMotion> = {
   // Cajados: as duas mãos apontam o cajado para o alvo, a magia sai da ponta e o cajado volta (sem pular para a
   // vertical). Com manto (sem estocada no LPC) e ao conjurar, o renderer usa o STAFF_CAST com o cajado levitando.
   cajado: { anim: 'thrust', seq: [0, 1, 2, 3, 3, 2, 1, 0], contact: 3 },
-  cajado_nodoso: { anim: 'thrust', seq: [0, 1, 2, 3, 3, 2, 1, 0], contact: 3 },
-  // Arremesso por cima do ombro.
-  frascos: { anim: 'slash', seq: [0, 1, 2, 3, 4, 5], contact: 4 },
+  // O nodoso não recolhe no fim: a madeira viva fica estendida enquanto as folhas caem (e balança, em animStyle).
+  cajado_nodoso: { anim: 'thrust', seq: [0, 1, 2, 3, 3, 3, 2, 1], contact: 3 },
+  // Arremesso por cima do ombro: puxa o braço para trás (quadros 4–5) e solta jogando para a frente.
+  frascos: { anim: 'slash', seq: [4, 5, 5, 2, 1, 0], contact: 3 },
   // Livro: fica aberto na mão junto ao peito; o outro braço se estica e a magia sai da mão (pose de disparo do LPC).
   livro: { anim: 'shoot', seq: [1, 2, 3, 4, 5, 6, 7, 10, 11, 12], contact: 4 },
 };

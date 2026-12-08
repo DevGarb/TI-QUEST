@@ -1630,6 +1630,16 @@
   "urls": []
  },
  {
+  "file": "items/moedas",
+  "authors": [
+   "Time TI QUEST (arte gerada com ChatGPT)"
+  ],
+  "licenses": [
+   "Arte do projeto"
+  ],
+  "urls": []
+ },
+ {
   "file": "ui/golden-ui",
   "authors": [
    "Michele \"Buch\" Bucelli"

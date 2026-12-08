@@ -14,7 +14,8 @@ const stage = document.getElementById('stage') as HTMLCanvasElement;
 const h3 = (t: string) => { const e = document.createElement('h3'); e.textContent = t; out.appendChild(e); };
 const row = () => { const d = document.createElement('div'); d.className = 'row'; out.appendChild(d); return d; };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const WC: Partial<Record<WeaponId, ClassId>> = { livro: 'arquimago', cajado: 'oraculo_ia', cajado_nodoso: 'druida_redes', frascos: 'alquimista_dados', arco_longo: 'arqueiro_nuvem', espada_escudo: 'guardiao_firewall' };
+// Classe que empunha cada arma na filmagem. `?c=` troca a classe de todas (para comparar o gesto de conjurar).
+const WC: Record<WeaponId, ClassId> = { livro: 'arquimago', cajado: 'oraculo_ia', cajado_nodoso: 'druida_redes', frascos: 'alquimista_dados', arco_longo: 'arqueiro_nuvem', espada_escudo: 'guardiao_firewall', maca_escudo: 'paladino_suporte', martelo: 'ferreiro_codigo', lanca: 'cavaleiro_hardware', besta: 'cacador_bugs' };
 const DT = 1 / 120;
 
 function snap(r: ArenaRenderer, s: ArenaState, strip: HTMLElement, label: string, z: number) {
@@ -30,8 +31,10 @@ function snap(r: ArenaRenderer, s: ArenaState, strip: HTMLElement, label: string
   strip.appendChild(c);
 }
 
-async function film(id: WeaponId, rarity: Rarity, dir: { x: number; y: number }, mode: 'combo' | 'cast' | 'walk' | 'idle') {
-  const classId = WC[id]!;
+type Mode = 'combo' | 'cast' | 'walk' | 'idle' | 'hurt';
+
+async function film(id: WeaponId, rarity: Rarity, dir: { x: number; y: number }, mode: Mode) {
+  const classId = (q.get('c') as ClassId | null) ?? WC[id];
   const character = { ...SEED_CHARACTERS[0]!, id: 'p', classId, weapon: id };
   const appearance = CLASS_LOOK[classId];
   await composeSheet(appearance);
@@ -48,8 +51,15 @@ async function film(id: WeaponId, rarity: Rarity, dir: { x: number; y: number },
   const frames = Number(q.get('n') ?? 16), every = Number(q.get('dt') ?? 0.07);
   let k = 0;
   const power = s.hero.powerIds[0]!;
+  // Pancada: o golpe chega do lado do chefe, com o peso de `pw` (1 = tira 30% da vida ou mais)
+  const pw = Math.max(0, Math.min(1, Number(q.get('pw') ?? 1)));
   for (let i = 0; i < 3000 && k < frames; i++) {
     place();
+    if (mode === 'hurt' && i === 0) {
+      s.hero.anim = { name: 'hurt', start: s.t, dur: 0.22 + 0.22 * pw, power: pw, kx: -dir.x, ky: -dir.y };
+      s.hero.invulnUntil = s.t + 0.45;
+      s.hero.kb = { x: 0, y: 0 };
+    }
     const inp = { ...IDLE_INPUT, aim: { x: boss.x, y: boss.y }, attack: mode === 'combo', cast: mode === 'cast' && i === 0 ? power : null, move: mode === 'walk' ? dir : { x: 0, y: 0 } };
     step(s, inp, DT);
     if (mode === 'walk') { s.hero.x = 9; s.hero.y = 5.5; }
@@ -61,7 +71,7 @@ async function film(id: WeaponId, rarity: Rarity, dir: { x: number; y: number },
   try {
     const ws = (q.get('w') ?? 'livro,cajado,cajado_nodoso').split(',') as WeaponId[];
     const dirs = { r: { x: 1, y: 0 }, l: { x: -1, y: 0 }, d: { x: 0, y: 1 }, u: { x: 0, y: -1 } };
-    for (const w of ws) for (const d of (q.get('d') ?? 'r,d,u').split(',') as (keyof typeof dirs)[]) await film(w, (q.get('r') ?? 'comum') as Rarity, dirs[d], (q.get('m') ?? 'combo') as 'combo' | 'cast' | 'walk' | 'idle');
+    for (const w of ws) for (const d of (q.get('d') ?? 'r,d,u').split(',') as (keyof typeof dirs)[]) await film(w, (q.get('r') ?? 'comum') as Rarity, dirs[d], (q.get('m') ?? 'combo') as Mode);
   } catch (err) { h3(String(err)); console.error(err); }
   document.title = 'ready';
 })();

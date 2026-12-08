@@ -31,3 +31,11 @@ export function itemImage(name: string): HTMLImageElement | null {
 export function flaskName(rarity: Rarity, fizz = 0): `frasco__${Rarity}__${0 | 1 | 2}` {
   return `frasco__${rarity}__${Math.max(0, Math.min(2, fizz)) as 0 | 1 | 2}`;
 }
+
+/**
+ * Desenho do ouro caído no chão conforme a quantia: moeda solta (comum, 1–2), pilha de três (3–5) ou monte
+ * (elite e chefe, 6+). Os três saem da mesma tira de 24 px do ChatGPT (`tools/art_src/gpt/moedas.png`).
+ */
+export function coinArt(amount: number): 'moeda' | 'moeda_pilha' | 'moeda_monte' {
+  return amount >= 6 ? 'moeda_monte' : amount >= 3 ? 'moeda_pilha' : 'moeda';
+}

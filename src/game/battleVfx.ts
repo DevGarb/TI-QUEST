@@ -19,7 +19,9 @@ type Shape = {
 
 type Job = { at: number; run: () => void };
 
-type FloatText = { text: string; x: number; y: number; color: string; size: number; start: number; dur: number };
+type FloatText = { text: string; x: number; y: number; color: string; size: number; start: number; dur: number;
+  /** Nome de habilidade: sobe pouco, segura e some, em vez do pulo do número de dano. */
+  skill?: boolean };
 
 const RUNES = 'ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃ01{}<>';
 
@@ -323,6 +325,17 @@ export class BattleVfx {
     this.texts.push({ text, x: at.x + (Math.random() - 0.5) * 30, y: at.y, color, size: size * this.k, start: performance.now(), dur });
   }
 
+  /**
+   * Nome da habilidade em cima de quem lançou, como nos MMO antigos.
+   *
+   * Antes isso era uma placa de madeira no meio da tela: tirava o olho da luta justo no instante em que ela
+   * acontece, e toda habilidade abria a mesma placa. Aqui o nome nasce acima da cabeça, sobe um pouco e some —
+   * sem sorteio no x, senão o nome sai torto de quem lançou, e sem a placa, que é moldura de janela, não de luta.
+   */
+  skillName(text: string, at: Pt, color: string) {
+    this.texts.push({ text: text.toUpperCase(), x: at.x, y: at.y, color, size: 22 * this.k, start: performance.now(), dur: 1100, skill: true });
+  }
+
   /* ───────────── receitas ───────────── */
 
   /** Efeito de um poder ou ação. `hero` e `foe` são os centros dos personagens. Devolve a duração em ms. */
@@ -522,15 +535,26 @@ export class BattleVfx {
     this.texts = this.texts.filter((t) => {
       const u = (now - t.start) / t.dur;
       if (u >= 1) return false;
-      const pop = u < 0.15 ? 0.6 + (u / 0.15) * 0.6 : 1.2 - Math.min(0.2, (u - 0.15) * 0.5);
-      g.globalAlpha = u < 0.75 ? 1 : (1 - u) / 0.25;
+      // Dano pula e cai; nome de habilidade cresce de uma vez, segura e some sem sair do lugar.
+      const pop = t.skill
+        ? (u < 0.12 ? 0.7 + (u / 0.12) * 0.35 : 1.05)
+        : u < 0.15 ? 0.6 + (u / 0.15) * 0.6 : 1.2 - Math.min(0.2, (u - 0.15) * 0.5);
+      g.globalAlpha = t.skill ? (u < 0.68 ? 1 : (1 - u) / 0.32) : u < 0.75 ? 1 : (1 - u) / 0.25;
       g.font = `${Math.round(t.size * pop)}px "Jersey 15", sans-serif`;
       g.textAlign = 'center';
-      g.lineWidth = 4;
+      g.lineWidth = t.skill ? 6 : 4;
       g.strokeStyle = '#120a08';
-      const y = t.y - u * 50;
+      const y = t.y - (t.skill ? 6 + u * 14 : u * 50);
+      if (t.skill) {
+        // Brilho na cor do poder por baixo do traço: lê em cima de pedra clara e de chão escuro.
+        g.save();
+        g.shadowColor = t.color;
+        g.shadowBlur = 14 * this.k;
+        g.strokeText(t.text, t.x, y);
+        g.restore();
+      }
       g.strokeText(t.text, t.x, y);
-      g.fillStyle = t.color;
+      g.fillStyle = t.skill ? '#fff3cf' : t.color;
       g.fillText(t.text, t.x, y);
       g.textAlign = 'start';
       return true;
