@@ -367,7 +367,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       if (ev.t === 'raidKill') {
         if (e && e.hp > 0) e.hp = 0;
         raidStats.current.kills += 1;
-        if (ev.owner === character.id && ev.xp > 0) raidXp.current += ev.xp;
+        // XP dividido pelo dano (T103): cada um recebe a sua parte (já gravada no servidor).
+        raidXp.current += ev.shares ? ev.shares[character.id] ?? 0 : ev.owner === character.id ? ev.xp : 0;
         // Quem ajudou leva uma parte do ouro do chamado (e talvez um material). XP nunca: é do dono.
         if ((ev.dmg?.[character.id] ?? 0) > 0 && ev.difficulty) {
           const gold = Math.floor(DROPS.questGold[ev.difficulty] * 0.5);
@@ -1048,8 +1049,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
             <>
               <Ribbon win={result.res !== 'LOST'}>{result.res === 'LOST' ? 'Você caiu' : result.res === 'WON' && raid ? 'Raid vencida!' : result.res === 'WON' && field ? 'Campo limpo!' : 'Encerrada'}</Ribbon>
               <p className="mt-1 font-tome text-sm text-parchment/70">{result.res === 'LOST' ? 'A caçada acabou aqui.' : result.res === 'WON' && field ? 'Nenhum chamado de pé.' : 'Caçada encerrada.'}</p>
-              {field && (!raid || raid.host === character.id) && <p className="mt-2 font-tome text-2xl font-bold text-[#8affc1]">+{result.xp ?? 0} XP</p>}
-              {raid && raid.host !== character.id && <p className="mt-2 font-tome text-lg text-[#8affc1]">XP dos chamados: vai para {useGame.getState().characters.find((c) => c.id === raid.host)?.employeeDisplayName ?? 'quem chamou'} (é trabalho dele)</p>}
+              {field && <p className="mt-2 font-tome text-2xl font-bold text-[#8affc1]">+{result.xp ?? 0} XP</p>}
+              {raid && <p className="text-sm text-[#8affc1]">XP de cada chamado dividido pelo dano de quem lutou</p>}
               {field && !result.raid && <p className="text-sm text-parchment/80">{result.hunt.tickets} de {result.hunt.total ?? 0} chamados derrotados</p>}
               {result.raid && <p className="text-sm text-parchment/80">{result.raid.kills} de {result.hunt.total ?? 0} chamados do grupo derrotados · você causou {Math.round(result.raid.damage)} de dano</p>}
               {result.raid && result.raid.share > 0 && <p className="text-sm text-[#ffd36b]">+{result.raid.share} moedas pela sua parte nos chamados</p>}
@@ -1078,8 +1079,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
           <p className="mt-3 text-xs text-parchment/65">
             {result.hunt && raid
               ? raid.host === character.id
-                ? result.res === 'WON' ? 'Raid encerrada. O XP dos seus chamados derrotados já está na sua ficha (os aliados ganham moedas e pontos de habilidade).' : 'Você saiu da luta, mas o grupo continua: se eles derrubarem o seu chamado, o XP chega na sua ficha do mesmo jeito.'
-                : 'Raid encerrada. Os chamados eram de quem chamou, então o XP é dele; você leva as moedas, os itens e os pontos de habilidade.'
+                ? result.res === 'WON' ? 'Raid encerrada. Cada um levou a parte do XP pelo dano que causou, e ela já está na ficha.' : 'Você saiu da luta, mas o grupo continua: se eles derrubarem o chamado, a sua parte do XP (pelo dano que você causou) chega na sua ficha.'
+                : 'Raid encerrada. O XP de cada chamado foi dividido pelo dano: a sua parte já está na sua ficha, junto com as moedas e os itens.'
               : result.hunt && field
               ? result.res === 'WON'
                 ? 'Todos os seus chamados prontos foram derrotados. O XP já está na sua ficha.'

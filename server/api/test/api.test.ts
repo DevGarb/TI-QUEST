@@ -458,19 +458,23 @@ describe('raid em grupo (T93)', () => {
     }
     await until(() => !!isa.inbox.find((m) => m.t === 'raidKill' && m.ticketId === '2001'));
     const kill = isa.inbox.find((m) => m.t === 'raidKill' && m.ticketId === '2001')!;
-    expect(kill).toMatchObject({ owner: 'char_isabelle', xp: 100, difficulty: 'BOSS' });
+    expect(kill).toMatchObject({ owner: 'char_isabelle', difficulty: 'BOSS' });
     const dmg = kill.dmg as Record<string, number>;
+    const shares = kill.shares as Record<string, number>;
     expect(dmg.char_isabelle).toBeGreaterThan(0);                           // o servidor guarda quanto cada um bateu
     expect(dmg.char_felipe).toBeGreaterThan(0);
-    expect(await xpOf('tok_isa')).toBe(before + 100);
-    expect(await xpOf('tok_fel')).toBe(felBefore);                          // quem ajudou não ganha XP de chamado alheio
+    // T103: o XP do chamado (100) é dividido pelo dano de cada um, somando exatamente 100
+    expect(shares.char_isabelle! + shares.char_felipe!).toBe(100);
+    expect(shares.char_felipe).toBe(Math.round((100 * dmg.char_felipe!) / (dmg.char_felipe! + dmg.char_isabelle!)));
+    expect(await xpOf('tok_isa')).toBe(before + shares.char_isabelle!);
+    expect(await xpOf('tok_fel')).toBe(felBefore + shares.char_felipe!);
     expect((await call('POST', '/api/tickets/2001/claim', 'tok_isa')).json().alreadyClaimed).toBe(true);
 
     const small = started.monsters.find((m) => m.ticketId === '2002')!;
     for (let left2 = small.hp; left2 > 0; left2 -= 2000) { isa.send({ t: 'raidHit', ticketId: '2002', amount: Math.min(2000, left2) }); await new Promise((r) => setTimeout(r, 40)); }
     await until(() => !!isa.last('raidEnd') && !!fel.last('raidEnd'));
     expect(fel.last('raidEnd')).toMatchObject({ result: 'won' });
-    expect(await xpOf('tok_isa')).toBe(before + 130);
+    expect(await xpOf('tok_isa')).toBe(before + shares.char_isabelle! + 30);   // o segundo chamado só a dona bateu: 30 inteiros
     isa.ws.terminate(); fel.ws.terminate();
   });
 
@@ -581,8 +585,20 @@ describe('raid: comando passa adiante e golpes de todos aparecem (T102)', () => 
     for (let left = hp; left > 0; left -= 2000) { fel.send({ t: 'raidHit', ticketId: '2101', amount: Math.min(2000, left) }); await new Promise((r) => setTimeout(r, 40)); }
     await until(() => !!fel.last('raidEnd'));
     expect(fel.last('raidEnd')).toMatchObject({ result: 'won' });
-    expect(await xpOf('tok_isa')).toBeGreaterThan(before);                   // XP do chamado foi para a dona, mesmo fora da luta
+    expect(await xpOf('tok_isa')).toBe(before + 1);                         // a dona saiu sem bater: leva o mínimo (a linha que marca o chamado)
+    expect((fel.last('raidKill')!.shares as Record<string, number>).char_felipe).toBe(19);   // 20 XP: o resto vai para quem lutou
     isa.ws.terminate(); fel.ws.terminate();
+  });
+});
+
+describe('XP da raid dividido pelo dano (T103)', () => {
+  it('proporcional, soma exata e o dono com pelo menos 1', async () => {
+    const { splitXp } = await import('../src/raid');
+    expect(splitXp(100, 'a', { a: 4000, b: 6000 })).toEqual({ a: 40, b: 60 });
+    expect(splitXp(10, 'a', { a: 1, b: 1, c: 1 })).toMatchObject({ a: expect.any(Number) });
+    expect(Object.values(splitXp(10, 'a', { a: 1, b: 1, c: 1 })).reduce((x, y) => x + y, 0)).toBe(10);
+    expect(splitXp(20, 'a', { b: 5000 })).toEqual({ a: 1, b: 19 });
+    expect(splitXp(30, 'a', {})).toEqual({ a: 30 });
   });
 });
 
