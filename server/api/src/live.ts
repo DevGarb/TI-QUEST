@@ -21,7 +21,7 @@ const Hello = z.object({ t: z.literal('hello'), token: z.string().min(1).max(409
 const Move = z.object({ t: z.literal('pos') }).merge(Pos);
 
 /** Limite de mensagens por segundo de cada jogador (um passo por casa já fica bem abaixo disso). */
-export const LIVE_MAX_PER_SECOND = 20;
+export const LIVE_MAX_PER_SECOND = 40;
 const HELLO_TIMEOUT_MS = 5000;
 const PING_MS = 25_000;                                                 // o Cloudflare fecha WebSocket parado por 100 s
 
@@ -91,7 +91,7 @@ export class LiveHub {
       joined.window = joined.window.filter((t) => now - t < 1000);
       if (joined.window.length >= LIVE_MAX_PER_SECOND) return;            // excesso: ignora (não derruba)
       joined.window.push(now);
-      if (kind === 'raidPos') {
+      if (kind === 'raidPos' || kind === 'raidMobs' || kind === 'raidAtk') {
         const rm = RaidMsg.safeParse(msg);
         if (rm.success) void this.raids.handle(joined.characterId, rm.data);
         return;

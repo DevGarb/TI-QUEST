@@ -3,6 +3,7 @@ import { gameBus, type LiveSpot } from '../game/bus';
 import { accessToken } from './auth';
 import { API_BASE } from './config';
 import { flushSave } from './sync';
+import type { EnemyAttack } from '../domain/arena';
 
 /**
  * Vila ao vivo (T92): conexão WebSocket com o servidor. Manda os passos do herói e recebe os dos colegas online.
@@ -15,8 +16,10 @@ export type LivePeer = LiveSpot & { id: string };
 export type RaidMonster = { ticketId: string; questId: string; title: string; region: string; points: number; difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'BOSS'; xp: number; maxHp: number; hp: number; dead: boolean };
 export type RaidInfo = { raidId: string; host: string; state: 'lobby' | 'fight' | 'done'; members: string[]; monsters: RaidMonster[] };
 export type RaidEvent =
-  | { t: 'raidHp'; ticketId: string; hp: number; maxHp: number; by: string }
-  | { t: 'raidKill'; ticketId: string; by: string; owner: string; xp: number }
+  | { t: 'raidHp'; ticketId: string; hp: number; maxHp: number; by: string; amount?: number }
+  | { t: 'raidKill'; ticketId: string; by: string; owner: string; xp: number; difficulty?: RaidMonster['difficulty']; dmg?: Record<string, number> }
+  | { t: 'raidMobs'; mobs: { id: string; x: number; y: number; a: boolean }[] }
+  | { t: 'raidAtk'; id: string; atk: EnemyAttack }
   | { t: 'raidPos'; id: string; x: number; y: number }
   | { t: 'raidEnd'; raidId: string; result: 'won' | 'cancelled' | 'abandoned' };
 
@@ -48,6 +51,9 @@ export const raidActions = {
   leave: () => { send({ t: 'raidLeave' }); useLive.setState({ raid: null }); },
   start: () => send({ t: 'raidStart' }),
   hit: (ticketId: string, amount: number) => send({ t: 'raidHit', ticketId, amount: Math.max(1, Math.min(2000, Math.round(amount))) }),
+  /** Só o dono: onde estão os monstros e que golpe começaram (os aliados repetem). */
+  mobs: (mobs: { id: string; x: number; y: number; a: boolean }[]) => send({ t: 'raidMobs', mobs }),
+  atk: (id: string, atk: EnemyAttack) => send({ t: 'raidAtk', id, atk }),
   pos: (x: number, y: number) => send({ t: 'raidPos', x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }),
   dismissInvite: (raidId: string) => useLive.setState((s) => { const invites = { ...s.invites }; delete invites[raidId]; return { invites }; }),
 };
@@ -132,7 +138,7 @@ async function connect() {
       useLive.setState((s) => { const invites = { ...s.invites }; delete invites[r.raidId]; return { raid: r, invites }; });
     } else if (m.t === 'raidError') {
       useLive.setState({ raidError: String(m.error) });
-    } else if (m.t === 'raidHp' || m.t === 'raidKill' || m.t === 'raidPos' || m.t === 'raidEnd') {
+    } else if (m.t === 'raidHp' || m.t === 'raidKill' || m.t === 'raidPos' || m.t === 'raidEnd' || m.t === 'raidMobs' || m.t === 'raidAtk') {
       if (m.t === 'raidEnd') useLive.setState({ raid: null });
       raidListeners.forEach((fn) => fn(m as unknown as RaidEvent));
     } else if (m.t === 'maintenance') {

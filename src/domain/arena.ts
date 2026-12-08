@@ -185,6 +185,8 @@ export type EnemyState = {
   pace: number;
   /** Missão (chamado) que este monstro representa, na caça. */
   questId?: string;
+  /** Raid: quem não é o dono só repete o que o dono manda (posição e golpes); a vida vem do servidor. */
+  remote?: boolean;
   /** Campo dos Chamados: XP que o chamado vale ao ser derrotado e etiqueta sobre o monstro. */
   xp?: number;
   label?: string;
@@ -300,6 +302,8 @@ export type Summon = { id: number; kind: 'automato' | 'golem' | 'espirito'; x: n
 export type Pickup = { id: number; x: number; y: number; kind: 'gold' | ItemId | MaterialId; amount: number; born: number };
 
 export type ArenaEvent =
+  /** Raid: o monstro de um chamado começou um golpe (o dono repassa aos aliados). */
+  | { t: 'eatk'; questId: string; atk: EnemyAttack }
   | { t: 'hit'; x: number; y: number; amount: number; target: 'enemy' | 'hero'; crit?: boolean; weak?: boolean; absorbed?: number; dot?: boolean; questId?: string }
   /** Golpe ou disparo no instante do impacto (depois do preparo da arma). */
   | { t: 'attack'; x: number; y: number; dir: Vec; melee: boolean; color: string; reach: number; step: number; weapon: WeaponId; hit: boolean }
@@ -358,6 +362,8 @@ export type HuntState = {
 export type ArenaState = {
   /** 'boss' = monstro de um chamado na Torre; 'hunt' = mapa de caça. */
   mode: 'boss' | 'hunt';
+  /** Raid: posição dos aliados (o monstro escolhe o mais perto entre eles e o herói). */
+  allies?: Vec[];
   w: number;
   h: number;
   hunt?: HuntState;
@@ -1034,8 +1040,20 @@ const PATTERN_NAME: Record<PatternId, string> = {
   swipe: 'Golpe em leque', slam: 'Pancada', ring: 'Onda em anel', charge: 'Investida', volley: 'Rajada', beam: 'Raio', rain: 'Chuva',
 };
 
+/** Alvo do monstro: o mais perto entre o herói e os aliados da raid (só os chamados da raid olham os aliados). */
+function foeOf(s: ArenaState, e: EnemyState): Vec {
+  let best: Vec = s.hero;
+  if (!e.questId || !s.allies?.length) return best;
+  let bd = Math.hypot(best.x - e.x, best.y - e.y);
+  for (const a of s.allies) {
+    const d = Math.hypot(a.x - e.x, a.y - e.y);
+    if (d < bd - 0.5) { best = a; bd = d; }                       // só troca de alvo se o outro estiver bem mais perto
+  }
+  return best;
+}
+
 function enemyThink(s: ArenaState, e: EnemyState, dt: number) {
-  const h = s.hero;
+  const h = foeOf(s, e);
   const a = e.archetype;
   const boss = e.kind === 'boss' || e.kind === 'elite';
   // Empurrão
@@ -1059,6 +1077,17 @@ function enemyThink(s: ArenaState, e: EnemyState, dt: number) {
     return;
   }
   e.hitFlash = Math.max(0, e.hitFlash - dt);
+  // Raid, quem não é o dono: posição e golpes chegam do dono; aqui só corre o preparo e vale o golpe no herói.
+  if (e.remote) {
+    if (e.state === 'windup' && e.attack) {
+      e.stateT -= dt;
+      if (e.stateT <= 0) resolveEnemyAttack(s, e);
+    } else if (e.state === 'recover') {
+      e.stateT -= dt;
+      if (e.stateT <= 0) e.state = 'chase';
+    }
+    return;
+  }
   if (e.stunUntil > s.t) return;
   const slow = e.slowUntil > s.t ? e.slowMult : 1;
   const toHero = { x: h.x - e.x, y: h.y - e.y };
@@ -1171,7 +1200,7 @@ function startAttack(e: EnemyState, atk: EnemyAttack) {
 }
 
 function startPattern(s: ArenaState, e: EnemyState, id: PatternId) {
-  const h = s.hero;
+  const h = foeOf(s, e);
   const p = PATTERNS[id];
   const dir = norm({ x: h.x - e.x, y: h.y - e.y });
   const name = `${PATTERN_NAME[id]}`;
@@ -1219,7 +1248,7 @@ function startPattern(s: ArenaState, e: EnemyState, id: PatternId) {
 }
 
 function startCritical(s: ArenaState, e: EnemyState) {
-  const h = s.hero;
+  const h = foeOf(s, e);
   const a = e.archetype;
   let shapes: Shape[];
   const safe = KIT[a.id].critical === 'safe' && e.kind === 'boss';
@@ -1285,7 +1314,7 @@ function resolveEnemyAttack(s: ArenaState, e: EnemyState) {
 }
 
 function special(s: ArenaState, e: EnemyState) {
-  const h = s.hero;
+  const h = foeOf(s, e);
   switch (e.archetype.special) {
     case 'blink': {
       const a = rand(s) * Math.PI * 2;
@@ -1736,7 +1765,13 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
   s.summons = s.summons.filter((m) => m.until > s.t);
 
   // Inimigos
-  for (const e of [...s.enemies]) if (e.hp > 0) enemyThink(s, e, dt);
+  for (const e of [...s.enemies]) {
+    if (e.hp <= 0) continue;
+    const was = e.state;
+    enemyThink(s, e, dt);
+    // Raid: o dono avisa os aliados de cada golpe que o monstro começa.
+    if (e.questId && !e.remote && e.state === 'windup' && was !== 'windup' && e.attack) s.events.push({ t: 'eatk', questId: e.questId, atk: e.attack });
+  }
   for (const e of s.enemies) {
     for (const o of s.enemies) {
       if (o === e) continue;
@@ -1828,4 +1863,36 @@ function collect(s: ArenaState, p: Pickup) {
 function collectAll(s: ArenaState) {
   for (const p of s.pickups) if (p.amount > 0) collect(s, p);
   s.pickups = [];
+}
+
+
+/* ───────── Raid: o dono manda, os aliados repetem ───────── */
+
+export type RaidMob = { id: string; x: number; y: number; a: boolean };
+
+/** Posição e estado dos monstros dos chamados (o dono manda isto uns 8 vezes por segundo). */
+export function raidMobsOf(s: ArenaState): RaidMob[] {
+  return s.enemies.filter((e) => e.questId && e.hp > 0).map((e) => ({ id: e.questId!.replace(/^grti:/, ''), x: Math.round(e.x * 100) / 100, y: Math.round(e.y * 100) / 100, a: e.aggro }));
+}
+
+/** Aliado: coloca os monstros dos chamados onde o dono diz e passa a repetir o que ele manda. */
+export function applyRemoteMobs(s: ArenaState, mobs: RaidMob[]) {
+  for (const m of mobs) {
+    const e = s.enemies.find((x) => x.questId === `grti:${m.id}`);
+    if (!e) continue;
+    e.remote = true;
+    const far = Math.hypot(e.x - m.x, e.y - m.y) > 2;
+    e.x = far ? m.x : e.x + (m.x - e.x) * 0.6;
+    e.y = far ? m.y : e.y + (m.y - e.y) * 0.6;
+    e.aggro = m.a;
+  }
+}
+
+/** Aliado: o monstro começou o golpe que o dono mandou. */
+export function applyRemoteAttack(s: ArenaState, questId: string, atk: EnemyAttack) {
+  const e = s.enemies.find((x) => x.questId === `grti:${questId}`);
+  if (!e || !e.remote || e.hp <= 0) return;
+  e.state = 'windup';
+  e.stateT = atk.total;
+  e.attack = atk;
 }

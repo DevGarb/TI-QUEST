@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARENA, canCast, canRoll, COMBO, createArena, createHunt, FIELD_RULES, type ArenaEvent, IDLE_INPUT, inShape, mergeExtra, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
+import { applyRemoteAttack, applyRemoteMobs, raidMobsOf, ARENA, canCast, canRoll, COMBO, createArena, createHunt, FIELD_RULES, type ArenaEvent, IDLE_INPUT, inShape, mergeExtra, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
 import { CLASS_LIST, CLASSES } from './classes';
 import { CLASS_WEAPONS } from './weapons';
 import { monsterFromQuest } from './monsters';
@@ -560,5 +560,48 @@ describe('frasco do Alquimista (cai no ponto mirado)', () => {
     expect(p).toBeTruthy();
     const landX = p.x + p.vx * p.life;
     expect(landX).toBeLessThanOrEqual(4 + 6 + 0.5);
+  });
+});
+
+describe('raid: o dono comanda os monstros, os aliados repetem (T100)', () => {
+  const raid = () => createHunt({
+    character: hero('arquimago'), level: 3, seed: 5, capLeft: 30, field: true,
+    tickets: [{ ...monsterFromQuest({ ...quest('EASY'), id: 'grti:2001', points: 5 }), xp: 50 }],
+  });
+
+  it('o monstro persegue o aliado quando ele está mais perto que o herói', () => {
+    const s = raid();
+    const m = s.enemies.find((e) => e.questId)!;
+    m.aggro = true;
+    s.hero.x = 10; s.hero.y = 10;
+    m.x = 20; m.y = 20;
+    s.allies = [{ x: 21, y: 20 }];                       // aliado bem perto do monstro
+    for (let i = 0; i < 30; i++) { step(s, IDLE_INPUT, DT); s.hero.x = 10; s.hero.y = 10; }
+    // sem aliado ele iria para o herói (longe); com aliado perto, continua junto dele
+    expect(Math.hypot(m.x - 21, m.y - 20)).toBeLessThan(6);
+    expect(Math.hypot(m.x - 10, m.y - 10)).toBeGreaterThan(8);
+  });
+
+  it('o dono avisa do golpe; o aliado repete e leva o dano se estiver na área', () => {
+    const owner = raid();
+    const guest = raid();
+    const mo = owner.enemies.find((e) => e.questId)!;
+    mo.aggro = true; mo.x = guest.hero.x + 1; mo.y = guest.hero.y;
+    owner.hero.x = mo.x + 1; owner.hero.y = mo.y;
+    const events: ArenaEvent[] = [];
+    for (let i = 0; i < 300 && !events.some((e) => e.t === 'eatk'); i++) events.push(...step(owner, IDLE_INPUT, DT));
+    const atk = events.find((e): e is Extract<ArenaEvent, { t: 'eatk' }> => e.t === 'eatk');
+    expect(atk?.questId).toBe('grti:2001');                // o dono manda o golpe
+
+    // aliado: posição vinda do dono, golpe repetido; o herói do aliado está na frente do monstro
+    applyRemoteMobs(guest, [{ id: '2001', x: guest.hero.x + 1, y: guest.hero.y, a: true }]);
+    const mg = guest.enemies.find((e) => e.questId)!;
+    expect(mg.remote).toBe(true);
+    const sh = { ...atk!.atk, shapes: [{ shape: 'circle' as const, x: guest.hero.x, y: guest.hero.y, r: 2 }], total: 0.3 };
+    applyRemoteAttack(guest, '2001', sh);
+    const before = guest.hero.hp;
+    for (let i = 0; i < 20; i++) step(guest, IDLE_INPUT, DT);
+    expect(guest.hero.hp).toBeLessThan(before);           // o monstro do dono acertou o aliado também
+    expect(raidMobsOf(guest)[0]).toMatchObject({ id: '2001' });
   });
 });

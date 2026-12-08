@@ -432,10 +432,18 @@ describe('raid em grupo (T93)', () => {
     await until(() => !!isa.last('raidStart') && !!fel.last('raidStart'));
     const started = fel.last('raidStart')!.raid as { monsters: { ticketId: string; maxHp: number; hp: number }[] };
     const boss = started.monsters.find((m) => m.ticketId === '2001')!;
-    expect(boss.maxHp).toBe(Math.round(Math.round(MONSTER_STATS.BOSS.maxHp * 0.6) * 1.6));  // vida de chefe × 0,6 do campo × (1 + 0,6 por ajudante)
+    expect(boss.maxHp).toBe(Math.round(Math.round(MONSTER_STATS.BOSS.maxHp * 0.6 * 5) * 1.6));  // vida de chefe × 0,6 do campo × 5 da raid × (1 + 0,6 por ajudante)
 
     const before = await xpOf('tok_isa');
     const felBefore = await xpOf('tok_fel');
+    // Só o dono comanda o combate: a posição dos monstros e os golpes dele chegam ao aliado; os do aliado não chegam a ninguém
+    fel.send({ t: 'raidMobs', mobs: [{ id: '2001', x: 1, y: 1, a: true }] });
+    isa.send({ t: 'raidMobs', mobs: [{ id: '2001', x: 5, y: 6, a: true }] });
+    isa.send({ t: 'raidAtk', id: '2001', atk: { pattern: 'swipe', total: 0.6 } });
+    await until(() => !!fel.last('raidMobs') && !!fel.last('raidAtk'));
+    expect(fel.inbox.filter((m) => m.t === 'raidMobs')).toHaveLength(1);
+    expect((fel.last('raidMobs')!.mobs as { x: number }[])[0]!.x).toBe(5);
+    expect(isa.inbox.some((m) => m.t === 'raidMobs')).toBe(false);
     fel.send({ t: 'raidHit', ticketId: '2001', amount: 99999 });           // golpe absurdo: recusado
     let left = boss.hp;
     const hitters = [isa, fel];
@@ -447,13 +455,16 @@ describe('raid em grupo (T93)', () => {
     }
     await until(() => !!isa.inbox.find((m) => m.t === 'raidKill' && m.ticketId === '2001'));
     const kill = isa.inbox.find((m) => m.t === 'raidKill' && m.ticketId === '2001')!;
-    expect(kill).toMatchObject({ owner: 'char_isabelle', xp: 100 });
+    expect(kill).toMatchObject({ owner: 'char_isabelle', xp: 100, difficulty: 'BOSS' });
+    const dmg = kill.dmg as Record<string, number>;
+    expect(dmg.char_isabelle).toBeGreaterThan(0);                           // o servidor guarda quanto cada um bateu
+    expect(dmg.char_felipe).toBeGreaterThan(0);
     expect(await xpOf('tok_isa')).toBe(before + 100);
     expect(await xpOf('tok_fel')).toBe(felBefore);                          // quem ajudou não ganha XP de chamado alheio
     expect((await call('POST', '/api/tickets/2001/claim', 'tok_isa')).json().alreadyClaimed).toBe(true);
 
     const small = started.monsters.find((m) => m.ticketId === '2002')!;
-    isa.send({ t: 'raidHit', ticketId: '2002', amount: small.hp });
+    for (let left2 = small.hp; left2 > 0; left2 -= 2000) { isa.send({ t: 'raidHit', ticketId: '2002', amount: Math.min(2000, left2) }); await new Promise((r) => setTimeout(r, 40)); }
     await until(() => !!isa.last('raidEnd') && !!fel.last('raidEnd'));
     expect(fel.last('raidEnd')).toMatchObject({ result: 'won' });
     expect(await xpOf('tok_isa')).toBe(before + 130);
