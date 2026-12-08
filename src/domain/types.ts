@@ -1,5 +1,6 @@
 // Modelo de dados — baseado na seção 14.3 do GDD (status: PROPOSTO).
 import type { Appearance } from './appearance';
+import type { GearId, GearSlot } from './gear';
 
 export type UserRole = 'PLAYER' | 'GAME_MASTER';
 
@@ -73,6 +74,8 @@ export type Character = {
   avatarId: string;
   /** Aparência do herói (camadas LPC). Sem ela, usa o visual sugerido da classe. */
   appearance?: Appearance;
+  /** Equipamentos vestidos, públicos (vêm do servidor): os colegas veem o herói como ele está. */
+  gear?: Partial<Record<GearSlot, GearId>>;
   /** Arma equipada (um dos tipos da classe). Sem ela, usa a favorita da classe. */
   weapon?: WeaponId;
   title?: string;

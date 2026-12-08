@@ -8,6 +8,7 @@ import SoundToggle from '../components/SoundToggle';
 import { gearExtra } from '../domain/gear';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK, type Appearance } from '../domain/appearance';
+import { lookOf } from '../store/lookOf';
 import { BOSS_GOLD, ITEM_LIST, ITEMS, lootInfo, REPEAT_GOLD, type ItemId, type Loot } from '../domain/items';
 import { DROPS } from '../domain/drops';
 import { MATERIAL_LIST } from '../domain/materials';
@@ -285,7 +286,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
         const dx = prev ? ev.x - prev.x : 0;
         const dy = prev ? ev.y - prev.y : 0;
         const facing = Math.abs(dx) + Math.abs(dy) < 0.05 ? prev?.facing ?? 'down' : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
-        allies.current.set(ev.id, { x: ev.x, y: ev.y, name: c?.employeeDisplayName ?? 'Aliado', appearance: c?.appearance ?? (c ? CLASS_LOOK[c.classId] : undefined), facing, moving: Math.abs(dx) + Math.abs(dy) >= 0.05, at: performance.now() });
+        allies.current.set(ev.id, { x: ev.x, y: ev.y, name: c?.employeeDisplayName ?? 'Aliado', appearance: c ? lookOf(c) : undefined, facing, moving: Math.abs(dx) + Math.abs(dy) >= 0.05, at: performance.now() });
         return;
       }
       if (ev.t === 'raidEnd') {

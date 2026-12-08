@@ -544,6 +544,17 @@ describe('antiabuso (T99)', () => {
   });
 });
 
+describe('equipamento vestido é público (T101)', () => {
+  it('o colega vê as peças que o herói está usando', async () => {
+    const r = await app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_fel', 'content-type': 'application/json' },
+      payload: JSON.stringify({ gear: { char_felipe: { owned: ['sandalias_homeoffice'], equipped: { botas: 'sandalias_homeoffice' } } } }) });
+    expect(r.statusCode).toBe(200);
+    const st = (await call('GET', '/api/state', 'tok_isa')).json();
+    expect(st.characters.find((c: { id: string }) => c.id === 'char_felipe').gear).toEqual({ botas: 'sandalias_homeoffice' });
+    expect(JSON.stringify(st.characters.find((c: { id: string }) => c.id === 'char_felipe'))).not.toContain('owned');   // só o que está vestido
+  });
+});
+
 describe('raid: todo golpe real do motor passa na conferência do servidor (T100)', () => {
   it('golpes de todos os tipos de monstro cabem no esquema do raidAtk', async () => {
     const { createHunt, step, IDLE_INPUT } = await import('../../../src/domain/arena');

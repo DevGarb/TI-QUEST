@@ -6,7 +6,7 @@ import { useCharacterProgress } from '../store/selectors';
 import { CLASSES, CLASS_LIST } from '../domain/classes';
 import { computeAttributes } from '../domain/progression';
 import { pagesByAuthor } from '../domain/grimoire';
-import { CLASS_LOOK } from '../domain/appearance';
+import { lookOf } from '../store/lookOf';
 import { isUnlocked, powersOf } from '../domain/powers';
 import SpritePreview from '../components/SpritePreview';
 import PowerIcon from '../components/PowerIcon';
@@ -51,7 +51,7 @@ export default function CharacterProfile({ id: idProp, embedded }: { id?: string
         <Panel>
           <div className="flex flex-col gap-6 sm:flex-row">
             <div className={`grid h-[150px] w-[150px] shrink-0 place-items-center rounded-xl bg-black/40 ring-2 ${classColor.ring[cls.color]}`}>
-              <SpritePreview appearance={character.appearance ?? CLASS_LOOK[character.classId]} size={144} />
+              <SpritePreview appearance={lookOf(character)} size={144} />
             </div>
             <div className="min-w-0 flex-1 space-y-3">
               <div className="flex items-start justify-between gap-3">

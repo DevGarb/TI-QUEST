@@ -4,6 +4,8 @@ import { accessToken } from './auth';
 import { API_BASE } from './config';
 import { flushSave } from './sync';
 import type { EnemyAttack } from '../domain/arena';
+import type { Character } from '../domain/types';
+import { useGame } from '../store/gameStore';
 
 /**
  * Vila ao vivo (T92): conexão WebSocket com o servidor. Manda os passos do herói e recebe os dos colegas online.
@@ -122,6 +124,11 @@ async function connect() {
       const p = { id: String(m.id), x: Number(m.x), y: Number(m.y), f: m.f as LiveSpot['f'] };
       useLive.setState((s) => ({ online: { ...s.online, [p.id]: p } }));
       gameBus.emit('livePos', p);
+    } else if (m.t === 'look') {
+      // Colega trocou de equipamento: a vila e a raid passam a mostrar o herói como ele está.
+      const id = String(m.id);
+      const gear = (m.gear && typeof m.gear === 'object' ? m.gear : {}) as Character['gear'];
+      useGame.setState((s) => ({ characters: s.characters.map((c) => (c.id === id ? { ...c, gear } : c)) }));
     } else if (m.t === 'leave') {
       useLive.setState((s) => {
         const online = { ...s.online };

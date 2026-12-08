@@ -745,6 +745,7 @@ export class Village3D {
           })
           .catch((err) => console.error('Falha ao montar o herói', err));
       void paint(appearance);
+      this.painters.set(id, (a) => void paint(a));
       // O herói troca de visual na hora ao equipar ou tirar uma peça no Ferreiro.
       if (id === PLAYER) this.disposers.push(gameBus.on('look', (a) => void paint(a)));
     });
@@ -770,15 +771,25 @@ export class Village3D {
 
   private look: ((appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => void) | null = null;
   private remote = new Set<string>();
+  /** Repinta um herói já na vila (colega trocou de equipamento). */
+  private painters = new Map<string, (a: Appearance) => void>();
+  private remoteLook = new Map<string, string>();
   private heroKey = '';
 
   /** Colegas online: entra quem chegou (já no lugar em que está), sai quem fechou o jogo. */
   private syncRemote(list: LiveHero[]) {
     const ids = new Set(list.map((h) => `npc:${h.id}`));
-    for (const id of [...this.remote]) if (!ids.has(id)) { this.removeMob(id); this.remote.delete(id); }
+    for (const id of [...this.remote]) if (!ids.has(id)) { this.removeMob(id); this.remote.delete(id); this.remoteLook.delete(id); this.painters.delete(id); }
     for (const h of list) {
       const id = `npc:${h.id}`;
-      if (this.remote.has(id) || !this.look) continue;
+      const key = JSON.stringify(h.appearance ?? null);
+      if (this.remote.has(id)) {
+        // Colega trocou de equipamento: repinta sem tirar da vila.
+        if (this.remoteLook.get(id) !== key && h.appearance) { this.painters.get(id)?.(h.appearance); this.remoteLook.set(id, key); }
+        continue;
+      }
+      if (!this.look) continue;
+      this.remoteLook.set(id, key);
       // Posição ainda desconhecida (acabou de entrar): aparece na praça e anda quando o primeiro passo chegar.
       const at = isWalkable(this.data.map, h) ? { x: h.x, y: h.y } : { ...this.data.map.spawn };
       this.world.add({ id, kind: 'npc', pos: at, facing: h.f, speed: 4.5, ghost: true });
