@@ -1943,3 +1943,11 @@ export function addGhosts(s: ArenaState, shots: GhostShot[], zones: GhostZone[])
     s.zones.push({ id: id(s), x: z.x, y: z.y, r: Math.min(8, Math.max(0.2, z.r)), start: s.t, until: s.t + Math.min(15, z.d), dps: 0, follow: false, color: String(z.c).slice(0, 12), kind: String(z.k).slice(0, 30), ghost: true });
   }
 }
+
+/**
+ * Vida do monstro da raid avisada pelo servidor. Nunca zera por aqui: o "vida 0" chega antes do aviso de abate
+ * (que espera o XP ser gravado). Se zerasse, a luta acabava neste navegador sem o abate, sem XP e sem ouro.
+ */
+export function applyRaidHp(e: EnemyState, hp: number) {
+  if (e.hp > 0 && Number.isFinite(hp)) e.hp = Math.max(1, Math.min(e.hp, hp));
+}

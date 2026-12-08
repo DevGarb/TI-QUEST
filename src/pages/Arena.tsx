@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { snapshot, withLerp, type Snapshot } from '../game/interp';
 import PxIcon, { type PxIconName } from '../components/PxIcon';
-import { addGhosts, applyRemoteAttack, applyRemoteMobs, heroShotsSince, canCast, canRoll, createArena, createHunt, mergeExtra, nearestEnemy, raidMobsOf, RULES, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { addGhosts, applyRaidHp, applyRemoteAttack, applyRemoteMobs, heroShotsSince, canCast, canRoll, createArena, createHunt, mergeExtra, nearestEnemy, raidMobsOf, RULES, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
 import { sound } from '../game/audio';
 import { CREATURE_VOICE, creatureOfEnemy } from '../game/lpcMonsters';
 import SoundToggle from '../components/SoundToggle';
@@ -358,13 +358,19 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       }
       const e = s.enemies.find((x) => x.questId === `grti:${ev.ticketId}`);
       if (ev.t === 'raidHp' && e && e.hp > 0) {
-        e.hp = Math.min(e.hp, ev.hp);
+        applyRaidHp(e, ev.hp);                                          // só o raidKill derruba (o XP chega junto)
         if (ev.by !== character.id) {
           e.aggro = true;                                               // quem bateu primeiro acordou o monstro para todos
           e.hitFlash = 0.12;
         }
       }
       if (ev.t === 'raidKill') {
+        if (ended.current) {
+          // A luta já tinha acabado aqui (caiu ou saiu): o XP foi gravado mesmo assim; a tela final mostra.
+          const mine = ev.shares?.[character.id] ?? 0;
+          if (mine > 0) setResult((r) => (r ? { ...r, xp: (r.xp ?? 0) + mine, ...(r.raid ? { raid: { ...r.raid, kills: r.raid.kills + 1 } } : {}) } : r));
+          return;
+        }
         if (e && e.hp > 0) e.hp = 0;
         raidStats.current.kills += 1;
         // XP dividido pelo dano (T103): cada um recebe a sua parte (já gravada no servidor).

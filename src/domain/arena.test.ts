@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addGhosts, heroShotsSince, applyRemoteAttack, applyRemoteMobs, raidMobsOf, ARENA, canCast, canRoll, COMBO, createArena, createHunt, FIELD_RULES, type ArenaEvent, IDLE_INPUT, inShape, mergeExtra, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
+import { applyRaidHp, addGhosts, heroShotsSince, applyRemoteAttack, applyRemoteMobs, raidMobsOf, ARENA, canCast, canRoll, COMBO, createArena, createHunt, FIELD_RULES, type ArenaEvent, IDLE_INPUT, inShape, mergeExtra, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
 import { CLASS_LIST, CLASSES } from './classes';
 import { CLASS_WEAPONS } from './weapons';
 import { monsterFromQuest } from './monsters';
@@ -637,5 +637,23 @@ describe('raid: o aliado vê os disparos dos outros (T102)', () => {
     expect(evs.some((e) => e.t === 'explode')).toBe(true);                    // o frasco do aliado estoura na tela
     expect(evs.some((e) => e.t === 'hit' && e.target === 'enemy')).toBe(false);
     expect(heroShotsSince(s, 0).shots).toHaveLength(0);                       // disparo de aliado não volta para a rede
+  });
+});
+
+describe('raid: a luta só acaba com o aviso de abate (T104)', () => {
+  it('"vida 0" do servidor deixa o monstro com 1 até chegar o raidKill (que traz o XP)', () => {
+    const s = createHunt({
+      character: hero('arquimago'), level: 3, seed: 5, capLeft: 30, field: true,
+      tickets: [{ ...monsterFromQuest({ ...quest('EASY'), id: 'grti:2001', points: 5 }), xp: 50 }],
+    });
+    const m = s.enemies.find((e) => e.questId)!;
+    m.shared = true;
+    applyRaidHp(m, 0);
+    step(s, IDLE_INPUT, DT);
+    expect(m.hp).toBe(1);
+    expect(s.phase).toBe('fight');                 // antes: "Raid vencida" aqui, sem abate e com 0 de XP
+    m.hp = 0;                                       // raidKill
+    step(s, IDLE_INPUT, DT);
+    expect(s.phase).toBe('won');
   });
 });
