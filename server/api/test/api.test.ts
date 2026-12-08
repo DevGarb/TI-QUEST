@@ -432,10 +432,21 @@ describe('raid em grupo (T93)', () => {
     await until(() => !!isa.last('raidStart') && !!fel.last('raidStart'));
     const started = fel.last('raidStart')!.raid as { monsters: { ticketId: string; maxHp: number; hp: number }[] };
     const boss = started.monsters.find((m) => m.ticketId === '2001')!;
-    expect(boss.maxHp).toBe(Math.round(Math.round(MONSTER_STATS.BOSS.maxHp * 0.6) * 1.6));  // vida de chefe × 0,6 do campo × (1 + 0,6 por ajudante)
+    expect(boss.maxHp).toBe(Math.round(Math.round(MONSTER_STATS.BOSS.maxHp * 0.6 * 5) * 1.6));  // vida de chefe × 0,6 do campo × 5 da raid × (1 + 0,6 por ajudante)
 
     const before = await xpOf('tok_isa');
     const felBefore = await xpOf('tok_fel');
+    // Só o dono comanda o combate: a posição dos monstros e os golpes dele chegam ao aliado; os do aliado não chegam a ninguém
+    fel.send({ t: 'raidMobs', mobs: [{ id: '2001', x: 1, y: 1, a: true }] });
+    isa.send({ t: 'raidMobs', mobs: [{ id: '2001', x: 5, y: 6, a: true }] });
+    isa.send({ t: 'raidAtk', id: '2001', atk: { pattern: 'x', name: 'x', kind: 'melee', shapes: 'quebra', mult: 999, total: 0.6, critical: false } });   // golpe malformado: não passa
+    isa.send({ t: 'raidAtk', id: '2001', atk: { pattern: 'swipe', name: 'Patada', kind: 'melee', shapes: [{ shape: 'circle', x: 5, y: 6, r: 2 }], mult: 1, total: 0.6, critical: false } });
+    await until(() => !!fel.last('raidMobs') && !!fel.last('raidAtk'));
+    expect(fel.inbox.filter((m) => m.t === 'raidMobs')).toHaveLength(1);
+    expect(fel.inbox.filter((m) => m.t === 'raidAtk')).toHaveLength(1);
+    expect((fel.last('raidAtk')!.atk as { mult: number }).mult).toBe(1);
+    expect((fel.last('raidMobs')!.mobs as { x: number }[])[0]!.x).toBe(5);
+    expect(isa.inbox.some((m) => m.t === 'raidMobs')).toBe(false);
     fel.send({ t: 'raidHit', ticketId: '2001', amount: 99999 });           // golpe absurdo: recusado
     let left = boss.hp;
     const hitters = [isa, fel];
@@ -447,13 +458,16 @@ describe('raid em grupo (T93)', () => {
     }
     await until(() => !!isa.inbox.find((m) => m.t === 'raidKill' && m.ticketId === '2001'));
     const kill = isa.inbox.find((m) => m.t === 'raidKill' && m.ticketId === '2001')!;
-    expect(kill).toMatchObject({ owner: 'char_isabelle', xp: 100 });
+    expect(kill).toMatchObject({ owner: 'char_isabelle', xp: 100, difficulty: 'BOSS' });
+    const dmg = kill.dmg as Record<string, number>;
+    expect(dmg.char_isabelle).toBeGreaterThan(0);                           // o servidor guarda quanto cada um bateu
+    expect(dmg.char_felipe).toBeGreaterThan(0);
     expect(await xpOf('tok_isa')).toBe(before + 100);
     expect(await xpOf('tok_fel')).toBe(felBefore);                          // quem ajudou não ganha XP de chamado alheio
     expect((await call('POST', '/api/tickets/2001/claim', 'tok_isa')).json().alreadyClaimed).toBe(true);
 
     const small = started.monsters.find((m) => m.ticketId === '2002')!;
-    isa.send({ t: 'raidHit', ticketId: '2002', amount: small.hp });
+    for (let left2 = small.hp; left2 > 0; left2 -= 2000) { isa.send({ t: 'raidHit', ticketId: '2002', amount: Math.min(2000, left2) }); await new Promise((r) => setTimeout(r, 40)); }
     await until(() => !!isa.last('raidEnd') && !!fel.last('raidEnd'));
     expect(fel.last('raidEnd')).toMatchObject({ result: 'won' });
     expect(await xpOf('tok_isa')).toBe(before + 130);
@@ -527,5 +541,37 @@ describe('antiabuso (T99)', () => {
     expect(p.skillPoints).toBeLessThan(100);
     const kinds = (await flagsOf()).filter((f) => f.characterId === 'char_isabelle').map((f) => f.kind);
     expect(kinds).toEqual(expect.arrayContaining(['atributos_acima_do_ganho']));
+  });
+});
+
+describe('raid: todo golpe real do motor passa na conferência do servidor (T100)', () => {
+  it('golpes de todos os tipos de monstro cabem no esquema do raidAtk', async () => {
+    const { createHunt, step, IDLE_INPUT } = await import('../../../src/domain/arena');
+    const { monsterFromQuest } = await import('../../../src/domain/monsters');
+    const { SEED_CHARACTERS } = await import('../../../src/domain/seed');
+    const { RaidMsg } = await import('../src/raid');
+    let seen = 0;
+    for (const [i, diff] of (['EASY', 'MEDIUM', 'HARD', 'BOSS'] as const).entries()) {
+      for (const title of ['Impressora travada', 'VPN caiu', 'Senha do e-mail', 'Servidor lento', 'Backup falhou', 'Rede Wi-Fi']) {
+        const s = createHunt({
+          character: SEED_CHARACTERS[0]!, level: 5, seed: 7 + i, capLeft: 0, field: true,
+          tickets: [{ ...monsterFromQuest({ id: 'grti:1', title, region: 'Torre', difficulty: diff }), xp: 1 }],
+        });
+        const m = s.enemies.find((e) => e.questId)!;
+        m.aggro = true;
+        for (let t = 0; t < 1200; t++) {
+          s.hero.hp = s.hero.maxHp;                                         // o herói não cai: só queremos ver os golpes
+          m.x = s.hero.x + (t % 400 < 200 ? 1.5 : 6); m.y = s.hero.y;
+          for (const ev of step(s, IDLE_INPUT, 1 / 30)) {
+            if (ev.t !== 'eatk') continue;
+            seen += 1;
+            const r = RaidMsg.safeParse({ t: 'raidAtk', id: '1', atk: ev.atk });
+            expect(r.success, JSON.stringify(ev.atk)).toBe(true);
+          }
+          if (s.phase !== 'fight') break;
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(20);
   });
 });

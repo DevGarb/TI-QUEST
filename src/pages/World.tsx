@@ -197,7 +197,7 @@ function WorldScreen() {
   useEffect(() => gameBus.emit('overlay', battle !== null), [battle]);
 
   /**
-   * O que os donos dos lugares enxergam do herói (T105). Só leitura: a conversa comenta o estado, nunca o muda.
+   * O que os donos dos lugares enxergam do herói (T115). Só leitura: a conversa comenta o estado, nunca o muda.
    * Fica aqui porque é a única tela que tem o store inteiro à mão; `shopkeepers.ts` recebe pronto e continua puro.
    */
   const villageState = useMemo<VillageState>(() => {
@@ -229,7 +229,7 @@ function WorldScreen() {
       if (t.kind === 'place') {
         setPanel(PANEL_DO_LUGAR[t.id]!);
       } else if (t.kind === 'npc') {
-        // Dono do lugar (T104): se apresenta e abre a janela pelo botão, em vez da porta abrir sozinha.
+        // Dono do lugar (T114): se apresenta e abre a janela pelo botão, em vez da porta abrir sozinha.
         const dono = keeperFromId(t.id);
         if (dono) {
           setDialog({

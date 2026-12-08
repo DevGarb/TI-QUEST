@@ -98,7 +98,7 @@ type ActorView = {
   arch?: MonsterArchetypeId;
   /** Chamado adormecido: respira devagar e não anda. */
   asleep?: boolean;
-  /** Balão de fala solto (T105): some sozinho quando o tempo acaba. */
+  /** Balão de fala solto (T115): some sozinho quando o tempo acaba. */
   bubble?: { sprite: THREE.Sprite; until: number };
 };
 
@@ -800,7 +800,7 @@ export class Village3D {
       look(npc.appearance, npc.classId, `${npc.name} · Nv ${npc.level}`, id);
     }
 
-    // Donos dos lugares (T104): ficam parados ao lado da porta, de frente para a rua. Entram depois dos
+    // Donos dos lugares (T114): ficam parados ao lado da porta, de frente para a rua. Entram depois dos
     // colegas porque `isFree` conta quem já está no lugar, e o dono não pode nascer em cima de ninguém.
     for (const dono of SHOPKEEPERS) {
       const porta = map.places.find((pl) => pl.id === dono.place)?.door;
@@ -920,7 +920,7 @@ export class Village3D {
   }
 
   /**
-   * Fala solta dos donos dos lugares (T105).
+   * Fala solta dos donos dos lugares (T115).
    *
    * De tempos em tempos um deles diz uma frase curta num balão. Só quem está perto do herói fala: balão em
    * prédio que nem aparece na tela é desenho jogado fora, e dois ao mesmo tempo viram bagunça — por isso sai
