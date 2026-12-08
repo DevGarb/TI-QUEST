@@ -530,4 +530,7 @@ def main():
     print('capa:', cover())
 
 
-main()
+# Só roda tudo quando chamado direto. Importado (para reaproveitar `grid_icons` numa grade nova), não regenera
+# o pacote inteiro — o que já apagou arte na pasta errada uma vez.
+if __name__ == '__main__':
+    main()

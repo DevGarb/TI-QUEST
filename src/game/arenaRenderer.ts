@@ -34,6 +34,19 @@ type Track = { x: number; y: number; moving: boolean; movedAt: number; dist: num
 const DRINK_TIME = 0.55;
 
 
+/**
+ * Quantas casas de largura a câmera mostra no mapa grande (caça, raid e Campo dos Chamados), onde ela segue o
+ * herói em vez de caber a arena inteira. Era 19 — quase o tamanho da Arena da Torre, só que num mapa de 34 por
+ * 22, então a luta acontecia num buraco de fechadura e o chefe aparecia já em cima. Em 24 dá para ver quase
+ * toda a altura do mapa e de onde vem cada um.
+ */
+const VIEW_CAMPO = 24;
+/**
+ * Celular em pé: afastou junto (era 9,5), mas fica bem mais perto que no monitor — a tela é estreita e em
+ * 24 casas o herói viraria um ponto.
+ */
+const VIEW_PORTRAIT = 11;
+
 export class ArenaRenderer {
   private g: CanvasRenderingContext2D | null;
   private floor: HTMLCanvasElement | null = null;
@@ -72,7 +85,7 @@ export class ArenaRenderer {
     const portrait = this.h > this.w * 1.1;
     const big = s.w > 20;
     // Arena da Torre: cabe inteira na tela. Celular e mapa de caça: a câmera segue o herói.
-    const viewW = portrait ? 9.5 : big ? 19 : s.w + 1.8;
+    const viewW = portrait ? VIEW_PORTRAIT : big ? VIEW_CAMPO : s.w + 1.8;
     // Sobra em volta do chão para a muralha caber inteira: 0,9 tile de cada lado, 1,7 acima e 0,7 abaixo.
     const viewH = portrait ? (this.h / this.w) * viewW : big ? (this.h / this.w) * viewW : s.h + 2.4;
     const scale = Math.min(this.w / viewW, this.h / viewH);
@@ -350,8 +363,9 @@ export class ArenaRenderer {
       g.globalAlpha = indo;
       if (p.kind === 'gold' && itemImage(coinArt(p.amount))) {
         // O ouro mostra quanto caiu: moeda solta, pilha de três ou monte. Antes era um quadrado amarelo
-        // desenhado por código e no chão ninguém sabia que era moeda.
-        const w = pxSize(24, sc * 0.9);
+        // desenhado por código e no chão ninguém sabia que era moeda. Fica menor que a poção de propósito:
+        // em 24 px tomava a tela, e moeda espalhada pelo chão não pode competir com o item que importa.
+        const w = pxSize(16, sc * 0.62);
         g.drawImage(itemImage(coinArt(p.amount))!, Math.round(q.x - w / 2), Math.round(q.y - w * 0.7 + bob), w, w);
       } else if (p.kind === 'gold') {
         g.fillStyle = '#7a5a10';
