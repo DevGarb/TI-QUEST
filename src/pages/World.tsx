@@ -9,7 +9,7 @@ import { CLASSES } from '../domain/classes';
 import type { Quest } from '../domain/types';
 import { gameBus, type InteractTarget } from '../game/bus';
 import { buildVillage } from '../game/villageMap';
-import { keeperFromId } from '../game/shopkeepers';
+import { keeperFromId, tipsFor, type VillageState } from '../game/shopkeepers';
 import type { WorldData, WorldMob } from '../game/types';
 import Grimoire from './Grimoire';
 import CharacterProfile from './CharacterProfile';
@@ -24,7 +24,7 @@ import { archetypeFor } from '../domain/monsters';
 import { difficultyFromPoints, isTicketQuest, ticketState, ticketXpValue } from '../domain/tickets';
 import type { ArenaResult } from './Arena';
 import { ITEM_LIST } from '../domain/items';
-import { armoryOf, gearOf, TEST_MODE, walletOf } from '../store/gameStore';
+import { armoryOf, attrPointsFree, gearOf, progressOf, TEST_MODE, walletOf } from '../store/gameStore';
 import { AttributesPanel, ExamsSection, MonthCheckin, RespecSection, SkillsPanel } from './ProgressPanels';
 import { HUNT_RULES } from '../domain/skills';
 import { allExams } from '../store/gameStore';
@@ -98,6 +98,11 @@ function WorldScreen() {
   const logout = useGame((s) => s.logout);
   const progress = useCharacterProgress(active.id);
   const navigate = useNavigate();
+
+  const wallets = useGame((s) => s.wallets);
+  const armory = useGame((s) => s.armory[active.id]);
+  const progressMap = useGame((s) => s.progress);
+  const pointsState = useGame((s) => s);
 
   const [panel, setPanel] = useState<PanelId | null>(null);
   // Som de fundo da vila (noite com grilos e lanternas) e um toque ao abrir cada painel.
@@ -191,6 +196,34 @@ function WorldScreen() {
   useEffect(() => gameBus.on('hint', setHint), []);
   useEffect(() => gameBus.emit('overlay', battle !== null), [battle]);
 
+  /**
+   * O que os donos dos lugares enxergam do herói (T105). Só leitura: a conversa comenta o estado, nunca o muda.
+   * Fica aqui porque é a única tela que tem o store inteiro à mão; `shopkeepers.ts` recebe pronto e continua puro.
+   */
+  const villageState = useMemo<VillageState>(() => {
+    const w = walletOf(wallets, active.id);
+    const prog = progressOf(progressMap, active.id);
+    const arma = equippedWeapon(active.classId, active.weapon);
+    let prontos = 0;
+    let abertos = 0;
+    for (const q of quests) {
+      const st = ticketState(q, ledger, active.id);
+      if (st === 'pronto') prontos++;
+      else if (st === 'aberto') abertos++;
+    }
+    return {
+      level: progress.level,
+      skillPoints: prog.skillPoints,
+      attrPoints: attrPointsFree(pointsState, active.id),
+      gold: w.gold,
+      potions: (w.items.pocao_vida ?? 0) + (w.items.pocao_mana ?? 0),
+      elixirs: w.items.elixir ?? 0,
+      rarity: armory?.rarity[arma] ?? 'comum',
+      prontos,
+      abertos,
+    };
+  }, [wallets, progressMap, pointsState, armory, active.id, active.classId, active.weapon, progress.level, quests, ledger]);
+
   const onInteract = useCallback(
     (t: InteractTarget) => {
       if (t.kind === 'place') {
@@ -201,7 +234,8 @@ function WorldScreen() {
         if (dono) {
           setDialog({
             speaker: dono.name,
-            lines: dono.lines,
+            // A apresentação é sempre a mesma; o que muda é a dica no fim, tirada do estado do herói.
+            lines: [...dono.lines, ...tipsFor(dono, villageState)],
             // Fecha a fala junto: senão a caixa fica atrás do painel e reaparece quando ele fecha.
             actions: [{ label: dono.enter, primary: true, run: () => { setDialog(null); setPanel(PANEL_DO_LUGAR[dono.place]!); } }],
           });
@@ -251,7 +285,7 @@ function WorldScreen() {
         }
       }
     },
-    [characters, ledger, publicLevels, quests, startBattle, active.id, openField],
+    [characters, ledger, publicLevels, quests, startBattle, active.id, openField, villageState],
   );
   useEffect(() => gameBus.on('interact', onInteract), [onInteract]);
 

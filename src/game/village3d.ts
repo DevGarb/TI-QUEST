@@ -30,6 +30,10 @@ import {
 
 const PLAYER = 'player';
 const PITCH = THREE.MathUtils.degToRad(38);
+/** Ritmo das falas soltas dos donos: uma a cada tantos segundos, segurando por tantos, só a tantas casas. */
+const CHATTER_EVERY = 7.5;
+const CHATTER_HOLD = 4.5;
+const CHATTER_RANGE = 11;
 const FOV = 30;
 /**
  * Quanto a câmera precisa recuar para a vila caber.
@@ -94,6 +98,8 @@ type ActorView = {
   arch?: MonsterArchetypeId;
   /** Chamado adormecido: respira devagar e não anda. */
   asleep?: boolean;
+  /** Balão de fala solto (T105): some sozinho quando o tempo acaba. */
+  bubble?: { sprite: THREE.Sprite; until: number };
 };
 
 /** Escala dos personagens na vila: menores que antes, para a vila parecer maior (T85). */
@@ -818,6 +824,8 @@ export class Village3D {
 
   private look: ((appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => void) | null = null;
   private remote = new Set<string>();
+  /** Quando o próximo dono de lugar solta uma fala (segundos do relógio da cena). */
+  private nextChatter = 0;
   private heroKey = '';
 
   /** Colegas online: entra quem chegou (já no lugar em que está), sai quem fechou o jogo. */
@@ -892,6 +900,7 @@ export class Village3D {
     if (v) {
       this.scene.remove(v.mesh, v.shadow);
       if (v.label) this.scene.remove(v.label);
+      if (v.bubble) this.scene.remove(v.bubble.sprite);
       v.mesh.geometry.dispose();
       (v.mesh.material as THREE.Material).dispose();
       this.clickables = this.clickables.filter((c) => c !== v.mesh);
@@ -908,6 +917,96 @@ export class Village3D {
     for (const m of this.data.mobs) if (!next.has(m.id) || before.get(m.id) !== key(list.find((x) => x.id === m.id)!)) this.removeMob(`mob:${m.id}`);
     list.forEach((m, i) => { if (!this.views.has(`mob:${m.id}`)) this.spawnMob(m, i); });
     this.data = { ...this.data, mobs: list };
+  }
+
+  /**
+   * Fala solta dos donos dos lugares (T105).
+   *
+   * De tempos em tempos um deles diz uma frase curta num balão. Só quem está perto do herói fala: balão em
+   * prédio que nem aparece na tela é desenho jogado fora, e dois ao mesmo tempo viram bagunça — por isso sai
+   * um de cada vez, e o anterior some antes do próximo.
+   */
+  private chatter(time: number) {
+    for (const v of this.views.values()) {
+      if (v.bubble && time >= v.bubble.until) {
+        this.scene.remove(v.bubble.sprite);
+        v.bubble.sprite.material.map?.dispose();
+        v.bubble.sprite.material.dispose();
+        v.bubble = undefined;
+      }
+    }
+    // Janela aberta: ninguém fala por cima da conversa. O relógio também para, senão volta uma fala
+    // atrasada no instante em que o painel fecha.
+    if (!this.inputEnabled) {
+      this.nextChatter = time + CHATTER_EVERY;
+      return;
+    }
+    if (time < this.nextChatter) return;
+    this.nextChatter = time + CHATTER_EVERY;
+    if ([...this.views.values()].some((v) => v.bubble)) return;
+    const heroi = this.world.renderPos(PLAYER);
+    const perto: Array<{ id: string; linhas: string[] }> = [];
+    for (const dono of SHOPKEEPERS) {
+      const id = `npc:${keeperId(dono.place)}`;
+      const a = this.world.get(id);
+      if (!a || !this.views.has(id)) continue;
+      if (Math.abs(a.pos.x - heroi.x) + Math.abs(a.pos.y - heroi.y) > CHATTER_RANGE) continue;
+      perto.push({ id, linhas: dono.chatter });
+    }
+    const escolhido = perto[Math.floor(Math.random() * perto.length)];
+    if (!escolhido || !escolhido.linhas.length) return;
+    const v = this.views.get(escolhido.id)!;
+    const fala = escolhido.linhas[Math.floor(Math.random() * escolhido.linhas.length)]!;
+    v.bubble = { sprite: this.makeBubble(fala), until: time + CHATTER_HOLD };
+  }
+
+  /**
+   * Plaquinha de fala com o texto quebrado em até três linhas. Mesma fonte e mesmo contorno do rótulo de nome,
+   * para não parecer janela de outro jogo colada por cima.
+   */
+  private makeBubble(text: string): THREE.Sprite {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 192;
+    const ctx = c.getContext('2d')!;
+    const font = '34px "Jersey 15", system-ui, sans-serif';
+    const paint = () => {
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.font = font;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      // Quebra por largura: a fonte só mede certo depois de carregada, por isso o redesenho mais abaixo.
+      const linhas: string[] = [];
+      let atual = '';
+      for (const palavra of text.split(' ')) {
+        const tenta = atual ? `${atual} ${palavra}` : palavra;
+        if (ctx.measureText(tenta).width > 460 && atual) {
+          linhas.push(atual);
+          atual = palavra;
+        } else atual = tenta;
+        if (linhas.length === 3) break;
+      }
+      if (atual && linhas.length < 3) linhas.push(atual);
+      const alturaLinha = 40;
+      const topo = 96 - ((linhas.length - 1) * alturaLinha) / 2;
+      ctx.lineWidth = 10;
+      ctx.lineJoin = 'round';
+      for (const [i, linha] of linhas.entries()) {
+        ctx.strokeStyle = 'rgba(20,12,6,.92)';
+        ctx.strokeText(linha, 256, topo + i * alturaLinha);
+        ctx.fillStyle = '#f6e3a1';
+        ctx.fillText(linha, 256, topo + i * alturaLinha);
+      }
+    };
+    paint();
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    document.fonts?.load(font).then(() => { paint(); t.needsUpdate = true; }).catch(() => undefined);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false }));
+    sp.scale.set(3.4, 1.28, 1);
+    sp.renderOrder = 11;
+    this.scene.add(sp);
+    return sp;
   }
 
   private makeLabel(text: string, big = false): THREE.Sprite {
@@ -999,6 +1098,8 @@ export class Village3D {
       const stride = v.classId ? WEAPON_STYLE[favoriteWeapon(v.classId)].stride : 0.25;
       if (moving) this.walkPhase.set(id, ((this.walkPhase.get(id) ?? 0) + (this.frameDt * a.speed) / (8 * stride)) % 1);
       v.label?.position.set(x, size * (v.sheet === 'lpc' ? 0.86 : 1) + 0.3 + (v.labelLift ?? 0), z);
+      // O balão fica acima do rótulo, para não cobrir o nome de quem está falando.
+      v.bubble?.sprite.position.set(x, size * (v.sheet === 'lpc' ? 0.86 : 1) + 1.05 + (v.labelLift ?? 0), z);
     }
   }
 
@@ -1146,6 +1247,7 @@ export class Village3D {
       this.applyDaylight(daylightAt(nowHours()));
     }
     this.syncActors(time);
+    this.chatter(time);
     for (const f of [...this.animated]) f(time, dt);
 
     // Câmera: segue o herói com suavidade, em ângulo de diorama.
