@@ -1,4 +1,5 @@
 import { useGame } from '../store/gameStore';
+import { isKicked } from './session';
 import { api, ApiError } from './api';
 import { accessToken } from './auth';
 import { API_BASE } from './config';
@@ -76,7 +77,7 @@ const MIRRORS: Record<string, Mirror> = {
   claimTicketXp: ((_c: string, questId: string) => api(`/api/tickets/${encodeURIComponent(ticketOf(questId))}/claim`, { body: {} })) as Mirror,
   claimMonth: ((_c: string, grantId: string) => api(`/api/months/${encodeURIComponent(grantId)}/claim`, { body: {} })) as Mirror,
   closeMonth: ((month: string, entries: unknown[]) => api(`/api/gm/months/${month}/close`, { body: { entries } })) as Mirror,
-  addHuntPoints: ((_c: string, points: number, progress: number) => api('/api/hunt', { body: { points, progress } })) as Mirror,
+  addHuntPoints: ((_c: string, points: number, progress: number, _d: string, attrPoints = 0, attrProgress = 0) => api('/api/hunt', { body: { points, progress, attrPoints, attrProgress: Math.min(1, Math.max(0, attrProgress)) } })) as Mirror,
   reviewExam: ((id: string, status: string, note?: string) => api(`/api/gm/attempts/${id}/review`, { body: { status, ...(note ? { note } : {}) } })) as Mirror,
   createCharacter: ((input: { employeeDisplayName: string; jobTitle: string; classId: string; avatarId: string; appearance?: object; weapon?: string; title?: string }) =>
     api<{ id: string }>('/api/characters', { body: { displayName: input.employeeDisplayName, jobTitle: input.jobTitle, classId: input.classId, avatarId: input.avatarId } })
@@ -136,6 +137,7 @@ export async function flushSave() {
 
 async function pushSave() {
   saveTimer = null;
+  if (isKicked()) return;                                              // outro computador assumiu o herói: este não salva por cima
   const id = me?.characterId;
   if (!id) return;
   const s = useGame.getState() as unknown as Record<string, unknown>;

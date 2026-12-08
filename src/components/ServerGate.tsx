@@ -145,7 +145,7 @@ function LiveNotices() {
 
   let text: string | null = null;
   if (reloading) text = 'Versão nova do TI QUEST no ar! Recarregando…';
-  else if (elsewhere) text = 'Seu herói foi aberto em outra aba. Esta aba saiu da vila ao vivo.';
+  else if (elsewhere) text = 'outro';
   else if (at) {
     const left = Math.max(0, Math.ceil((at - now) / 1000));
     text = left > 0
@@ -153,6 +153,19 @@ function LiveNotices() {
       : 'Atualizando o TI QUEST… o jogo volta sozinho em instantes.';
   }
   if (!text) return null;
+  // Mesmo login em outro computador ou aba (T106): este para de jogar e de salvar, para não atropelar o outro.
+  if (elsewhere && !reloading) {
+    return (
+      <div role="alertdialog" aria-modal="true" aria-labelledby="outro-pc" className="fixed inset-0 z-[80] grid place-items-center bg-black/85 p-4">
+        <div className="hud-frame max-w-md px-6 py-5 text-center">
+          <p id="outro-pc" className="px-title font-tome text-xl text-gilt">Seu herói foi aberto em outro lugar</p>
+          <p className="mt-2 text-sm text-parchment/85">O mesmo login entrou em outro computador ou aba. Um herói joga em um lugar só: aqui o jogo parou e não salva mais, para não apagar o que você fez lá.</p>
+          <button type="button" autoFocus onClick={() => window.location.reload()} className="px-btn mt-4 px-4 py-1.5 text-sm">Jogar neste computador</button>
+          <p className="mt-2 text-xs text-parchment/60">Jogar aqui fecha o jogo no outro lugar.</p>
+        </div>
+      </div>
+    );
+  }
   // Contagem no fim (ou versão nova chegando): tela cheia, ninguém começa nada novo; o progresso já está salvo.
   if (reloading || (at && at - now <= 0)) {
     return (

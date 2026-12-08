@@ -30,7 +30,9 @@ import { AttributesPanel, ExamsSection, MonthCheckin, RespecSection, SkillsPanel
 import { HUNT_RULES } from '../domain/skills';
 import { allExams } from '../store/gameStore';
 import { SERVER_MODE } from '../server/config';
-import { raidActions, useLive, type RaidInfo } from '../server/live';
+import { raidActions, setInVillage, stopLive, useLive, type RaidInfo } from '../server/live';
+import { flushSave } from '../server/sync';
+import { signOut } from '../server/auth';
 import type { LiveHero } from '../game/bus';
 import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
@@ -290,6 +292,22 @@ function WorldScreen() {
   );
   useEffect(() => gameBus.on('interact', onInteract), [onInteract]);
 
+  // Vila ao vivo (T106): entrou na tela do jogo, aparece para os outros; foi para o painel ou saiu, some.
+  useEffect(() => {
+    if (!SERVER_MODE) return;
+    setInVillage(true);
+    return () => setInVillage(false);
+  }, []);
+
+  /** Sair do jogo (Esc → Sair): salva, some da vila e volta para a tela de login. */
+  const exitGame = async () => {
+    if (!SERVER_MODE) { logout(); navigate('/characters'); return; }
+    await flushSave().catch(() => undefined);
+    stopLive();
+    await signOut();
+    window.location.assign('/');
+  };
+
   // Atalhos de teclado.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -402,6 +420,13 @@ function WorldScreen() {
               </span>
               <span className="font-tome text-xs font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">Trocar</span>
               <span className="font-tome text-xs leading-none text-gilt/70">herói</span>
+            </button>
+            <button onClick={() => void exitGame()} className="group flex w-[4.6rem] flex-col items-center gap-0.5 focus:outline-none" title="Sair do jogo (salva e desconecta)">
+              <span className="px-slot grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
+                <PxIcon name="fechar" className="h-8 w-8" />
+              </span>
+              <span className="font-tome text-xs font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">Sair</span>
+              <span className="font-tome text-xs leading-none text-gilt/70">do jogo</span>
             </button>
           </div>
         )}
