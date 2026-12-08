@@ -124,36 +124,14 @@ ChatGPT)" em `credits.json`.
 > pixel original e sempre perde cor; a de editor volta pixel a pixel (conferido com ida e volta de
 > `predios/parede_stone.png`: idêntico). Use sempre `--tile N`.
 
-1. **Sprite da moeda (pedido do usuário, 07/12).** O ouro caído é a única coisa do chão desenhada por código:
-   três `fillRect` encaixados em `arenaRenderer.ts` (`p.kind === 'gold'`). Na tela lida como um quadradinho
-   amarelo, não como moeda. A poção já é PNG de 16 px e desde 07/12 sai em escala inteira, nítida.
+1. **Molduras do HUD da arena (feito, T117) — como refazer.** As três chapas de `.px-plate` saem de
+   `tools/art_src/gpt/paineis_hud.png` por `python3 -I tools/import_hud_plates.py tools/art_src/gpt/paineis_hud.png src/assets/ui`.
+   O fundo é **magenta**, não o verde de sempre: a folhagem do painel da caça é verde e o preenchimento a
+   partir da borda do `import_gpt_art.py` comeria as folhas junto com o fundo. O prompt pede 3 quadrados
+   lado a lado, borda de espessura igual nos quatro lados e **miolo liso e vazio** — é o miolo que o
+   `fill` do `border-image` estica, então desenho ali vira borrão.
 
-   O `Pickup` já traz `amount` (1–3 em monstro comum, 6–11 em chefe), então dá para mostrar quanto caiu. Pedir
-   uma tira de **3 por 1**, nesta ordem. O usuário escolheu o ChatGPT (07/12), então a importação é pelo
-   caminho do chroma key: põe o arquivo em `tools/art_src/gpt/` e acrescenta em `main()` de
-   `tools/import_gpt_art.py` a linha
-
-   ```python
-   print('moedas:', grid_icons('moedas.webp', 3, 1, ['moeda', 'moeda_pilha', 'moeda_monte'], 16))
-   ```
-
-   rodando `python3 -I tools/import_gpt_art.py tools/art_src/gpt src/assets/items`. (Se um dia a arte vier de
-   editor de pixel, aí sim é `tools/import_sheet.py --grade 3x1 --tile 16`, que não perde cor.) Prompt:
-
-   ```text
-   Mesmas regras. Uma tira horizontal de 3 desenhos, cada um numa célula de 16×16 pixels, na mesma ordem e com
-   o mesmo espaço entre eles:
-   1) uma moeda de ouro vista de frente, redonda, com borda mais escura e um brilho de 1 pixel em cima à
-      esquerda, e gravado no meio um símbolo simples de engrenagem;
-   2) três moedas iguais empilhadas, levemente desencontradas, a de cima inteira e as de baixo aparecendo só
-      pela borda;
-   3) um montinho de umas oito moedas espalhadas no chão, umas em pé e outras deitadas, ocupando a célula toda.
-   Ouro quente: amarelo claro no brilho, amarelo médio no corpo, marrom dourado na borda. Contorno escuro de 1
-   pixel em volta de cada moeda. Sem sombra no chão, sem texto, sem número.
-   ```
-
-   Depois é só trocar o bloco do `gold` por `itemImage` escolhendo a arte pelo `amount` (1–2, 3–5, 6+), do mesmo
-   jeito que a poção já faz, com `pxSizeOf` para a escala continuar inteira.
+   O sprite da moeda (item antigo desta lista) foi feito: T113 e T116.
 
 1. **Mais variedade de tile de prédio.** As casas já usam os 9 tiles de 32×32 de `src/assets/ui/predios`
    (T87), mas são poucos: toda parede de pedra é igual, e a telha só tem 4 cores. Vale pedir ao ChatGPT uma

@@ -105,6 +105,37 @@ body {
     background: none;
     filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.6));
   }
+  /*
+   * Chapas do HUD da arena.
+   *
+   * Antes tudo usava `.hud-frame`, a janela de madeira do menu: o painel do herói, a vida do chefe e o placar
+   * da caça eram a mesma moldura, e no meio da luta o olho não separava o que é meu do que é do inimigo.
+   * Cada chapa agora tem a sua moldura desenhada (ChatGPT, `tools/art_src/gpt/paineis_hud.png`, recortada em
+   * 48×48 e usada como `border-image` de 12 px): couro e latão no herói, ferro e sangue seco no chefe, madeira
+   * com folhagem no placar da caça. O miolo é liso de propósito, porque é ele que o `fill` estica.
+   */
+  .px-plate {
+    @apply text-parchment;
+    border-style: solid;
+    border-width: 12px;
+    border-radius: 0 !important;
+    image-rendering: pixelated;
+    background: none;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
+  }
+  /* Herói: couro e latão, o material do próprio equipamento. */
+  .px-plate--heroi {
+    border-image: url('./assets/ui/plate_heroi.png') 12 fill / 12px / 0 round;
+  }
+  /* Chefe: ferro batido e sangue seco. Vermelho é do inimigo e de mais nada no HUD. */
+  .px-plate--chefe {
+    border-image: url('./assets/ui/plate_chefe.png') 12 fill / 12px / 0 round;
+  }
+  /* Caça: madeira clara e folhagem, o campo lá fora — é placar, não ameaça. */
+  .px-plate--caca {
+    border-image: url('./assets/ui/plate_caca.png') 12 fill / 12px / 0 round;
+  }
+
   /* Barra de título: viga escura com friso dourado e cravos */
   .px-title {
     border-style: solid;

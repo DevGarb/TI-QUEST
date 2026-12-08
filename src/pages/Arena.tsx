@@ -701,9 +701,9 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
           window.setTimeout(() => setBanner((b) => (b?.text === `⚠ ${e.name}` ? null : b)), 1800);
           break;
         case 'cast': {
+          // O nome sai em cima de quem lançou (battleVfx.skillName), não mais numa placa no meio da tela.
           const p = powerById(e.powerId);
-          if (p) setBanner({ text: p.name, color: p.color });
-          window.setTimeout(() => setBanner((b) => (b?.text === p?.name ? null : b)), 1200);
+          if (p) fx.skillName(p.name, at(e.x, e.y - 1.25), p.color);
           break;
         }
         // Nova, cone, golpes em área, escudos e erupções dos chefes: sprites em r.spellEvent (spellFx.ts)
@@ -896,7 +896,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       {/* Chefe (Torre) ou placar da caça */}
       {hunting && hud?.hunt && (
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2 sm:pl-[calc(min(46vw,260px)+1.5rem)] sm:pr-[5.5rem]" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
-          <div className="hud-frame w-full max-w-xl px-3 py-1.5">
+          <div className="px-plate px-plate--caca w-full max-w-xl px-3 py-1.5">
             <div className="flex items-baseline justify-between gap-2">
               <p className="truncate font-tome text-sm font-bold">{raid ? `Raid em grupo · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : field ? `Campo dos Chamados · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : 'Campos de Caça'}</p>
               <span className="shrink-0 font-tome text-xs text-gilt">+{hud.hunt.earned} pontos · restam hoje {hud.hunt.capLeft}</span>
@@ -910,7 +910,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       )}
       {monster && quest && (
       <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2 sm:pl-[calc(min(46vw,260px)+1.5rem)] sm:pr-[5.5rem]" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
-        <div className="hud-frame flex w-full max-w-xl items-center gap-2 px-3 py-1.5">
+        <div className="px-plate px-plate--chefe flex w-full max-w-xl items-center gap-2 px-3 py-1.5">
           <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
             <p className="truncate font-tome text-sm font-bold">{monster.archetype.name}</p>
@@ -931,7 +931,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
 
       {/* Herói */}
       <div className="pointer-events-none absolute left-2 top-[78px] w-[min(46vw,260px)] sm:left-4 sm:top-4">
-        <div className="hud-frame px-2.5 py-2">
+        <div className="px-plate px-plate--heroi px-2.5 py-2">
           <div className="flex items-center gap-2">
             <WeaponIcon weapon={weaponId} rarity={weapon.rarity} size={28} />
             <div className="min-w-0">

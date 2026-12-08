@@ -11,7 +11,7 @@ import { makeMobSheet } from './pixelArt';
 import { shieldOf } from './weaponArt';
 import { bonkSheet, bubbleSheet, crackSheet, flareSheet, glyphSheet, leafSheet, puffSheet, slashSheet, splashSheet, sparkSheet, thrustSheet, weaponFrames, type Sheet } from './combatSprites';
 import { coinArt, flaskName, itemImage } from './itemArt';
-import { ATTACK_MOTION, heldPose, seqIndex, type AttackMotion, type HeldPose } from './weaponMotion';
+import { ATTACK_MOTION, STAFF_CAST, heldPose, seqIndex, type AttackMotion, type HeldPose } from './weaponMotion';
 import { CLASS_STYLE, MONSTER_STYLE, WEAPON_STYLE, bodyOffset, breathAt, deathFall, easePhase, fadeBlink, hitShove, hurtAlpha } from './animStyle';
 import { handAt, hasLpcWeapon, loadWeapon, type WeaponSheets } from './lpcWeapons';
 import { CREATURE_IDS, creatureOfEnemy, creatureOfSummon, loadCreature, type Creature, type CreatureId } from './lpcMonsters';
