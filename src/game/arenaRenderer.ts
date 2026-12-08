@@ -219,8 +219,9 @@ export class ArenaRenderer {
   private heroLast = { x: 0, y: 0 };
 
   /** Raid em grupo (T93): onde estão os aliados (posição vinda do servidor). */
-  allies: { x: number; y: number; name: string; appearance?: Appearance; facing?: keyof typeof LPC_DIR_ROW; moving?: boolean; at?: number }[] = [];
+  allies: { x: number; y: number; name: string; appearance?: Appearance; facing?: keyof typeof LPC_DIR_ROW; moving?: boolean; at?: number; weapon?: WeaponId; act?: { kind: 'attack' | 'cast'; at: number; dir: keyof typeof LPC_DIR_ROW } }[] = [];
   private allySheets = new Map<string, HTMLCanvasElement | null>();
+  private allyWeapons = new Map<string, WeaponSheets | null>();
 
   /** Aliado da raid: anel no chão e o nome (sem desenho novo de personagem). */
   /** Aliado da raid: o herói dele (corpo e roupa da aparência pública), andando ou parado, com o nome em cima. */
@@ -243,9 +244,35 @@ export class ArenaRenderer {
       this.shadow(a.x, a.y, 0.8);
       const size = sc * 2;
       const walking = !!a.moving && this.lastNow - (a.at ?? 0) < 350;
-      const col = walking ? 1 + (Math.floor(this.lastNow / 110) % 8) : 0;
-      const row = LPC_ANIM.walk.row + LPC_DIR_ROW[a.facing ?? 'down'];
-      g.drawImage(sheet, col * LPC_FRAME, row * LPC_FRAME, LPC_FRAME, LPC_FRAME, p.x - size / 2, p.y - size * 0.86, size, size);
+      // Golpe ou magia do aliado: o corpo faz o gesto da arma (ou ergue as mãos), com a arma na mão.
+      const wid = a.weapon;
+      const ACT = 0.42;
+      const ap = a.act ? (this.lastNow - a.act.at) / 1000 / ACT : 2;
+      let anim: LpcAnim = 'walk';
+      let col = walking ? 1 + (Math.floor(this.lastNow / 110) % 8) : 0;
+      const dirKey = ap < 1 && a.act ? a.act.dir : a.facing ?? 'down';
+      if (ap < 1 && a.act && wid) {
+        const caster = wid === 'cajado' || wid === 'cajado_nodoso' || wid === 'frascos';
+        const m = a.act.kind === 'cast' && caster ? STAFF_CAST : ATTACK_MOTION[wid];
+        anim = m.anim;
+        col = m.seq[Math.min(m.seq.length - 1, Math.floor(ap * m.seq.length))]!;
+      }
+      const dirRow = LPC_DIR_ROW[dirKey];
+      const row = LPC_ANIM[anim].row + dirRow;
+      const left = p.x - size / 2;
+      const top = p.y - size * 0.86;
+      let weapon: WeaponSheets | null = null;
+      if (wid && a.appearance && hasLpcWeapon(wid)) {
+        const wk = `${wid}:${a.appearance.body}`;
+        if (!this.allyWeapons.has(wk)) {
+          this.allyWeapons.set(wk, null);
+          loadWeapon(wid, 'comum', a.appearance.body).then((w) => this.allyWeapons.set(wk, w)).catch(() => undefined);
+        }
+        weapon = this.allyWeapons.get(wk) ?? null;
+      }
+      this.layer(weapon, anim, 'bg', col, dirRow, left, top, size);
+      g.drawImage(sheet, col * LPC_FRAME, row * LPC_FRAME, LPC_FRAME, LPC_FRAME, left, top, size, size);
+      this.layer(weapon, anim, 'fg', col, dirRow, left, top, size);
     } else {
       g.strokeStyle = 'rgba(138, 255, 193, 0.9)';
       g.fillStyle = 'rgba(138, 255, 193, 0.18)';

@@ -191,7 +191,7 @@ export async function buildApp(deps: Deps) {
   });
 
   // ───────────── vila ao vivo e aviso de atualização (T92) ─────────────
-  await app.register(fastifyWebsocket, { options: { maxPayload: 4096 } });
+  await app.register(fastifyWebsocket, { options: { maxPayload: 16384 } });
   app.get('/api/live', { websocket: true }, (socket) => {
     if (!deps.live) return socket.close(1013, 'indisponível');
     deps.live.accept(socket);

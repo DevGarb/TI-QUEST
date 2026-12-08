@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { snapshot, withLerp, type Snapshot } from '../game/interp';
 import PxIcon, { type PxIconName } from '../components/PxIcon';
-import { applyRemoteAttack, applyRemoteMobs, canCast, canRoll, createArena, createHunt, mergeExtra, nearestEnemy, raidMobsOf, RULES, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { addGhosts, applyRemoteAttack, applyRemoteMobs, heroShotsSince, canCast, canRoll, createArena, createHunt, mergeExtra, nearestEnemy, raidMobsOf, RULES, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
 import { sound } from '../game/audio';
 import { CREATURE_VOICE, creatureOfEnemy } from '../game/lpcMonsters';
 import SoundToggle from '../components/SoundToggle';
@@ -16,7 +16,7 @@ import { monsterFromQuest } from '../domain/monsters';
 import { HUNT_RULES } from '../domain/skills';
 import { ticketState, ticketXpValue, weakenedHpMult } from '../domain/tickets';
 import { isUnlocked, powerById, powersOf, type Power } from '../domain/powers';
-import type { Character, Quest } from '../domain/types';
+import type { Character, Quest, WeaponId } from '../domain/types';
 import PowerIcon from '../components/PowerIcon';
 import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
@@ -62,6 +62,39 @@ const hudOf = (s: ArenaState): Hud => {
 
 /** Id usado nas batalhas do Campo dos Chamados (para contar derrotas e enfraquecer os monstros). */
 export const FIELD_BATTLE_ID = 'campo:chamados';
+
+/* ───────── Raid: o que cada um faz aparece para os outros (T102) ───────── */
+
+const FX_TYPES = new Set(['attack', 'cast', 'nova', 'cone', 'strike', 'dash', 'heal', 'shield', 'roll', 'hit']);
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Evento meu que vale mostrar aos aliados (só visual; dano e golpe de monstro não vão). */
+function shareFx(e: ArenaEvent, s: ArenaState): object | null {
+  const near = (x: number, y: number) => Math.hypot(x - s.hero.x, y - s.hero.y) < 2;
+  const round = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'number' ? r2(v) : v]));
+  switch (e.t) {
+    case 'attack': return round({ ...e, dir: { x: r2(e.dir.x), y: r2(e.dir.y) } });
+    case 'cast': case 'roll': return round({ ...e, ...('dir' in e ? { dir: { x: r2(e.dir.x), y: r2(e.dir.y) } } : {}) });
+    case 'hit': return e.target === 'enemy' ? round({ t: 'hit', x: e.x, y: e.y, amount: e.amount, target: 'enemy', ...(e.crit ? { crit: true } : {}), ...(e.dot ? { dot: true } : {}) }) : null;
+    case 'nova': case 'strike': return e.src && !e.src.startsWith('monstro') ? round({ ...e }) : null;
+    case 'cone': return e.src && !e.src.startsWith('monstro') ? round({ ...e, dir: { x: r2(e.dir.x), y: r2(e.dir.y) } }) : null;
+    case 'dash': case 'heal': case 'shield': return near(e.x, e.y) ? round({ ...e }) : null;
+    default: return null;
+  }
+}
+
+/** Evento vindo de um aliado (pela rede): só os tipos conhecidos e com números de verdade. */
+function safeFx(o: Record<string, unknown>): ArenaEvent | null {
+  if (!o || typeof o.t !== 'string' || !FX_TYPES.has(o.t)) return null;
+  for (const [k, v] of Object.entries(o)) {
+    if (typeof v === 'number' && !Number.isFinite(v)) return null;
+    if (typeof v === 'string' && v.length > 40) return null;
+    if (k === 'dir' && (typeof v !== 'object' || v === null || !Number.isFinite((v as { x: number }).x) || !Number.isFinite((v as { y: number }).y))) return null;
+  }
+  if (!Number.isFinite(o.x) || !Number.isFinite(o.y)) return null;
+  if (o.t === 'hit') return { t: 'hit', x: o.x as number, y: o.y as number, amount: Math.max(0, Math.min(99999, Number(o.amount) || 0)), target: 'enemy', crit: !!o.crit, dot: !!o.dot };
+  return o as unknown as ArenaEvent;
+}
 
 export default function ArenaScreen({ quest, tickets = [], field = false, raid = null, character, level, practice, onExit }: {
   /** Monstro de um chamado (Torre) ou null para o mapa de caça. */
@@ -145,9 +178,14 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
   const raidOpen = useRef(false);
   const raidPosT = useRef(0);
   const raidMobsT = useRef(0);
+  /** Quem comanda os monstros (o dono; se ele cair, o próximo do grupo). */
+  const raidLeader = useRef<string | null>(null);
+  /** O que o meu herói fez desde o último envio (os aliados veem golpes, magias e disparos). */
+  const fxOut = useRef<{ fx: object[]; last: number; t: number }>({ fx: [], last: 0, t: 0 });
+  const remoteFx = useRef<((evs: ArenaEvent[], s: ArenaState) => void) | null>(null);
   /** Raid: o que o grupo fez e o que eu fiz (para a tela de resultado e a parte da recompensa). */
   const raidStats = useRef({ kills: 0, damage: 0, share: 0 });
-  const allies = useRef(new Map<string, { x: number; y: number; name: string; appearance?: Appearance; facing: 'up' | 'down' | 'left' | 'right'; moving: boolean; at: number }>());
+  const allies = useRef(new Map<string, { x: number; y: number; name: string; appearance?: Appearance; facing: 'up' | 'down' | 'left' | 'right'; moving: boolean; at: number; weapon?: WeaponId; act?: { kind: 'attack' | 'cast'; at: number; dir: 'up' | 'down' | 'left' | 'right' } }>());
   // Atualização do servidor (T96): perto do fim da contagem, a luta é encerrada e tudo o que foi ganho é guardado.
   const interrupted = useRef(false);
   const maintenanceAt = useLive((st) => st.maintenanceAt);
@@ -255,6 +293,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
     if (!canvas || !fxCanvas) return;
     ended.current = false;
     raidStats.current = { kills: 0, damage: 0, share: 0 };
+    raidLeader.current = raid ? raid.leader ?? raid.host : null;
+    fxOut.current = { fx: [], last: 0, t: 0 };
     setResult(null);
     const common = { character, level, items: practice ? { pocao_vida: 5, pocao_mana: 5, elixir: 1 } : wallet.items, seed: (Date.now() ^ (round * 7919)) >>> 0, practice, weaponRarity: armory?.rarity, allocated: progress?.allocated, skillLevels: progress?.skillLevels, extra };
     const day = today();
@@ -286,7 +326,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
         const dx = prev ? ev.x - prev.x : 0;
         const dy = prev ? ev.y - prev.y : 0;
         const facing = Math.abs(dx) + Math.abs(dy) < 0.05 ? prev?.facing ?? 'down' : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
-        allies.current.set(ev.id, { x: ev.x, y: ev.y, name: c?.employeeDisplayName ?? 'Aliado', appearance: c ? lookOf(c) : undefined, facing, moving: Math.abs(dx) + Math.abs(dy) >= 0.05, at: performance.now() });
+        allies.current.set(ev.id, { ...prev, x: ev.x, y: ev.y, name: c?.employeeDisplayName ?? 'Aliado', appearance: c ? lookOf(c) : undefined, weapon: c ? equippedWeapon(c.classId, c.weapon) : undefined, facing, moving: Math.abs(dx) + Math.abs(dy) >= 0.05, at: performance.now() });
         return;
       }
       if (ev.t === 'raidEnd') {
@@ -297,6 +337,25 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       // O dono comanda os monstros: o aliado repete a posição e os golpes que ele manda.
       if (ev.t === 'raidMobs') { applyRemoteMobs(s, ev.mobs); return; }
       if (ev.t === 'raidAtk') { applyRemoteAttack(s, ev.id, ev.atk); return; }
+      if (ev.t === 'raidLeader') {
+        // Quem comandava caiu ou saiu: se agora sou eu, os monstros passam a ser comandados daqui.
+        raidLeader.current = ev.id;
+        if (ev.id === character.id) for (const e of s.enemies) if (e.questId) e.remote = false;
+        return;
+      }
+      if (ev.t === 'raidFx') {
+        // Golpes, magias e disparos do aliado: aparecem aqui (o dano dele já foi contado no servidor).
+        addGhosts(s, ev.pr ?? [], ev.zn ?? []);
+        const evs = (ev.fx ?? []).map(safeFx).filter((x): x is ArenaEvent => !!x);
+        const a = allies.current.get(ev.id);
+        const act = evs.find((x) => x.t === 'attack' || x.t === 'cast');
+        if (a && act) {
+          const d = act.t === 'attack' ? act.dir : { x: act.tx - act.x, y: act.ty - act.y };
+          a.act = { kind: act.t === 'cast' ? 'cast' : 'attack', at: performance.now(), dir: Math.abs(d.x) > Math.abs(d.y) ? (d.x > 0 ? 'right' : 'left') : (d.y > 0 ? 'down' : 'up') };
+        }
+        remoteFx.current?.(evs, s);
+        return;
+      }
       const e = s.enemies.find((x) => x.questId === `grti:${ev.ticketId}`);
       if (ev.t === 'raidHp' && e && e.hp > 0) {
         e.hp = Math.min(e.hp, ev.hp);
@@ -328,6 +387,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
     const fx = new BattleVfx(fxCanvas, (p) => {
       trauma.current = Math.min(1, trauma.current + p / 16);
     });
+    remoteFx.current = (evs, st) => showRemote(evs, st, renderer, fx);
     const onResize = () => {
       renderer.resize();
       fx.resize();
@@ -366,7 +426,18 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
           s.allies = list.map((a) => ({ x: a.x, y: a.y }));
           renderer.allies = list;
           // O dono manda a posição dos monstros dos chamados para os aliados.
-          if (raid.host === character.id) {
+          // Golpes, magias e disparos meus vão para os aliados verem (~10 vezes por segundo).
+          fxOut.current.t += frame;
+          if (fxOut.current.t > 0.1) {
+            fxOut.current.t = 0;
+            const g = heroShotsSince(s, fxOut.current.last);
+            fxOut.current.last = g.last;
+            let out = fxOut.current.fx;
+            fxOut.current.fx = [];
+            while (out.length && JSON.stringify(out).length > 9000) out = out.slice(0, Math.floor(out.length / 2));
+            if (out.length || g.shots.length || g.zones.length) raidActions.fx(out, g.shots.slice(0, 12), g.zones.slice(0, 4));
+          }
+          if (raidLeader.current === character.id) {
             raidMobsT.current += frame;
             if (raidMobsT.current > 0.12) { raidMobsT.current = 0; raidActions.mobs(raidMobsOf(s)); }
           }
@@ -533,12 +604,39 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
     }
   }
 
+  /** O que o aliado fez, só o visual: rastro do golpe, magia, área, número do dano (em verde-claro) e o som. */
+  function showRemote(events: ArenaEvent[], s: ArenaState, r: ArenaRenderer, fx: BattleVfx) {
+    const at = (x: number, y: number) => r.toScreen(x, y);
+    for (const e of events) {
+      if (e.t === 'attack' || e.t === 'cast') playSound(e, s);
+      if (e.t !== 'hit' && e.t !== 'attack') r.spellEvent(e, s);
+      switch (e.t) {
+        case 'hit':
+          fx.text(e.crit ? `${e.amount}!` : `${e.amount}`, at(e.x, e.y), e.dot ? '#c8b3e8' : e.crit ? '#ffe9a6' : '#b9f6ca', e.crit ? 22 : 15, 650);
+          break;
+        case 'attack':
+          r.attackFx(e, s.t);
+          break;
+        case 'dash':
+          fx.beam(at(e.x, e.y - 0.5), at(e.tx, e.ty - 0.5), e.color, 300, 10);
+          break;
+        case 'heal':
+          if (e.amount >= 3) fx.text(`+${e.amount}`, at(e.x, e.y), '#8affc1', 16, 800);
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
   function handleEvents(events: ArenaEvent[], s: ArenaState, r: ArenaRenderer, fx: BattleVfx) {
     // Raid: cada golpe num monstro de chamado vai para o servidor (a vida de verdade é a de lá).
     if (raid) {
       for (const e of events) {
         if (e.t === 'hit' && e.target === 'enemy' && e.questId && e.amount > 0) { raidActions.hit(e.questId.replace(/^grti:/, ''), e.amount); raidStats.current.damage += e.amount; }
-        if (e.t === 'eatk' && raid.host === character.id) raidActions.atk(e.questId.replace(/^grti:/, ''), e.atk);
+        if (e.t === 'eatk' && raidLeader.current === character.id) raidActions.atk(e.questId.replace(/^grti:/, ''), e.atk);
+        const out = shareFx(e, s);
+        if (out && fxOut.current.fx.length < 24) fxOut.current.fx.push(out);
       }
     }
     const sc = r.cam.scale;
@@ -952,7 +1050,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
             <>
               <Ribbon win={result.res !== 'LOST'}>{result.res === 'LOST' ? 'Você caiu' : result.res === 'WON' && raid ? 'Raid vencida!' : result.res === 'WON' && field ? 'Campo limpo!' : 'Encerrada'}</Ribbon>
               <p className="mt-1 font-tome text-sm text-parchment/70">{result.res === 'LOST' ? 'A caçada acabou aqui.' : result.res === 'WON' && field ? 'Nenhum chamado de pé.' : 'Caçada encerrada.'}</p>
-              {field && <p className="mt-2 font-tome text-2xl font-bold text-[#8affc1]">+{result.xp ?? 0} XP</p>}
+              {field && (!raid || raid.host === character.id) && <p className="mt-2 font-tome text-2xl font-bold text-[#8affc1]">+{result.xp ?? 0} XP</p>}
+              {raid && raid.host !== character.id && <p className="mt-2 font-tome text-lg text-[#8affc1]">XP dos chamados: vai para {useGame.getState().characters.find((c) => c.id === raid.host)?.employeeDisplayName ?? 'quem chamou'} (é trabalho dele)</p>}
               {field && !result.raid && <p className="text-sm text-parchment/80">{result.hunt.tickets} de {result.hunt.total ?? 0} chamados derrotados</p>}
               {result.raid && <p className="text-sm text-parchment/80">{result.raid.kills} de {result.hunt.total ?? 0} chamados do grupo derrotados · você causou {Math.round(result.raid.damage)} de dano</p>}
               {result.raid && result.raid.share > 0 && <p className="text-sm text-[#ffd36b]">+{result.raid.share} moedas pela sua parte nos chamados</p>}
@@ -981,7 +1080,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
           <p className="mt-3 text-xs text-parchment/65">
             {result.hunt && raid
               ? raid.host === character.id
-                ? 'Raid encerrada. O XP dos seus chamados derrotados já está na sua ficha (os aliados ganham moedas e pontos de habilidade).'
+                ? result.res === 'WON' ? 'Raid encerrada. O XP dos seus chamados derrotados já está na sua ficha (os aliados ganham moedas e pontos de habilidade).' : 'Você saiu da luta, mas o grupo continua: se eles derrubarem o seu chamado, o XP chega na sua ficha do mesmo jeito.'
                 : 'Raid encerrada. Os chamados eram de quem chamou, então o XP é dele; você leva as moedas, os itens e os pontos de habilidade.'
               : result.hunt && field
               ? result.res === 'WON'

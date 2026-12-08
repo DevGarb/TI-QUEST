@@ -30,7 +30,10 @@ export type RaidMonster = {
   xp: number; baseHp: number; maxHp: number; hp: number; dead: boolean;
 };
 type Raid = {
-  id: string; host: string; monsters: RaidMonster[]; members: string[]; state: 'lobby' | 'fight' | 'done';
+  id: string; host: string;
+  /** Quem comanda os monstros agora: o dono; se ele cair ou sair, o próximo do grupo (o XP continua do dono). */
+  leader: string;
+  monsters: RaidMonster[]; members: string[]; state: 'lobby' | 'fight' | 'done';
   createdAt: number; hits: Map<string, number[]>;
   /** Dano de cada participante em cada monstro (quem ajudou ganha a parte da recompensa). */
   damage: Map<string, Map<string, number>>;
@@ -68,6 +71,13 @@ export const RaidMsg = z.discriminatedUnion('t', [
   z.object({ t: z.literal('raidMobs'), mobs: z.array(z.object({ id: z.string().min(1).max(100), x: z.number().min(0).max(200), y: z.number().min(0).max(200), a: z.boolean() })).max(RAID_RULES.maxMonsters) }),
   /** Só o dono: um monstro começou um golpe. */
   z.object({ t: z.literal('raidAtk'), id: z.string().min(1).max(100), atk: Attack }),
+  /** Qualquer um: o que o herói fez (golpes, magias, disparos), só para os outros verem. O dano já foi pelo raidHit. */
+  z.object({
+    t: z.literal('raidFx'),
+    fx: z.array(z.record(z.unknown())).max(24),
+    pr: z.array(z.object({ k: z.string().max(30), c: z.string().max(12), x: num(-5, 205), y: num(-5, 205), vx: num(-60, 60), vy: num(-60, 60), r: num(0, 2), l: num(0, 4), e: num(0, 6).optional(), lob: z.boolean().optional(), h: z.boolean().optional() })).max(12),
+    zn: z.array(z.object({ k: z.string().max(30), c: z.string().max(12), x: num(-5, 205), y: num(-5, 205), r: num(0, 8), d: num(0, 15) })).max(4),
+  }),
 ]);
 export type RaidMsg = z.infer<typeof RaidMsg>;
 
@@ -84,7 +94,7 @@ export class RaidManager {
 
   private summary(r: Raid) {
     return {
-      raidId: r.id, host: r.host, state: r.state, members: r.members,
+      raidId: r.id, host: r.host, leader: r.leader, state: r.state, members: r.members,
       monsters: r.monsters.map(({ ticketId, questId, title, region, points, difficulty, xp, maxHp, hp, dead }) => ({ ticketId, questId, title, region, points, difficulty, xp, maxHp, hp, dead })),
     };
   }
@@ -109,9 +119,14 @@ export class RaidManager {
         if (r?.state === 'fight') this.toMembers(r, { t: 'raidPos', id: who, x: msg.x, y: msg.y }, who);
         return;
       }
+      case 'raidFx': {
+        const r = this.raidOf(who);
+        if (r?.state === 'fight') this.toMembers(r, { ...msg, id: who }, who);     // golpes e magias de cada um, para os outros verem
+        return;
+      }
       case 'raidMobs': case 'raidAtk': {
         const r = this.raidOf(who);
-        if (r?.state === 'fight' && r.host === who) this.toMembers(r, msg, who);      // só o dono manda no combate
+        if (r?.state === 'fight' && r.leader === who) this.toMembers(r, msg, who);    // só quem comanda manda no combate
         return;
       }
     }
@@ -142,7 +157,7 @@ export class RaidManager {
         region: t.category || 'Torre dos Chamados', points, difficulty, xp: xpFromPoints(points), baseHp, maxHp: baseHp, hp: baseHp, dead: false,
       };
     });
-    const r: Raid = { id: randomUUID(), host, monsters, members: [host], state: 'lobby', createdAt: Date.now(), hits: new Map(), damage: new Map() };
+    const r: Raid = { id: randomUUID(), host, leader: host, monsters, members: [host], state: 'lobby', createdAt: Date.now(), hits: new Map(), damage: new Map() };
     this.raids.set(r.id, r);
     this.byMember.set(host, r.id);
     this.io.sendTo(host, { t: 'raidLobby', raid: this.summary(r) });
@@ -168,8 +183,12 @@ export class RaidManager {
     this.byMember.delete(who);
     r.members = r.members.filter((m) => m !== who);
     if (r.state === 'lobby' && who === r.host) return this.close(r, 'cancelled');
-    if (r.state === 'fight' && who === r.host) return this.close(r, 'abandoned');       // o dono comanda o combate: sem ele a raid acaba
     if (r.members.length === 0) return this.close(r, 'abandoned');
+    // Quem comandava caiu ou saiu: o próximo do grupo assume os monstros e a luta continua (XP segue do dono).
+    if (r.state === 'fight' && who === r.leader) {
+      r.leader = r.members[0]!;
+      this.toMembers(r, { t: 'raidLeader', id: r.leader });
+    }
     this.toMembers(r, { t: r.state === 'lobby' ? 'raidLobby' : 'raidMembers', raid: this.summary(r) });
     if (r.state === 'lobby') this.io.broadcast({ t: 'raidUpdate', raid: this.summary(r) });
   }
