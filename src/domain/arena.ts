@@ -809,10 +809,9 @@ function releaseAttack(s: ArenaState) {
       hit = true;
       damageEnemy(s, e, w.damage * c.mult * h.basicMult, cls.element, { crit });
       if (w.epic && w.id === 'maca_escudo') healHero(s, 2);
-      if (finisher) {
-        knock(e, h, 1.3);
-        applyHitEffects(s, e, { stun: heavy ? 0.6 : 0.3 });
-      }
+      // Todo golpe que encosta tira o corpo de cima do herói; o finalizador é que manda longe.
+      shove(e, h, finisher ? 1.3 : 0.4, w.reach + c.reach);
+      if (finisher) applyHitEffects(s, e, { stun: heavy ? 0.6 : 0.3 });
     }
     ev.hit = hit;
     if (finisher && hit) {
@@ -927,7 +926,7 @@ function applyEffect(s: ArenaState, p: Power, fx: PowerEffect, d: Vec, target: V
         if (dist(h, e) > fx.radius + e.r) continue;
         if (fx.damage > 0) damageEnemy(s, e, fx.damage, p.element);
         applyHitEffects(s, e, { stun: fx.stun, slow: fx.slow, mark: fx.mark });
-        if (fx.knock) knock(e, h, fx.knock);
+        if (fx.damage > 0 || fx.knock) shove(e, h, fx.knock ?? 0.5, fx.radius);
       }
       break;
     case 'cone':
@@ -936,7 +935,7 @@ function applyEffect(s: ArenaState, p: Power, fx: PowerEffect, d: Vec, target: V
         if (!inCone(h, d, e, fx.range + e.r, fx.angle)) continue;
         const dealt = damageEnemy(s, e, fx.damage, p.element);
         applyHitEffects(s, e, { stun: fx.stun });
-        if (fx.knock) knock(e, h, fx.knock);
+        if (fx.damage > 0 || fx.knock) shove(e, h, fx.knock ?? 0.5, fx.range);
         if (fx.lifesteal) healHero(s, dealt * fx.lifesteal);
       }
       break;
@@ -999,10 +998,34 @@ function distToSegment(p: Vec, a: Vec, b: Vec): number {
   return dist(p, { x: a.x + ab.x * t, y: a.y + ab.y * t });
 }
 
+/** Atrito do empurrão por segundo (o mesmo que `enemyThink` aplica): a distância percorrida é ~ v / atrito. */
+const KB_ATRITO = 8;
+/**
+ * Teto do empurrão de saída, em casas.
+ *
+ * Sem teto, uma nova de raio 3 mandaria para longe quem estivesse no centro, e a luta virava boliche: o bicho
+ * sumia da tela e voltava andando. Uma casa e meia tira o corpo de dentro do golpe sem desmanchar a briga.
+ */
+const SAIDA_MAX = 1.6;
+
 function knock(e: EnemyState, from: Vec, power: number) {
+  shove(e, from, power, 0);
+}
+
+/**
+ * Empurra o inimigo para longe de `from`.
+ *
+ * `area` > 0 garante que ele **saia** de um golpe em área (cone ou nova) de raio/alcance `area`: o empurrão
+ * ganha a velocidade que falta para o corpo cruzar a borda antes do atrito pará-lo, limitada por `SAIDA_MAX`.
+ * Antes só o finalizador e os poderes com `knock` mexiam o inimigo, e os outros golpes o atravessavam: ele
+ * ficava em cima do herói como se nada tivesse acontecido.
+ */
+function shove(e: EnemyState, from: Vec, power: number, area: number) {
   const d = norm({ x: e.x - from.x, y: e.y - from.y });
-  const k = e.kind === 'boss' || e.kind === 'elite' ? power * 0.35 : power;
-  e.kb = { x: d.x * k * 6, y: d.y * k * 6 };
+  const resist = e.kind === 'boss' || e.kind === 'elite' ? 0.35 : 1;
+  const falta = area > 0 ? Math.min(SAIDA_MAX, Math.max(0, area + e.r - dist(e, from))) : 0;
+  const v = Math.max(power * 6, falta * KB_ATRITO) * resist;
+  e.kb = { x: d.x * v, y: d.y * v };
 }
 
 function healHero(s: ArenaState, amount: number, src?: string) {
