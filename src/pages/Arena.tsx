@@ -3,6 +3,7 @@ import { snapshot, withLerp, type Snapshot } from '../game/interp';
 import PxIcon, { type PxIconName } from '../components/PxIcon';
 import { addGhosts, applyRemoteAttack, applyRemoteMobs, heroShotsSince, canCast, canRoll, createArena, createHunt, mergeExtra, nearestEnemy, raidMobsOf, RULES, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
 import { sound } from '../game/audio';
+import { IS_TOUCH } from '../game/pointerMode';
 import { CREATURE_VOICE, creatureOfEnemy } from '../game/lpcMonsters';
 import SoundToggle from '../components/SoundToggle';
 import { gearExtra } from '../domain/gear';
@@ -34,7 +35,8 @@ export type ArenaResult = 'WON' | 'LOST' | 'FLED';
 
 const DT = 1 / 60;
 const DIFFICULTY_LABEL: Record<Quest['difficulty'], string> = { EASY: 'Fraco', MEDIUM: 'Comum', HARD: 'Perigoso', BOSS: 'Chefe' };
-const TOUCH = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+/** Aparelho só de toque: a regra mora em `game/pointerMode.ts` (tela sensível ao toque com mouse não conta). */
+const TOUCH = IS_TOUCH;
 const today = () => new Date().toISOString().slice(0, 10);
 
 type Hud = {

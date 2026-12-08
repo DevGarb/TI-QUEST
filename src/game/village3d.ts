@@ -14,6 +14,7 @@ import type { Appearance } from '../domain/appearance';
 import { LPC_COLS, LPC_H, LPC_ROWS, LPC_W, composeSheet } from './lpcComposer';
 import { creatureOfEnemy, creatureWalkSheet } from './lpcMonsters';
 import { sound } from './audio';
+import { IS_TOUCH } from './pointerMode';
 import { ARCHETYPES } from '../domain/monsters';
 import { daylightAt, nowHours, type Daylight } from './dayCycle';
 import { buildAnimals, buildCrops, buildOrchard, buildProps } from './villageProps';
@@ -1188,8 +1189,9 @@ export function qualityPreference(): { lowPower: boolean; lockQuality: boolean }
   const q = new URLSearchParams(window.location.search).get('qualidade');
   if (q === 'alta') return { lowPower: false, lockQuality: true };
   if (q === 'leve') return { lowPower: true, lockQuality: true };
-  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
-  return { lowPower: coarse, lockQuality: false };
+  // Mesma regra dos controles: notebook com tela sensível ao toque e mouse é computador, e começar leve ali
+  // era jogar fora qualidade de graça.
+  return { lowPower: IS_TOUCH, lockQuality: false };
 }
 
 export const TILE_PX = TS;
