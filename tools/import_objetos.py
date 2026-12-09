@@ -58,6 +58,19 @@ def fundo_magenta(rgb):
     return bg | puro
 
 
+def limpa_magenta(im):
+    """Tira o roxo que sobra na borda da peca.
+
+    O recorte e feito na folha grande e so depois a peca encolhe, entao a media de cada bloco mistura um fio de
+    magenta com o desenho: no jogo isso aparece como uma barra roxa embaixo do banco e da placa.
+    """
+    a = np.array(im.convert('RGBA')).astype(int)
+    r, g, b, al = a[..., 0], a[..., 1], a[..., 2], a[..., 3]
+    roxo = (al > 0) & ((r - g) > 40) & ((b - g) > 40)
+    a[roxo, 3] = 0
+    return Image.fromarray(a.astype(np.uint8), 'RGBA')
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     rgb = np.array(Image.open(FOLHA).convert('RGB'))
@@ -70,7 +83,7 @@ def main():
             x1, y1, x2, y2 = caixa
             larg, alt = x2 - x1, y2 - y1
             esc = min(float(LADO) / larg, float(LADO) / alt)
-            im = gpt.shrink(rgb, art, caixa, max(1, round(larg * esc)), max(1, round(alt * esc)))
+            im = limpa_magenta(gpt.shrink(rgb, art, caixa, max(1, round(larg * esc)), max(1, round(alt * esc))))
             fundo = Image.new('RGBA', (LADO, LADO), (0, 0, 0, 0))
             # Encostada no chao: o pe da peca fica na base da caixa, que e onde ela toca o calcamento.
             fundo.paste(im, ((LADO - im.size[0]) // 2, LADO - im.size[1]))

@@ -816,7 +816,7 @@ export class Village3D {
     for (let i = 0; i < (this.lowPower ? 10 : 24); i++) {
       const [w, e] = asas[i % asas.length]!;
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(makeButterflySprite(w, e)), transparent: true, depthWrite: false }));
-      sp.scale.set(0.3, 0.3, 1);
+      sp.scale.set(0.22, 0.22, 1);
       sp.userData.base = new THREE.Vector3(4 + Math.random() * (map.width - 8), 0.7 + Math.random() * 0.8, 4 + Math.random() * (map.height - 8));
       sp.userData.phase = Math.random() * 10;
       sp.userData.speed = 0.3 + Math.random() * 0.35;

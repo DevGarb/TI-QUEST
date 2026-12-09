@@ -232,10 +232,12 @@ export function buildVillage(): VillageMap {
   prop('barrel', 34, 28, 1, 1, 1);
 
   /* ─────────── Lampiões da rua ─────────── */
-  // Ao longo da estrada principal (y 17) e da vertical (x 21), sempre do lado de fora da pista.
+  // Ao longo da estrada principal (y 17) e da vertical (x 21), sempre do lado de fora da pista e na grama. O
+  // da Rua dos Ofícios ficava espremido entre a parede da Forja e a trilha, e dava a impressão de poste
+  // plantado no meio da rua (T139).
   const lamps: Pos[] = [
     { x: 7, y: 16 }, { x: 14, y: 16 }, { x: 31, y: 16 }, { x: 44, y: 16 },
-    { x: 20, y: 10 }, { x: 20, y: 23 }, { x: 20, y: 29 },
+    { x: 20, y: 10 }, { x: 22, y: 22 }, { x: 20, y: 29 },
   ];
 
   // O poste é um objeto de verdade: a casa dele bloqueia, como a de um barril. Antes eram só desenho e o
