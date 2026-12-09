@@ -208,18 +208,30 @@ const GROUND_UNDER: Record<number, number> = {
   [TILE.FOUNTAIN]: TILE.PATH, [TILE.GATE]: TILE.SAND,
 };
 
+/** Prédio: debaixo dele vale calçamento para pintar a casa, mas ele não diz qual é o chão do vizinho. */
+const PREDIO: number[] = [TILE.WALL, TILE.WINDOW, TILE.DOOR, TILE.ROOF_RED, TILE.ROOF_BLUE, TILE.ROOF_PURPLE, TILE.ROOF_STONE];
+
 /** Chão debaixo de um objeto: o mais comum entre os vizinhos andáveis. */
 function propGround(tiles: number[][], x: number, y: number): number {
   const count = new Map<number, number>();
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
     const n = tiles[y + dy]?.[x + dx];
-    if (n === undefined || n === TILE.PROP) continue;
+    // Parede e telhado não votam: o poste encostado na Forja tinha três vizinhos de prédio contando como
+    // calçamento e ganhava um tapete de tijolo no meio do gramado (T135).
+    if (n === undefined || n === TILE.PROP || PREDIO.includes(n)) continue;
     const g = n === TILE.FLOWERS ? TILE.GRASS : GROUND_UNDER[n] ?? n;
     if ([TILE.PATH, TILE.DIRT, TILE.SOIL, TILE.SAND, TILE.GRASS].includes(g as never)) count.set(g, (count.get(g) ?? 0) + 1);
   }
+  // No empate ganha a grama. O poste e o banco ficam na beira da pista, com duas casas de calçamento e duas de
+  // grama em volta: pela ordem do mapa saía calçamento, e aparecia um quadrado de tijolo solto no meio do
+  // gramado (T135). Como a peça está plantada na grama, é a grama que tem de continuar por baixo dela.
+  const ordem = [TILE.GRASS, TILE.PATH, TILE.DIRT, TILE.SOIL, TILE.SAND];
   let best: number = TILE.GRASS;
   let bestN = 0;
-  for (const [g, c] of count) if (c > bestN) { best = g; bestN = c; }
+  for (const g of ordem) {
+    const c = count.get(g) ?? 0;
+    if (c > bestN) { best = g; bestN = c; }
+  }
   return best;
 }
 
