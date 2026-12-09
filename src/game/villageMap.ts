@@ -136,10 +136,12 @@ export function buildVillage(): VillageMap {
   vline(21, 8, 30, TILE.PATH);
   rect(36, 17, 2, 1, TILE.BRIDGE);
 
-  // Praça central com fonte.
+  // Praça central com o chafariz **no meio** (T131). Ele estava em (17,15), encostado no canto noroeste: de
+  // dentro da praça parecia enfeite de quintal, e o meio ficava vazio. A praça vai de (15,14) a (28,20), então
+  // o meio é por volta de (22, 17) — um chafariz de 3 por 3 começando em (21,16) cai bem ali.
   rect(15, 14, 14, 7, TILE.PATH);
-  rect(17, 15, 2, 2, TILE.FOUNTAIN);
-  structures.push({ kind: 'fountain', x: 17, y: 15, w: 2, h: 2 });
+  rect(21, 16, 3, 3, TILE.FOUNTAIN);
+  structures.push({ kind: 'fountain', x: 21, y: 16, w: 3, h: 3 });
 
   const places: Place[] = [];
   const building = (id: PlaceId, name: string, action: string, x: number, y: number, w: number, roofRows: number, wallRows: number, roof: number) => {
@@ -169,11 +171,13 @@ export function buildVillage(): VillageMap {
 
   // Rua dos Ofícios, ao sul da estrada: Forja do Ferreiro e Botica, com a fachada para a câmera e uma rua
   // que passa na frente das portas e cruza a estrada que desce da praça.
-  building('ferreiro', 'Forja do Ferreiro', 'Entrar na Forja', 15, 22, 6, 3, 2, TILE.ROOF_STONE);
-  building('botica', 'Botica da Guilda', 'Entrar na Botica', 23, 22, 7, 3, 2, TILE.ROOF_RED);
-  vline(18, 27, 28, TILE.PATH);
-  vline(26, 27, 28, TILE.PATH);
-  hline(28, 18, 26, TILE.PATH);
+  // Desceram uma casa (y 22 → 23) para abrir a borda sul da praça (T131): com eles em 22 sobrava uma fileira só
+  // entre a praça e o telhado, e o telhado da Botica comia um pedaço da tela de quem estava na praça.
+  building('ferreiro', 'Forja do Ferreiro', 'Entrar na Forja', 15, 23, 6, 3, 2, TILE.ROOF_STONE);
+  building('botica', 'Botica da Guilda', 'Entrar na Botica', 23, 23, 7, 3, 2, TILE.ROOF_RED);
+  vline(18, 28, 29, TILE.PATH);
+  vline(26, 28, 29, TILE.PATH);
+  hline(29, 18, 26, TILE.PATH);
 
   // Masmorra: rochedo com entrada de caverna ao norte.
   rect(39, 23, 7, 7, TILE.ROCK);
@@ -201,11 +205,13 @@ export function buildVillage(): VillageMap {
   prop('crate', 4, 9);
   prop('barrel', 31, 26);
   prop('crate', 31, 25);
-  prop('crate', 15, 27);
-  prop('barrel', 16, 27, 1, 1, 1);
-  prop('planter', 23, 16, 1, 1, 0);
+  // Uma casa mais ao sul junto com a Forja (T131): em 27 ficariam dentro da parede dela.
+  prop('crate', 15, 28);
+  prop('barrel', 16, 28, 1, 1, 1);
+  // (23,16) e (22,18) viraram chafariz: o canteiro e a placa saíram de dentro dele (T131).
+  prop('planter', 24, 16, 1, 1, 0);
   prop('planter', 19, 16, 1, 1, 1);
-  prop('sign', 22, 18);
+  prop('sign', 24, 19);
   prop('barrel', 45, 12);
   prop('crate', 45, 13);
   prop('well', 11, 15, 2, 2);
@@ -222,7 +228,7 @@ export function buildVillage(): VillageMap {
   prop('sign', 20, 12, 1, 1, 1);
   prop('sign', 34, 13);
   prop('bench', 45, 20);
-  prop('planter', 25, 29, 1, 1, 0);
+  prop('planter', 25, 30, 1, 1, 0);
   prop('crate', 33, 28);
   prop('barrel', 34, 28, 1, 1, 1);
 
@@ -276,7 +282,9 @@ export function buildVillage(): VillageMap {
     tiles: t,
     places,
     structures,
-    spawn: { x: 21, y: 19 },
+    // Uma casa mais ao sul desde a T131: o chafariz cresceu e foi para o meio da praça, e em (21,19) a pessoa
+    // nascia encostada nele, sem conseguir dar o primeiro passo para cima.
+    spawn: { x: 21, y: 20 },
     // Pontos onde os colegas ficam (na ordem); os que caírem em casa bloqueada são ignorados.
     npcSpots: [
       { x: 31, y: 12 }, { x: 11, y: 19 }, { x: 8, y: 13 }, { x: 23, y: 10 }, { x: 17, y: 21 },

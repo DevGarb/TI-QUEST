@@ -149,8 +149,9 @@ export class Village3D {
   private dayCheckT = 0;
   private nightOnly: THREE.Object3D[] = [];
   private windowMats: THREE.MeshStandardMaterial[] = [];
-  /** Prédios que ficam transparentes quando o herói passa atrás deles (a câmera olha do sul). */
-  private occluders: { g: THREE.Group; x1: number; x2: number; y1: number; y2: number; k: number }[] = [];
+  /** Prédios que ficam transparentes quando o herói passa atrás deles (a câmera olha do sul).
+   *  `roofOnly` separa o telhado do resto: ele some bem antes, porque é o que come a tela (T131). */
+  private occluders: { g: THREE.Group; x1: number; x2: number; y1: number; y2: number; k: number; roofOnly?: boolean }[] = [];
   private fpsSamples: number[] = [];
   private qualityLocked = false;
 
@@ -276,25 +277,72 @@ export class Village3D {
       return;
     }
     if (st.kind === 'fountain') {
+      // Chafariz da praça (T131). Era uma tina rasa com um disco azul liso em cima: de perto não parecia água,
+      // parecia tampa. Agora tem a água do rio (a mesma textura, escorrendo), uma taça em cima, quatro fios de
+      // água caindo dela e anéis de ondulação na superfície. A bola de luz continua: é a marca da praça.
       const cx = st.x + st.w / 2;
       const cz = st.y + st.h / 2;
-      const stone = new THREE.MeshStandardMaterial({ map: tex(hdWall('tower'), [2, 1]), roughness: 0.9 });
-      const basin = new THREE.Mesh(new THREE.CylinderGeometry(st.w / 2, st.w / 2 + 0.1, 0.4, 8), stone);
-      basin.position.set(cx, 0.2, cz);
+      const raio = st.w / 2;
+      const stone = new THREE.MeshStandardMaterial({ map: tex(hdWall('tower'), [3, 1]), roughness: 0.9 });
+      const basin = new THREE.Mesh(new THREE.CylinderGeometry(raio, raio + 0.12, 0.55, 12), stone);
+      basin.position.set(cx, 0.27, cz);
       basin.castShadow = basin.receiveShadow = true;
-      const water = new THREE.Mesh(new THREE.CylinderGeometry(st.w / 2 - 0.15, st.w / 2 - 0.15, 0.05, 8), new THREE.MeshStandardMaterial({ color: '#3a78c2', emissive: '#2a6fd0', emissiveIntensity: 0.8 }));
-      water.position.set(cx, 0.41, cz);
-      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 1.2, 6), stone);
-      pillar.position.set(cx, 0.9, cz);
+      // Borda: anéis de pedra onde dá para sentar, e o que esconde a emenda da água com a tina.
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(raio - 0.02, 0.1, 8, 20), stone);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(cx, 0.55, cz);
+      rim.castShadow = true;
+
+      const aguaTex = tex(tileCanvas(this.atlas, TILE.WATER), [2, 2]);
+      const aguaMat = new THREE.MeshStandardMaterial({ map: aguaTex, emissive: '#1d4f9a', emissiveIntensity: 0.5, roughness: 0.18, metalness: 0.15 });
+      const agua = new THREE.Mesh(new THREE.CylinderGeometry(raio - 0.08, raio - 0.08, 0.06, 12), aguaMat);
+      agua.position.set(cx, 0.52, cz);
+
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 1.1, 8), stone);
+      pillar.position.set(cx, 1.05, cz);
       pillar.castShadow = true;
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 2.4, 2.2) }));
-      orb.position.set(cx, 1.65, cz);
-      const light = new THREE.PointLight('#5ee6d8', 6, 7, 1.6);
+      // Taça de cima, de onde a água cai.
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(raio * 0.52, raio * 0.3, 0.26, 12), stone);
+      bowl.position.set(cx, 1.65, cz);
+      bowl.castShadow = true;
+      const bowlAgua = new THREE.Mesh(new THREE.CylinderGeometry(raio * 0.47, raio * 0.47, 0.05, 12), aguaMat);
+      bowlAgua.position.set(cx, 1.76, cz);
+
+      // Quatro fios de água caindo da taça na tina.
+      const fioMat = new THREE.MeshStandardMaterial({ color: '#9fd8ff', emissive: '#4aa8e8', emissiveIntensity: 0.6, transparent: true, opacity: 0.55, roughness: 0.1 });
+      const fios: THREE.Mesh[] = [];
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const fio = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.1, 6), fioMat);
+        fio.position.set(cx + Math.cos(a) * raio * 0.44, 1.1, cz + Math.sin(a) * raio * 0.44);
+        fios.push(fio);
+      }
+
+      // Anéis de ondulação: nascem onde o fio bate e abrem até a borda.
+      const ondaMat = new THREE.MeshBasicMaterial({ color: '#cfe9ff', transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
+      const ondas: THREE.Mesh[] = [];
+      for (let i = 0; i < 3; i++) {
+        const onda = new THREE.Mesh(new THREE.RingGeometry(0.1, 0.16, 24), ondaMat.clone());
+        onda.rotation.x = -Math.PI / 2;
+        onda.position.set(cx, 0.56, cz);
+        ondas.push(onda);
+      }
+
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 2.4, 2.2) }));
+      orb.position.set(cx, 2.15, cz);
+      const light = new THREE.PointLight('#5ee6d8', 7, 8, 1.6);
       light.position.copy(orb.position);
-      this.scene.add(basin, water, pillar, orb, light);
+      this.scene.add(basin, rim, agua, pillar, bowl, bowlAgua, ...fios, ...ondas, orb, light);
       this.animated.push((time) => {
-        orb.position.y = 1.65 + Math.sin(time * 1.6) * 0.08;
-        light.intensity = 5.5 + Math.sin(time * 3.1) * 0.8;
+        aguaTex.offset.set(Math.sin(time * 0.5) * 0.06, -time * 0.18);
+        orb.position.y = 2.15 + Math.sin(time * 1.6) * 0.08;
+        light.intensity = 6.5 + Math.sin(time * 3.1) * 0.8;
+        for (let i = 0; i < fios.length; i++) fios[i]!.scale.y = 1 + Math.sin(time * 6 + i) * 0.05;
+        ondas.forEach((onda, i) => {
+          const k = ((time * 0.5 + i / ondas.length) % 1);
+          onda.scale.setScalar(1 + k * (raio - 0.2) / 0.13);
+          (onda.material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - k);
+        });
       });
       return;
     }
@@ -351,6 +399,7 @@ export class Village3D {
       cone.rotation.y = Math.PI / 4;
       cone.position.set(0, rows + 1.6, 0);
       cone.castShadow = true;
+      cone.userData.roof = true;
       g.add(cone);
       const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.2, 0.5) }));
       beacon.position.set(0, rows + 3.4, 0);
@@ -366,12 +415,14 @@ export class Village3D {
       const roof = new THREE.Mesh(geo, roofMat);
       roof.position.set(0, rows, 0);
       roof.castShadow = true;
+      roof.userData.roof = true;
       g.add(roof);
       if (st.placeId === 'ferreiro') {
         // Chaminé larga da fornalha, com fumaça subindo
         const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2, 0.9), side);
         chimney.position.set(-st.w / 2 + 1.1, rows + hr * 0.7, -depth / 4);
         chimney.castShadow = true;
+        chimney.userData.roof = true;
         g.add(chimney);
         this.smoke(g, chimney.position.x, rows + hr * 0.7 + 1.1, chimney.position.z, '#5a5550');
       }
@@ -379,6 +430,7 @@ export class Village3D {
         const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.2, 0.5), side);
         chimney.position.set(st.w / 2 - 1.2, rows + hr * 0.75, -depth / 4);
         chimney.castShadow = true;
+        chimney.userData.roof = true;
         g.add(chimney);
       }
       if (st.placeId === 'academia') {
@@ -390,6 +442,7 @@ export class Village3D {
           const cap = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.6, 8), roofMat);
           cap.position.set(sx * (st.w / 2), rows + 1.8 + 0.8, depth / 2 - 0.4);
           cap.castShadow = true;
+          cap.userData.roof = true;
           g.add(turret, cap);
         }
       }
@@ -449,7 +502,12 @@ export class Village3D {
     g.position.set(st.x + st.w / 2, 0, st.y + depth / 2);
     g.traverse((o) => { o.userData.place = st.placeId; });
     // Só quando o herói está ATRÁS (ao norte da porta): na frente o prédio fica sólido
-    this.occluders.push({ g, x1: st.x - 1.1, x2: st.x + st.w + 1.1, y1: st.y - 3.5, y2: st.y + depth - 1.5, k: 1 });
+    this.occluders.push({ g, x1: st.x - 2, x2: st.x + st.w + 2, y1: st.y - 4.5, y2: st.y + depth - 1.5, k: 1 });
+    // O telhado abre bem antes do resto (T131). Com a câmera a 38°, um telhado que termina a `h` de altura
+    // esconde cerca de `h / tan(38°)` ≈ 1,3 h casas de chão **ao norte** dele — aqui dá umas 6 casas. Antes a
+    // faixa era de 3,5 casas e só cobria a largura do prédio: quem andava pela praça, um pouco ao lado, via o
+    // telhado da Botica tapar meia tela e nada ficava translúcido.
+    this.occluders.push({ g, x1: st.x - 2.6, x2: st.x + st.w + 2.6, y1: st.y - 6.5, y2: st.y + depth - 1, k: 1, roofOnly: true });
     this.clickables.push(g);
     this.scene.add(g);
   }
@@ -483,13 +541,17 @@ export class Village3D {
     const py = p.y + 0.5;
     for (const o of this.occluders) {
       const behind = px > o.x1 && px < o.x2 && py > o.y1 && py < o.y2;
-      const want = behind ? 0.3 : 1;
+      // O telhado some quase de vez (0,1): a 0,3 ele continuava uma laje pálida ocupando meia tela, que
+      // é justamente o que incomodava. O corpo do prédio fica em 0,3, que basta para achar o herói.
+      const want = behind ? (o.roofOnly ? 0.1 : 0.3) : 1;
       if (Math.abs(o.k - want) < 0.01) continue;
       o.k += (want - o.k) * Math.min(1, dt * 8);
       if (Math.abs(o.k - want) < 0.01) o.k = want;
       o.g.traverse((m) => {
         const mesh = m as THREE.Mesh;
         if (!mesh.isMesh) return;
+        // Cada peça obedece a um dono só: o telhado ao `roofOnly`, o resto ao do prédio inteiro.
+        if (!!mesh.userData.roof !== !!o.roofOnly) return;
         for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
           const sm = mat as THREE.MeshStandardMaterial;
           sm.transparent = o.k < 1 || sm.alphaTest > 0;
