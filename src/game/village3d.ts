@@ -25,7 +25,7 @@ import { daylightAt, nowHours, type Daylight } from './dayCycle';
 import { buildAnimals, buildCrops, buildOrchard, buildProps } from './villageProps';
 import { hdBanner, hdBookSign, hdCave, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, releaseHdArt, type WallStyle } from './hdArt';
 import {
-  CLASS_PALETTES, MOB_COLORS, TS, makeCharacterSheet, makeGlowSprite,
+  CLASS_PALETTES, MOB_COLORS, TS, makeButterflySprite, makeCharacterSheet, makeGlowSprite,
   makeLanternSprite, makeMobSheet, makeTileset, tileCanvas,
 } from './pixelArt';
 
@@ -148,6 +148,8 @@ export class Village3D {
   daylight = 0;
   private dayCheckT = 0;
   private nightOnly: THREE.Object3D[] = [];
+  /** Só de dia: borboletas. Par diurno do `nightOnly`, que guarda vagalumes e lanternas (T136). */
+  private dayOnly: THREE.Object3D[] = [];
   private windowMats: THREE.MeshStandardMaterial[] = [];
   /** Prédios que ficam transparentes quando o herói passa atrás deles (a câmera olha do sul).
    *  `roofOnly` separa o telhado do resto: ele some bem antes, porque é o que come a tela (T131). */
@@ -389,7 +391,10 @@ export class Village3D {
     roofMat.map!.wrapS = roofMat.map!.wrapT = THREE.RepeatWrapping;
 
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(st.w, rows, depth), [side, side, back, back, front, back]);
+    // A ordem do BoxGeometry é +X, -X, topo, fundo, frente, trás. O topo levava a mesma parede das laterais, e
+    // quando o telhado ficava translúcido para achar o herói aparecia uma tampa de prateleiras: uma caixa com
+    // todas as faces iguais. Com a telha ali em cima, o que sobra continua parecendo casa (T137).
+    const body = new THREE.Mesh(new THREE.BoxGeometry(st.w, rows, depth), [side, side, roofMat, back, front, back]);
     body.position.set(0, rows / 2, 0);
     body.castShadow = body.receiveShadow = true;
     g.add(body);
@@ -532,6 +537,7 @@ export class Village3D {
     this.moon.intensity = 1.25 + d.light * 1.6;
     for (const m of this.windowMats) m.emissiveIntensity = 0.25 + (1 - d.light) * 0.75;
     for (const o of this.nightOnly) o.visible = d.light < 0.55;
+    for (const o of this.dayOnly) o.visible = d.light >= 0.55;
   }
 
   /** Herói atrás de um prédio: o prédio fica translúcido (volta ao normal quando ele sai). */
@@ -543,7 +549,7 @@ export class Village3D {
       const behind = px > o.x1 && px < o.x2 && py > o.y1 && py < o.y2;
       // O telhado some quase de vez (0,1): a 0,3 ele continuava uma laje pálida ocupando meia tela, que
       // é justamente o que incomodava. O corpo do prédio fica em 0,3, que basta para achar o herói.
-      const want = behind ? (o.roofOnly ? 0.1 : 0.3) : 1;
+      const want = behind ? (o.roofOnly ? 0.08 : 0.2) : 1;
       if (Math.abs(o.k - want) < 0.01) continue;
       o.k += (want - o.k) * Math.min(1, dt * 8);
       if (Math.abs(o.k - want) < 0.01) o.k = want;
@@ -594,15 +600,38 @@ export class Village3D {
 
   private buildTrees() {
     const { tiles } = this.data.map;
-    const mats = [0, 1].map((v) => new THREE.MeshStandardMaterial({ map: tex(hdTree(v as 0 | 1, 3 + v)), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 }));
-    const lists: THREE.Matrix4[][] = [[], []];
+    // Balanço: a vila estava parada demais, e árvore de verdade mexe. O empurrão cresce de baixo para cima
+    // (nada se move no tronco, a copa inteira vai junto) e cada árvore tem fase própria, tirada da posição
+    // dela, senão o bosque balança em bloco e parece bandeira. T136.
+    const vento = { value: 0 };
+    const mats = [0, 1, 2, 3].map((v) => {
+      const m = new THREE.MeshStandardMaterial({ map: tex(hdTree(v as 0 | 1 | 2 | 3, 3 + v)), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 });
+      m.onBeforeCompile = (shader) => {
+        shader.uniforms.uVento = vento;
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', 'uniform float uVento;\n#include <common>')
+          .replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+            float fase = instanceMatrix[3][0] * 0.9 + instanceMatrix[3][2] * 0.6;
+            float altura = max(0.0, uv.y - 0.25);
+            transformed.x += sin(uVento * 1.1 + fase) * 0.09 * altura;
+            transformed.z += cos(uVento * 0.8 + fase * 1.3) * 0.04 * altura;`,
+          );
+      };
+      return m;
+    });
+    this.animated.push((time) => { vento.value = time; });
+    const lists: THREE.Matrix4[][] = [[], [], [], []];
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(TILT, 0, 0));
     tiles.forEach((row, y) => row.forEach((id, x) => {
       if (id !== TILE.TREE) return;
       const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
       const r = h - Math.floor(h);
-      const s = 1.6 + r * 0.7;
-      const variant = r > 0.55 ? 1 : 0;
+      // Quatro desenhos desde a T136: copa, pinheiro, árvore florida e arbusto. A florida é rara (uma em dez)
+      // porque é a que puxa o olho, e o arbusto fica baixo, senão vira moita do tamanho de árvore.
+      const variant = r > 0.9 ? 2 : r > 0.78 ? 3 : r > 0.45 ? 1 : 0;
+      const s = (variant === 3 ? 0.9 : 1.6) + r * (variant === 3 ? 0.25 : 0.7);
       lists[variant]!.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5 + (r - 0.5) * 0.3, (s * 1.5) / 2, y + 0.55), q, new THREE.Vector3(s, s * 1.5, 1)));
     }));
     const geo = new THREE.PlaneGeometry(1, 1);
@@ -654,10 +683,12 @@ export class Village3D {
           // material iluminado a face virada para o sul ficava preta, igual ao buraco que ela veio substituir.
           new THREE.MeshBasicMaterial({ map: tex(hdCave()), alphaTest: 0.5, transparent: true, side: THREE.DoubleSide }),
         );
-        boca.position.set(x + 0.5, 1.2, y + 1);
+        // Encostada na cara norte do rochedo: a trilha desce por cima e a boca está virada para a câmera, sem
+        // obrigar a volta pelo outro lado (T138).
+        boca.position.set(x + 0.5, 1.2, y + 0.1);
         boca.rotation.set(TILT, 0, 0);
         const luz = new THREE.PointLight('#4ea8ff', 5, 6, 1.8);
-        luz.position.set(x + 0.5, 0.9, y + 1.4);
+        luz.position.set(x + 0.5, 0.9, y - 0.3);
         const g = new THREE.Group();
         g.add(boca, luz);
         g.traverse((o) => { o.userData.place = 'masmorra'; });
@@ -777,7 +808,35 @@ export class Village3D {
     }));
     this.scene.add(fireflies);
     this.nightOnly.push(fireflies, ...lanterns);
+
+    // Borboletas: o gramado de dia não tinha bicho nenhum, e a vila parecia vazia até anoitecer. Cada uma vagueia
+    // em volta de um ponto seu, com um sobe-e-desce curto que imita o bater de asa, e some quando escurece.
+    const asas: Array<[string, string]> = [['#f6e27a', '#c98f2f'], ['#f2f4ff', '#9fb0d8'], ['#f0a35e', '#a8542a'], ['#d9a7ef', '#7d4ea8']];
+    const borboletas: THREE.Sprite[] = [];
+    for (let i = 0; i < (this.lowPower ? 10 : 24); i++) {
+      const [w, e] = asas[i % asas.length]!;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(makeButterflySprite(w, e)), transparent: true, depthWrite: false }));
+      sp.scale.set(0.3, 0.3, 1);
+      sp.userData.base = new THREE.Vector3(4 + Math.random() * (map.width - 8), 0.7 + Math.random() * 0.8, 4 + Math.random() * (map.height - 8));
+      sp.userData.phase = Math.random() * 10;
+      sp.userData.speed = 0.3 + Math.random() * 0.35;
+      sp.position.copy(sp.userData.base as THREE.Vector3);
+      borboletas.push(sp);
+      this.scene.add(sp);
+    }
+    this.dayOnly.push(...borboletas);
+
     this.animated.push((time, dt) => {
+      for (const sp of borboletas) {
+        const b = sp.userData.base as THREE.Vector3;
+        const f = sp.userData.phase as number;
+        const v = sp.userData.speed as number;
+        sp.position.set(
+          b.x + Math.sin(time * v + f) * 1.6 + Math.sin(time * v * 2.7 + f) * 0.3,
+          b.y + Math.abs(Math.sin(time * 6 + f)) * 0.18,
+          b.z + Math.cos(time * v * 0.8 + f * 1.4) * 1.4,
+        );
+      }
       for (const sp of lanterns) {
         sp.position.y += sp.userData.speed * dt;
         sp.position.x += Math.sin(time * 0.5 + sp.userData.phase) * 0.004;
