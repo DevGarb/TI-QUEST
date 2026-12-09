@@ -184,7 +184,11 @@ export function buildVillage(): VillageMap {
   rect(39, 23, 7, 7, TILE.ROCK);
   const cave = { x: 42, y: 23 };
   set(cave.x, cave.y, TILE.CAVE);
+  // Caminho de pedra descendo até a boca, com um pátio na frente dela e pedregulhos soltos nas laterais: a
+  // trilha de uma casa chegava e morria na cara do rochedão, sem nada que dissesse que ali se entra (T141).
   vline(42, 18, 22, TILE.PATH);
+  rect(41, 21, 3, 2, TILE.PATH);
+  for (const [px, py] of [[40, 20], [44, 20], [40, 22], [44, 22], [39, 18], [45, 19]] as const) set(px, py, TILE.ROCK);
   places.push({ id: 'masmorra', name: 'Masmorra dos Incidentes', action: 'Descer à Masmorra', door: cave });
 
   /* ─────────── Vida nas ruas ─────────── */

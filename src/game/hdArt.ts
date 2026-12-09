@@ -85,6 +85,29 @@ const artImages = new Map<string, HTMLImageElement>();
 const redraws: (() => void)[] = [];
 const listeners: (() => void)[] = [];
 
+/**
+ * Carrega todas as texturas do time antes de montar a vila. Sem isso a cena abre com o desenho por código e
+ * vai trocando pedaço por pedaço conforme cada imagem chega: o chão inteiro repinta a cada uma delas, e dava
+ * para ver a vila antiga virando a nova na frente do jogador (T141).
+ */
+export function preloadHdArt(): Promise<void> {
+  const todas = Object.keys(ART_SRC).map((nome) => new Promise<void>((pronto) => {
+    const img = artImages.get(nome) ?? new Image();
+    if (!artImages.has(nome)) {
+      img.src = ART_SRC[nome]!;
+      artImages.set(nome, img);
+    }
+    if (img.complete) {
+      pronto();
+      return;
+    }
+    // Uma que falhe não pode segurar a entrada: quem não chegou cai no desenho por código, como antes.
+    img.addEventListener('load', () => pronto(), { once: true });
+    img.addEventListener('error', () => pronto(), { once: true });
+  }));
+  return Promise.all(todas).then(() => undefined);
+}
+
 /** Avisa quando uma textura chega, para quem desenha a partir destes canvas marcar a textura como suja. */
 export function onHdArtLoad(fn: () => void) {
   listeners.push(fn);
