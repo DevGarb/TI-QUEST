@@ -28,7 +28,15 @@ export const ATTACK_MOTION: Record<WeaponId, AttackMotion> = {
   espada_escudo: { anim: 'slash', seq: [0, 1, 2, 3, 4, 5, 0], contact: 4 },
   // Ergue por cima da cabeça e esmaga à frente (como a ferramenta martelo do LPC).
   maca_escudo: { anim: 'slash', seq: [5, 5, 4, 1, 0, 0], contact: 4 },
-  martelo: { anim: 'slash', seq: [5, 5, 4, 4, 1, 0, 0, 0], contact: 5 },
+  // Os quadros 2 e 3 do martelo **não existem** na folha do LPC (a ferramenta só foi desenhada nos quadros
+  // 0, 1, 4 e 5), então a ordem anda por 5 → 4 → 1 → 0. Dois defeitos saíram daqui:
+  // 1. o quadro 1, o único com o rastro da pancada, tinha uma vaga só no preparo e o `windup` pesado (2.1) a
+  //    espremia em ~17 ms — na prática o martelo pulava de erguido para o chão sem desenhar o golpe. Agora são
+  //    duas vagas (~37 ms, uns dois quadros a 60 fps);
+  // 2. o acompanhamento era três cópias do quadro 0, o martelo no chão, e a pancada ficava congelada. Agora ele
+  //    **volta a erguer** (4, 5), a mesma pose em que o golpe começa, então o próximo ataque não dá salto.
+  // O contato continua no índice 5, no mesmo instante de antes.
+  martelo: { anim: 'slash', seq: [5, 5, 4, 1, 1, 0, 0, 4, 5], contact: 5 },
   lanca: { anim: 'thrust', seq: [0, 1, 2, 3, 4, 5, 6, 7], contact: 4 },
   // A besta mira, dispara (o virote some no quadro 6) e baixa.
   besta: { anim: 'thrust', seq: [1, 2, 3, 4, 5, 6, 7], contact: 5 },
