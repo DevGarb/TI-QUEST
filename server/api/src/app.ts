@@ -450,12 +450,21 @@ export async function buildApp(deps: Deps) {
 
   // ───────────── o próprio jogo (mesma origem) ─────────────
   if (deps.publicDir && existsSync(deps.publicDir)) {
-    await app.register(fastifyStatic, { root: deps.publicDir, maxAge: '1h' });
+    // Cache (T108): a página (index.html) nunca fica guardada, senão quem recarrega depois de uma atualização pega o jogo
+    // velho; os arquivos de /assets têm o hash no nome e podem ficar guardados para sempre.
+    await app.register(fastifyStatic, {
+      root: deps.publicDir, cacheControl: false,
+      setHeaders: (res, file) => {
+        if (/[\\/]assets[\\/]/.test(file)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        else if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        else res.setHeader('Cache-Control', 'public, max-age=3600');
+      },
+    });
     // Rotas do jogo (React Router): GET de página (sem extensão) fora de /api devolve o index.html; arquivo que não
     // existe continua 404 (não devolve HTML no lugar de um .js).
     app.setNotFoundHandler((req, reply) => {
       const path = req.url.split('?')[0] ?? '';
-      if (req.method === 'GET' && !path.startsWith('/api') && path !== '/health' && !/\.[a-z0-9]+$/i.test(path)) return reply.type('text/html').sendFile('index.html', { maxAge: 0 });
+      if (req.method === 'GET' && !path.startsWith('/api') && path !== '/health' && !/\.[a-z0-9]+$/i.test(path)) return reply.type('text/html').header('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile('index.html');
       return reply.status(404).send({ error: 'não encontrado' });
     });
   }

@@ -693,6 +693,26 @@ describe('raid: conexão cai e volta (T107)', () => {
   });
 });
 
+describe('cache da página depois de atualização (T108)', () => {
+  it('index.html nunca fica guardado; /assets fica para sempre', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'tiq-pub-'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<html>jogo</html>');
+    writeFileSync(join(dir, 'assets', 'index-abc123.js'), 'console.log(1)');
+    const web = await buildApp({ db, auth: fakeAuth, logger: false, publicDir: dir, config: { GRTI_EVENTS_SECRET: SECRET, CORS_ORIGINS: '', TRUST_PROXY: 'true', LOG_LEVEL: 'silent' } });
+    const raiz = await web.inject({ method: 'GET', url: '/' });
+    expect(raiz.statusCode).toBe(200);
+    expect(raiz.headers['cache-control']).toContain('no-store');
+    const rota = await web.inject({ method: 'GET', url: '/mundo' });
+    expect(rota.headers['cache-control']).toContain('no-store');
+    const js = await web.inject({ method: 'GET', url: '/assets/index-abc123.js' });
+    expect(js.headers['cache-control']).toContain('immutable');
+    await web.close();
+  });
+});
+
 describe('XP da raid dividido pelo dano (T103)', () => {
   it('proporcional, soma exata e o dono com pelo menos 1', async () => {
     const { splitXp } = await import('../src/raid');

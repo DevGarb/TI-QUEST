@@ -419,7 +419,7 @@ export class Village3D {
       g.add(roof);
       if (st.placeId === 'ferreiro') {
         // Chaminé larga da fornalha, com fumaça subindo
-        const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2, 0.9), side);
+        const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2, 0.9), side.clone());   // material próprio: some com o telhado sem levar as paredes junto
         chimney.position.set(-st.w / 2 + 1.1, rows + hr * 0.7, -depth / 4);
         chimney.castShadow = true;
         chimney.userData.roof = true;
@@ -427,7 +427,7 @@ export class Village3D {
         this.smoke(g, chimney.position.x, rows + hr * 0.7 + 1.1, chimney.position.z, '#5a5550');
       }
       if (st.placeId === 'taverna') {
-        const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.2, 0.5), side);
+        const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.2, 0.5), side.clone());
         chimney.position.set(st.w / 2 - 1.2, rows + hr * 0.75, -depth / 4);
         chimney.castShadow = true;
         chimney.userData.roof = true;
