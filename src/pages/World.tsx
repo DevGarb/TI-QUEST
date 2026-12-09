@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { Award, Backpack, BookOpen, Coins, Dumbbell, GitBranch, Hammer, Compass, Network, ScrollText, Swords, User } from 'lucide-react';
 import GameClock from '../components/GameClock';
 import PxIcon from '../components/PxIcon';
+import VersionTag from '../components/VersionTag';
 import NpcPortrait from '../components/NpcPortrait';
 import { useGame, heroLevel } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
@@ -355,6 +356,7 @@ function WorldScreen() {
       <Suspense fallback={<div className="grid h-full place-items-center font-tome text-xl text-gilt">Abrindo os portões da vila…</div>}>
         <GameCanvas data={worldData} />
       </Suspense>
+      <VersionTag className="fixed bottom-1 left-2 z-10" />
 
       {/* HUD: personagem */}
       {/* HUD de cima: herói à esquerda e temporada à direita na MESMA linha, senão em tela estreita um cobre o outro */}

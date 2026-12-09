@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { signIn, signOut, signedEmail, accessToken } from '../server/auth';
+import VersionTag from './VersionTag';
 import { configureUpdate, startVersionWatch, useUpdate } from '../server/update';
 import { onSyncError, startServerSync } from '../server/sync';
 import { startLive, stopLive, useLive } from '../server/live';
@@ -130,6 +131,7 @@ function LoginScreen({ onDone }: { onDone: () => void }) {
         {error && <p role="alert" className="text-sm text-[#ff9f6b]">{error}</p>}
         <button type="submit" disabled={busy} className="px-btn w-full px-4 py-2 disabled:opacity-60">{busy ? 'Entrando…' : 'Entrar'}</button>
       </form>
+      <VersionTag className="mt-3 block text-center" />
       <p className="mt-3 text-xs text-parchment/60">A senha vai direto para o GRTI; o TI QUEST nunca a recebe.</p>
     </Center>
   );

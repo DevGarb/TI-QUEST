@@ -27,6 +27,8 @@ ARG BUILD_ID=dev
 ENV NODE_ENV=production BUILD_ID=$BUILD_ID
 WORKDIR /app
 COPY server/api/package.json ./
+# Versão do jogo (T109): o /api/version mostra junto com o commit
+COPY package.json ./tiquest.package.json
 COPY --from=api /repo/server/api/node_modules ./node_modules
 COPY --from=api /repo/server/api/dist ./dist
 COPY server/api/migrations ./migrations

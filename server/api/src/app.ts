@@ -23,6 +23,8 @@ declare module 'fastify' {
 
 export type Deps = {
   db: Db; auth: AuthVerifier; hub?: RealtimeHub; live?: LiveHub; logger?: boolean;
+  /** Versão do jogo (package.json da raiz), mostrada em /api/version junto com o commit (T109). */
+  release?: string;
   deployToken?: string;
   config: Pick<Config, 'GRTI_EVENTS_SECRET' | 'CORS_ORIGINS' | 'TRUST_PROXY' | 'LOG_LEVEL'> & Partial<Pick<Config, 'GRTI_SUPABASE_URL' | 'GRTI_SUPABASE_ANON_KEY'>>;
   /** Pasta com o jogo já construído (vite build). Servida na mesma origem da API: sem CORS. */
@@ -200,7 +202,7 @@ export async function buildApp(deps: Deps) {
     if (!deps.live) return socket.close(1013, 'indisponível');
     deps.live.accept(socket);
   });
-  app.get('/api/version', async () => ({ version: deps.live?.version ?? 'dev', online: deps.live?.online.length ?? 0 }));
+  app.get('/api/version', async () => ({ version: deps.live?.version ?? 'dev', release: deps.release ?? 'dev', online: deps.live?.online.length ?? 0 }));
 
   // Chamado pelo deploy.sh (de dentro do container): todo mundo vê a contagem regressiva antes da atualização.
   app.post('/api/admin/maintenance', async (req, reply) => {
