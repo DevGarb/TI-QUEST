@@ -20,6 +20,9 @@ async function tira(nome: string, s: ArenaState) {
   await composeSheet(look);
   const r = new ArenaRenderer(stage, look);
   s.enemies = [];
+  const info = document.createElement('p');
+  info.textContent = `${s.scenery.length} enfeites, ${s.scenery.filter((o) => o.r > 0).length} barram o passo`;
+  out.appendChild(info);
   r.render(s, 0); // o primeiro quadro é o que manda os PNG carregarem
   for (let i = 0; i < 80 && !(sceneReady(s.scene) && sceneryReady()); i++) await wait(100);
   r.render(s, 0);

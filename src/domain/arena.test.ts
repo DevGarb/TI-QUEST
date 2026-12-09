@@ -676,3 +676,43 @@ describe('ponto de atributo na caça e na raid (T105)', () => {
     expect(s.hunt!.earned).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe('enfeites do cenário (T130)', () => {
+  it('cada cenário tem os enfeites dele, longe do miolo e dentro do mapa', () => {
+    const s = start('guardiao_firewall');
+    expect(s.scene).toBe('arena');
+    expect(s.scenery.length).toBeGreaterThan(3);
+    for (const o of s.scenery) {
+      expect(o.kind.startsWith('prop_arena_')).toBe(true);
+      expect(o.x).toBeGreaterThan(1);
+      expect(o.x).toBeLessThan(s.w - 1);
+      expect(o.y).toBeGreaterThan(1);
+      expect(o.y).toBeLessThan(s.h - 1);
+      // O miolo é onde a luta acontece: nada de enfeite no meio do caminho
+      expect(Math.abs(o.x - s.w / 2) > s.w * 0.27 || Math.abs(o.y - s.h / 2) > s.h * 0.27).toBe(true);
+    }
+    const raid = createHunt({ character: hero('arquimago'), level: 5, capLeft: 100, scene: 'raid' });
+    expect(raid.scene).toBe('raid');
+    for (const o of raid.scenery) expect(o.kind.startsWith('prop_raid_')).toBe(true);
+    const campo = createHunt({ character: hero('arquimago'), level: 5, capLeft: 100 });
+    expect(campo.scene).toBe('campo');
+    for (const o of campo.scenery) expect(o.kind.startsWith('prop_campo_')).toBe(true);
+  });
+
+  it('o herói não atravessa um enfeite, nem andando nem rolando', () => {
+    const s = start('guardiao_firewall');
+    const bloco = s.scenery.find((o) => o.r > 0)!;
+    expect(bloco).toBeTruthy();
+    // Começa encostado, vindo da esquerda, e empurra contra o enfeite por dois segundos
+    s.hero.x = bloco.x - (bloco.r + 0.6);
+    s.hero.y = bloco.y;
+    run(s, 2, { move: { x: 1, y: 0 } });
+    expect(Math.hypot(s.hero.x - bloco.x, s.hero.y - bloco.y)).toBeGreaterThanOrEqual(bloco.r + 0.39);
+  });
+
+  it('a pilha de ossos é rasa: dá para pisar nela', () => {
+    const s = start('guardiao_firewall');
+    const ossos = s.scenery.filter((o) => o.kind === 'prop_arena_ossos');
+    for (const o of ossos) expect(o.r).toBe(0);
+  });
+});

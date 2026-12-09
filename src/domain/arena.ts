@@ -384,11 +384,88 @@ export type HuntState = {
 /** Cenário desenhado embaixo da luta (só visual: a regra do combate é o `mode`). */
 export type ArenaScene = 'arena' | 'campo' | 'raid';
 
+/** Enfeite do cenário: o `kind` é o nome do PNG em `game/arenaScenery.ts`, e `r` é o raio que bloqueia
+ *  (0 = só desenho, como a pilha de ossos, que é rasa e dá para pisar). */
+export type SceneryProp = { kind: string; x: number; y: number; r: number };
+
+/** Os quatro enfeites de cada cenário, com o raio que barra o passo. Uma casa vale 32 px da arte, então o raio
+ *  é sempre menor que o desenho: ele vale pelo **pé** da peça, não pela altura dela. */
+const SCENE_PROPS: Record<ArenaScene, SceneryProp[]> = {
+  arena: [
+    { kind: 'prop_arena_coluna', x: 0, y: 0, r: 0.45 },
+    { kind: 'prop_arena_caixa', x: 0, y: 0, r: 0.45 },
+    { kind: 'prop_arena_ossos', x: 0, y: 0, r: 0 },
+    { kind: 'prop_arena_braseiro', x: 0, y: 0, r: 0.4 },
+  ],
+  campo: [
+    { kind: 'prop_campo_arbusto', x: 0, y: 0, r: 0.5 },
+    { kind: 'prop_campo_pedra', x: 0, y: 0, r: 0.5 },
+    { kind: 'prop_campo_toco', x: 0, y: 0, r: 0.45 },
+    { kind: 'prop_campo_cerca', x: 0, y: 0, r: 0.5 },
+  ],
+  raid: [
+    { kind: 'prop_raid_pilar', x: 0, y: 0, r: 0.4 },
+    { kind: 'prop_raid_braseiro', x: 0, y: 0, r: 0.4 },
+    { kind: 'prop_raid_escombro', x: 0, y: 0, r: 0.5 },
+    { kind: 'prop_raid_pedestal', x: 0, y: 0, r: 0.5 },
+  ],
+};
+
+/** Os nomes dos PNG de cada cenário. O `game/arenaScenery.ts` espera por eles antes de pintar o chão. */
+export const SCENE_PROP_KINDS: Record<ArenaScene, string[]> = {
+  arena: SCENE_PROPS.arena.map((o) => o.kind),
+  campo: SCENE_PROPS.campo.map((o) => o.kind),
+  raid: SCENE_PROPS.raid.map((o) => o.kind),
+};
+
+/**
+ * Espalha os enfeites pelas beiradas do mapa (sorteio de semente fixa: o cenário sai igual toda vez).
+ * O miolo fica livre, que é onde a luta acontece, e nada encosta na muralha — senão dá para ficar entalado
+ * entre o enfeite e a parede.
+ */
+export function placeScenery(scene: ArenaScene, w: number, h: number): SceneryProp[] {
+  const modelos = SCENE_PROPS[scene];
+  let seed = 20129;
+  const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+  const out: SceneryProp[] = [];
+  const alvo = Math.round((w * h) / 24);
+  for (let giro = 0; out.length < alvo && giro < alvo * 40; giro++) {
+    const modelo = modelos[Math.floor(rnd() * modelos.length)]!;
+    const x = 1.3 + rnd() * (w - 2.6);
+    const y = 1.6 + rnd() * (h - 2.9);
+    if (Math.abs(x - w / 2) < w * 0.27 && Math.abs(y - h / 2) < h * 0.27) continue;
+    // O portão fica no meio da muralha de cima: nada na frente dele.
+    if (y < 2.2 && Math.abs(x - w / 2) < 2) continue;
+    const vao = Math.max(modelo.r, 0.5) + 0.6;
+    if (out.some((o) => Math.hypot(o.x - x, o.y - y) < vao + Math.max(o.r, 0.5))) continue;
+    out.push({ ...modelo, x, y });
+  }
+  return out;
+}
+
+/** Empurra quem entrou num enfeite para fora dele. */
+export function pushOutScenery(s: ArenaState, p: { x: number; y: number }, raio: number) {
+  for (const o of s.scenery) {
+    if (o.r <= 0) continue;
+    const dx = p.x - o.x;
+    const dy = p.y - o.y;
+    const d = Math.hypot(dx, dy);
+    const min = o.r + raio;
+    if (d >= min) continue;
+    // Em cima do centro (acontece quando um monstro nasce ali): sai para baixo, que é para onde a tela abre.
+    if (d < 1e-4) { p.y = o.y + min; continue; }
+    p.x = o.x + (dx / d) * min;
+    p.y = o.y + (dy / d) * min;
+  }
+}
+
 export type ArenaState = {
   /** 'boss' = monstro de um chamado na Torre; 'hunt' = mapa de caça. */
   mode: 'boss' | 'hunt';
   /** Chão e enfeites: a arena cercada do chefe, o campo aberto da caça ou o salão da raid (T129). */
   scene: ArenaScene;
+  /** Enfeites espalhados pelo chão. Os que têm raio barram o herói e os monstros (T130). */
+  scenery: SceneryProp[];
   /** Raid: posição dos aliados (o monstro escolhe o mais perto entre eles e o herói). */
   allies?: Vec[];
   w: number;
@@ -483,6 +560,7 @@ export function createArena(opts: {
   return {
     mode: 'boss',
     scene: 'arena',
+    scenery: placeScenery('arena', ARENA.w, ARENA.h),
     w: ARENA.w,
     h: ARENA.h,
     t: 0,
@@ -1439,6 +1517,7 @@ export function createHunt(opts: Parameters<typeof createArena>[0] extends infer
     ...base,
     mode: 'hunt',
     scene: opts.scene ?? 'campo',
+    scenery: placeScenery(opts.scene ?? 'campo', HUNT_MAP.w, HUNT_MAP.h),
     w: HUNT_MAP.w,
     h: HUNT_MAP.h,
     enemies: [],
@@ -1695,6 +1774,11 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
     h.kb.x *= Math.max(0, 1 - 10 * dt);
     h.kb.y *= Math.max(0, 1 - 10 * dt);
   }
+  // Enfeites do cenário: coluna, caixa, pedra, pilar... O rolamento e o empurrão também respeitam, senão
+  // dá para atravessar a pedra rolando.
+  pushOutScenery(s, h, 0.4);
+  h.x = clamp(h.x, 0.4, s.w - 0.4);
+  h.y = clamp(h.y, 0.4, s.h - 0.4);
 
   // Mira
   const target = aimPoint(s, input);
@@ -1884,6 +1968,7 @@ export function step(s: ArenaState, input: ArenaInput, dt: number): ArenaEvent[]
         e.y += (e.y - o.y) * push;
       }
     }
+    pushOutScenery(s, e, e.r);
     e.x = clamp(e.x, e.r, s.w - e.r);
     e.y = clamp(e.y, e.r, s.h - e.r);
   }

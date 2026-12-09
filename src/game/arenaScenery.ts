@@ -31,7 +31,7 @@ import propRaidPilar from '../assets/ui/arena/prop_raid_pilar.png';
 import propRaidBraseiro from '../assets/ui/arena/prop_raid_braseiro.png';
 import propRaidEscombro from '../assets/ui/arena/prop_raid_escombro.png';
 import propRaidPedestal from '../assets/ui/arena/prop_raid_pedestal.png';
-import type { ArenaScene } from '../domain/arena';
+import { SCENE_PROP_KINDS, type ArenaScene } from '../domain/arena';
 
 const SRC = {
   muro: muroArt, muro_canto: muroCantoArt, muro_curto: muroCurtoArt,
@@ -59,12 +59,6 @@ export const FLOOR_OF: Record<ArenaScene, ScenePiece> = {
   arena: 'chao_arena', campo: 'chao_campo', raid: 'chao_raid',
 };
 
-/** Os enfeites soltos de cada cenário, na ordem em que são espalhados. */
-export const PROPS_OF: Record<ArenaScene, ScenePiece[]> = {
-  arena: ['prop_arena_coluna', 'prop_arena_caixa', 'prop_arena_ossos', 'prop_arena_braseiro'],
-  campo: ['prop_campo_arbusto', 'prop_campo_pedra', 'prop_campo_toco', 'prop_campo_cerca'],
-  raid: ['prop_raid_pilar', 'prop_raid_braseiro', 'prop_raid_escombro', 'prop_raid_pedestal'],
-};
 
 const images = new Map<ScenePiece, HTMLImageElement>();
 
@@ -83,7 +77,7 @@ export function piece(name: ScenePiece): HTMLImageElement | null {
  *  tem de esperar os enfeites também: feito antes, o chão fica pintado e sem nada em cima para sempre. */
 export function sceneReady(scene: ArenaScene): boolean {
   if (!piece(FLOOR_OF[scene])) return false;
-  for (const p of PROPS_OF[scene]) if (!piece(p)) return false;
+  for (const p of SCENE_PROP_KINDS[scene]) if (!piece(p as ScenePiece)) return false;
   return true;
 }
 

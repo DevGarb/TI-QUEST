@@ -18,7 +18,7 @@ import { CREATURE_IDS, creatureOfEnemy, creatureOfSummon, loadCreature, type Cre
 import type { WeaponId } from '../domain/types';
 import type { Rarity } from '../domain/weapons';
 import { SpellFx, type View } from './spellFx';
-import { FLOOR_OF, FLOOR_TILE, PROPS_OF, piece, sceneReady, sceneryReady, TORCH_FRAMES } from './arenaScenery';
+import { FLOOR_OF, FLOOR_TILE, piece, sceneReady, sceneryReady, TORCH_FRAMES, type ScenePiece } from './arenaScenery';
 
 export type Camera = { scale: number; ox: number; oy: number };
 
@@ -200,37 +200,23 @@ export class ArenaRenderer {
   }
 
   /**
-   * Espalha os enfeites do cenário pelas beiradas (sorteio de semente fixa, então o mapa sai igual toda vez).
-   * Eles ficam fora do miolo onde a luta acontece: estão no mesmo desenho do chão, logo o herói passa por cima
-   * deles, e no meio do mapa isso apareceria o tempo todo.
+   * Desenha os enfeites do cenário. Quem escolhe onde cada um fica é o motor (`placeScenery`, em
+   * `domain/arena.ts`), porque eles **barram o passo**: posição inventada aqui seria desenho num lugar e
+   * parede noutro. Eles entram no mesmo desenho do chão, então o herói passa por cima — por isso o motor só
+   * os põe nas beiradas.
    */
-  private scatterProps(g: CanvasRenderingContext2D, W: number, H: number, sc: number) {
-    const nomes = PROPS_OF[this.theme];
-    let seed = 20129;
-    const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
-    const postos: { x: number; y: number; r: number }[] = [];
-    const alvo = Math.round((W * H) / 24);
-    for (let n = 0, giro = 0; n < alvo && giro < alvo * 30; giro++) {
-      const img = piece(nomes[Math.floor(rnd() * nomes.length)]!);
+  private drawProps(g: CanvasRenderingContext2D, s: ArenaState, sc: number) {
+    for (const o of s.scenery) {
+      const img = piece(o.kind as ScenePiece);
       if (!img) continue;
       const pw = img.naturalWidth / 32;
       const ph = img.naturalHeight / 32;
-      const x = 0.4 + rnd() * (W - 0.8);
-      const y = 1 + rnd() * (H - 1.4);
-      // Miolo livre: é onde o herói e os monstros se encontram.
-      if (Math.abs(x - W / 2) < W * 0.27 && Math.abs(y - H / 2) < H * 0.27) continue;
-      // Nem em cima do portão, que fica no meio do muro de cima.
-      if (y < 1.6 && Math.abs(x - W / 2) < 2) continue;
-      const r = Math.max(pw, ph) * 0.6;
-      if (postos.some((q) => Math.hypot(q.x - x, q.y - y) < q.r + r)) continue;
-      postos.push({ x, y, r });
-      n++;
       // A base do desenho encosta no ponto: o que é alto (coluna, pilar) cresce para cima, como na tela.
-      g.drawImage(img, (x - pw / 2) * sc, (y - ph) * sc, pw * sc, ph * sc);
+      g.drawImage(img, (o.x - pw / 2) * sc, (o.y - ph) * sc, pw * sc, ph * sc);
     }
   }
 
-  private buildFloor() {
+  private buildFloor(s: ArenaState) {
     const sc = this.cam.scale;
     const W = this.mapW;
     const H = this.mapH;
@@ -241,7 +227,7 @@ export class ArenaRenderer {
     g.imageSmoothingEnabled = false;
     if (sceneReady(this.theme)) {
       this.tileFloor(g, piece(FLOOR_OF[this.theme])!, W, H, sc);
-      this.scatterProps(g, W, H, sc);
+      this.drawProps(g, s, sc);
       this.floor = c;
       this.floorArt = true;
       return;
@@ -352,7 +338,7 @@ export class ArenaRenderer {
       this.floor = null;
     }
     this.updateCamera(s);
-    if (!this.floor || (!this.floorArt && sceneReady(this.theme))) this.buildFloor();
+    if (!this.floor || (!this.floorArt && sceneReady(this.theme))) this.buildFloor(s);
     const sc = this.cam.scale;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.imageSmoothingEnabled = false;

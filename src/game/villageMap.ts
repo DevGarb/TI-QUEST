@@ -84,7 +84,7 @@ export type VillageMap = {
   mobArea: { x: number; y: number; w: number; h: number };
   props: Prop[];
   herds: Herd[];
-  /** Postes de lampião fora das portas (só visuais: não bloqueiam). */
+  /** Postes de lampião fora das portas. A casa de cada um bloqueia (T130). */
   lamps: Pos[];
 };
 
@@ -209,8 +209,12 @@ export function buildVillage(): VillageMap {
   prop('barrel', 45, 12);
   prop('crate', 45, 13);
   prop('well', 11, 15, 2, 2);
-  prop('bench', 30, 16);
-  prop('bench', 30, 18);
+  // Os dois bancos da beira da estrada ficam **afastados** da pista: o de cima estava em (30,16), em cima do
+  // caminho que desce da porta da Biblioteca até a estrada, que tem uma casa de largura — com ele ali o
+  // caminho ficava fechado e só dava para contornar pela grama. O de baixo acompanha, para a estrada não
+  // ficar espremida entre os dois.
+  prop('bench', 29, 15);
+  prop('bench', 29, 19);
   prop('planter', 12, 12, 1, 1, 0);
   prop('planter', 33, 11, 1, 1, 1);
   prop('crate', 8, 20);
@@ -228,6 +232,11 @@ export function buildVillage(): VillageMap {
     { x: 7, y: 16 }, { x: 14, y: 16 }, { x: 31, y: 16 }, { x: 44, y: 16 },
     { x: 20, y: 10 }, { x: 20, y: 23 }, { x: 20, y: 29 },
   ];
+
+  // O poste é um objeto de verdade: a casa dele bloqueia, como a de um barril. Antes eram só desenho e o
+  // herói atravessava o poste no meio da rua. Nenhum deles está em cima de caminho (todos ficam na grama,
+  // ao lado da pista), então nada fica sem passagem.
+  for (const l of lamps) set(l.x, l.y, TILE.PROP);
 
   /* ─────────── Arvoredo e pedras no gramado que sobrou ─────────── */
   // Nada encosta em rua, porta, praça, poste, colega ou área de monstro: o bosque só preenche o vazio.
