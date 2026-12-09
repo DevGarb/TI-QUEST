@@ -72,12 +72,16 @@ def fundo_magenta(rgb):
                 q.append((y, x))
     while q:
         y, x = q.popleft()
-        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        # Oito direcoes: a sombra magenta embaixo da peca encosta no fundo so pela diagonal.
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
             ny, nx = y + dy, x + dx
             if 0 <= ny < h and 0 <= nx < w and rosa[ny, nx] and not bg[ny, nx]:
                 bg[ny, nx] = True
                 q.append((ny, nx))
-    return bg
+    # Buracos: magenta preso dentro da peca (vao entre as tabuas do banco, miolo da placa, embaixo do toldo).
+    # So o magenta puro entra, para nao comer uma flor rosa, que tem verde demais para passar aqui.
+    puro = (r > 200) & (b > 200) & (g < 80)
+    return bg | puro
 
 
 def main():

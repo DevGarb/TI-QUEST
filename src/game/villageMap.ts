@@ -197,8 +197,6 @@ export function buildVillage(): VillageMap {
   };
 
   // Vida nas ruas: feira na praça, barris e caixotes nas portas, bancos, canteiros e placas
-  prop('stall', 25, 14, 2, 1, 0);
-  prop('stall', 27, 20, 2, 1, 1);
   prop('bench', 16, 19);
   prop('bench', 19, 19);
   prop('barrel', 14, 9);
