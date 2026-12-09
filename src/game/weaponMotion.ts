@@ -22,8 +22,10 @@ export type AttackMotion = {
 };
 
 export const ATTACK_MOTION: Record<WeaponId, AttackMotion> = {
-  // Corte de baixo para cima com o rastro da própria espada (quadros 3–5).
-  espada_escudo: { anim: 'slash', seq: [0, 1, 2, 3, 4, 5], contact: 4 },
+  // Corte de baixo para cima com o rastro da própria espada (quadros 3–5), e **volta à guarda** no fim (quadro 0).
+  // Sem esse último quadro o acompanhamento inteiro caía no 5, que é o desenho do rastro: a meia-lua ficava parada
+  // na tela por uns 150 ms, como se tivesse travado. O contato continua no índice 4, no mesmo instante de antes.
+  espada_escudo: { anim: 'slash', seq: [0, 1, 2, 3, 4, 5, 0], contact: 4 },
   // Ergue por cima da cabeça e esmaga à frente (como a ferramenta martelo do LPC).
   maca_escudo: { anim: 'slash', seq: [5, 5, 4, 1, 0, 0], contact: 4 },
   martelo: { anim: 'slash', seq: [5, 5, 4, 4, 1, 0, 0, 0], contact: 5 },
