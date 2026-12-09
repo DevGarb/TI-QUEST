@@ -1630,6 +1630,46 @@
   "urls": []
  },
  {
+  "file": "ui/retratos_npc",
+  "authors": [
+   "Time TI QUEST (arte gerada com ChatGPT)"
+  ],
+  "licenses": [
+   "Arte do projeto"
+  ],
+  "urls": []
+ },
+ {
+  "file": "ui/arena/chao e enfeites",
+  "authors": [
+   "Time TI QUEST (arte gerada com ChatGPT)"
+  ],
+  "licenses": [
+   "Arte do projeto"
+  ],
+  "urls": []
+ },
+ {
+  "file": "ui/predios/telha, parede, porta e masmorra de cada lugar",
+  "authors": [
+   "Time TI QUEST (arte gerada com ChatGPT)"
+  ],
+  "licenses": [
+   "Arte do projeto"
+  ],
+  "urls": []
+ },
+ {
+  "file": "ui/interiores (cenario de fundo das janelas)",
+  "authors": [
+   "Time TI QUEST (arte gerada com ChatGPT)"
+  ],
+  "licenses": [
+   "Arte do projeto"
+  ],
+  "urls": []
+ },
+ {
   "file": "items/moedas",
   "authors": [
    "Time TI QUEST (arte gerada com ChatGPT)"

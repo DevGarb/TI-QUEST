@@ -157,6 +157,68 @@ das janelas (`gpt_panel`), título, botões (normal/cursor/pressionado), placas 
 ícones de habilidade (`ui/powers`, 40×40) e a capa da tela inicial. Crédito: "Time TI QUEST (arte gerada com
 ChatGPT)". Os scripts antigos (`build_wood_ui.py`, `build_power_icons.py`) ficam como reserva.
 
+### Chão e enfeites dos cenários de combate (T129)
+São três cenários: `arena` (o chefe de um chamado, na Torre), `campo` (a caça diária e o Campo dos Chamados)
+e `raid`. O `ArenaState.scene` diz qual, e ele só muda o desenho — a regra do combate continua no `mode`.
+
+Cada cenário tem uma textura de chão de 128×128 (= 4 por 4 casas, porque uma casa vale 32 px de arte) e quatro
+enfeites soltos, todos do ChatGPT, importados por `tools/import_arena_cenarios.py`:
+
+```bash
+python -I tools/import_arena_cenarios.py tools/art_src/gpt src/assets/ui
+```
+
+As texturas de chão **não** têm fundo verde: elas preenchem a imagem inteira, então não passam pelo recorte do
+`import_gpt_art.py`, só pela mediana por bloco. Os enfeites vêm numa grade 4×3 de fundo verde como qualquer folha.
+
+Duas coisas a lembrar ao pedir uma textura nova:
+- **Nada de traço grande atravessando** (trilha, estrada, rachadura comprida). O `arenaRenderer` repete a textura
+  espelhando as cópias vizinhas, que é o que faz a emenda sumir; com um traço grande dentro, o espelho vira um
+  losango gigante que se repete pelo mapa todo. Só variação miúda e bem distribuída.
+- Os enfeites ficam **nas beiradas**: eles entram no mesmo desenho do chão, então o herói passa por cima deles, e
+  no miolo isso apareceria a luta inteira.
+
+Para ver os três lado a lado: `tools/preview/preview-cenarios.html` (com o `npm run dev` rodando).
+
+## Telha, parede e porta de cada lugar (T131)
+
+Cada prédio da vila tem a arte dele: `src/assets/ui/predios/telha_<lugar>.png`, `parede_<lugar>.png` e
+`porta_<lugar>.png`, 32x32, para taverna, academia, biblioteca, torre, ferreiro e botica. O `hdArt` usa a do lugar
+quando existe e cai na cor/estilo antigo quando não existe, então dá para trocar uma de cada vez.
+
+As folhas vêm do ChatGPT em grade de 3 colunas por 2 linhas, fundo verde chroma só separando as células, e entram com:
+
+```bash
+python -I tools/import_predios.py tools/art_src/gpt src/assets/ui/predios telhados telha
+python -I tools/import_predios.py tools/art_src/gpt src/assets/ui/predios paredes parede
+python -I tools/import_predios.py tools/art_src/gpt src/assets/ui/predios portas porta
+```
+
+**Telha e parede são ladrilho**: o importador corta o quadrado central da célula (a grade nunca sai quadrada, e
+esticar entorta a fileira de telha quando repete) e costura as bordas opostas. Sem a costura aparece uma linha a
+cada 32 px na parede, que é o tamanho de uma casa na tela. **A porta não é ladrilho** — ela aparece uma vez na
+fachada, inteira —, então sai sem costura e com a peça toda; por isso o importador trata o prefixo `porta` à parte.
+
+A entrada da masmorra é peça única (`tools/import_masmorra.py`, sai em `predios/masmorra.png`, 64x58) e vai num
+plano na frente do rochedo, com material **básico**: a luz dos archotes e o brilho azul já estão pintados, e com
+material iluminado a face virada para o sul ficava preta.
+
+## Cenário de fundo de cada janela (T132)
+
+`src/assets/ui/interiores/<cena>.png`, 256 px de largura, deitado. O `World.tsx` põe a cena atrás do conteúdo da
+janela e escurece o meio, que é onde o texto cai. Quem não tem cena fica na madeira de sempre.
+
+As folhas vêm do ChatGPT em grade, fundo verde chroma só separando as células, e entram com os nomes na ordem de
+leitura:
+
+```bash
+python -I tools/import_interiores.py tools/art_src/gpt src/assets/ui/interiores interiores     loja grimorio missoes ferreiro academia torre
+python -I tools/import_interiores.py tools/art_src/gpt src/assets/ui/interiores interiores2     arena masmorra inventario estudo
+```
+
+Ao pedir, deixe claro que **o miolo da cena tem de ficar calmo** — móveis e objetos nas laterais, no alto e
+embaixo. É por cima do meio que entram título, texto e botões.
+
 ### Fluidez (T83)
 - **Interpolação**: o motor anda a 60 passos/s; o desenho põe cada personagem e projétil entre o passo anterior e o
   atual (`src/game/interp.ts`), então o movimento fica liso em qualquer tela.

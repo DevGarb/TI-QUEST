@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { Award, Backpack, BookOpen, Coins, Dumbbell, GitBranch, Hammer, Compass, Network, ScrollText, Swords, User } from 'lucide-react';
 import GameClock from '../components/GameClock';
 import PxIcon from '../components/PxIcon';
+import NpcPortrait from '../components/NpcPortrait';
 import { useGame, heroLevel } from '../store/gameStore';
 import { useActiveCharacter, useCharacterProgress } from '../store/selectors';
 import { CLASSES } from '../domain/classes';
@@ -43,7 +44,8 @@ import TouchPad from '../components/TouchPad';
 import { sound } from '../game/audio';
 import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponStats } from '../domain/weapons';
 import { PlayerQuestActions, lastGmNote } from '../components/quests';
-import MonsterFace from '../components/MonsterFace';
+import MonsterFace, { type FaceId } from '../components/MonsterFace';
+import type { Appearance } from '../domain/appearance';
 import { OPEN, PLAYER_TURN, isOverdue } from '../domain/missions';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
@@ -52,7 +54,12 @@ const ArenaScreen = lazy(() => import('./Arena'));
 const ExamScreen = lazy(() => import('./ExamScreen'));
 
 type PanelId = 'ficha' | 'missoes' | 'grimorio' | 'skills' | 'torre' | 'academia' | 'creditos' | 'arena' | 'masmorra' | 'loja' | 'ferreiro' | 'atributos' | 'arvore' | 'inventario';
-type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }> };
+type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: string; primary?: boolean; run: () => void }>;
+  /**
+   * Quem fala, para o retrato ao lado do texto. `art` é o desenho em `assets/ui/retratos_npc` (o lugar, no dono;
+   * a classe, no colega) e `look` é a reserva recortada da folha LPC; `face` é monstro de chamado.
+   */
+  art?: string; look?: Appearance; face?: FaceId };
 /** hunt = mapa aberto; field = Campo dos Chamados (os chamados prontos do herói, todos juntos). */
 type BattleSetup = { questId: string; practice: boolean; hunt?: boolean; field?: boolean; raid?: RaidInfo };
 
@@ -237,6 +244,8 @@ function WorldScreen() {
         if (dono) {
           setDialog({
             speaker: dono.name,
+            art: dono.place,
+            look: dono.look,
             // A apresentação é sempre a mesma; o que muda é a dica no fim, tirada do estado do herói.
             lines: [...dono.lines, ...tipsFor(dono, villageState)],
             // Fecha a fala junto: senão a caixa fica atrás do painel e reaparece quando ele fecha.
@@ -249,6 +258,8 @@ function WorldScreen() {
         const lvl = heroLevel(ledger, publicLevels, c.id);
         setDialog({
           speaker: c.employeeDisplayName,
+          art: c.classId,
+          look: lookOf(c, gearState),
           lines: [
             `Saudações! Sou ${c.employeeDisplayName}, ${CLASSES[c.classId].name}, nível ${lvl}.`,
             c.title ? `Na guilda me chamam de “${c.title}”.` : 'Ainda não conquistei um título nesta temporada.',
@@ -266,6 +277,7 @@ function WorldScreen() {
         if (st === 'pronto') {
           setDialog({
             speaker: diff === 'BOSS' ? 'Chefe à vista!' : 'Um chamado seu virou monstro',
+            face: a.id,
             lines: [
               `${a.name} nasceu do chamado “${q.title}”, fechado com ${pts}.`,
               `Derrote-o para ganhar +${ticketXpValue(q)} XP. ${DIFFICULTY[diff]}${diff === 'BOSS' ? ': chamados de 8 pontos ou mais viram chefes' : ''}.`,
@@ -279,6 +291,7 @@ function WorldScreen() {
         } else {
           setDialog({
             speaker: 'Monstro adormecido',
+            face: a.id,
             lines: [
               `${a.name} é o chamado “${q.title}” (${pts}), ainda em andamento.`,
               `Quando ele for fechado e pontuado, o monstro acorda e vale +${ticketXpValue(q)} XP. Por enquanto, dá para treinar contra ele.`,
@@ -288,7 +301,7 @@ function WorldScreen() {
         }
       }
     },
-    [characters, ledger, publicLevels, quests, startBattle, active.id, openField, villageState],
+    [characters, ledger, publicLevels, quests, startBattle, active.id, openField, villageState, gearState],
   );
   useEffect(() => gameBus.on('interact', onInteract), [onInteract]);
 
@@ -311,9 +324,11 @@ function WorldScreen() {
   // Atalhos de teclado.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement;
+      // O alvo nem sempre é um elemento: tecla disparada sobre o `window` (ou por script) chega com `target` sem
+      // `closest`, e aí o atalho inteiro morria com TypeError.
+      const el = e.target instanceof Element ? e.target : null;
       if (battle || exam) return;
-      if (el.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (el?.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (e.key === 'Escape') {
         if (dialog) setDialog(null);
         else if (panel) setPanel(null);
@@ -452,7 +467,7 @@ function WorldScreen() {
         ) : null;
       })()}
       {panel && (
-        <PanelWindow title={PANEL_TITLES[panel]} onClose={() => setPanel(null)} wide={panel === 'grimorio' || panel === 'ficha' || panel === 'academia' || panel === 'inventario' || panel === 'arvore'}>
+        <PanelWindow title={PANEL_TITLES[panel]} panel={panel} onClose={() => setPanel(null)} wide={panel === 'grimorio' || panel === 'ficha' || panel === 'academia' || panel === 'inventario' || panel === 'arvore'}>
           <PanelContent id={panel} characterId={active.id} mobs={mobs} onOpen={(id) => setPanel(id)} onFight={(id) => startBattle(id, false)} onExam={(id) => { setPanel(null); setExam(id); }} onHunt={() => { setPanel(null); setBattle({ questId: '', practice: false, hunt: true }); }} onField={openField} />
         </PanelWindow>
       )}
@@ -510,7 +525,21 @@ const PANEL_TITLES: Record<PanelId, string> = {
   atributos: 'Atributos de Combate',
 };
 
-function PanelWindow({ title, onClose, wide, children }: { title: string; onClose: () => void; wide?: boolean; children: ReactNode }) {
+/**
+ * Interior de cada lugar, atrás do conteúdo da janela (T132). Todas as janelas eram a mesma tábua, então Botica e
+ * Grimório tinham exatamente a mesma cara; agora cada uma abre no cômodo dela. Quem não tem cena fica na madeira.
+ */
+const INTERIOR_ART = import.meta.glob<string>('../assets/ui/interiores/*.png', { eager: true, query: '?url', import: 'default' });
+/** Ficha, atributos, skills, árvore e créditos não são um lugar da vila: todos abrem na mesma sala de estudos. */
+const CENA_DO_PAINEL: Record<PanelId, string> = {
+  loja: 'loja', grimorio: 'grimorio', missoes: 'missoes', ferreiro: 'ferreiro', academia: 'academia',
+  torre: 'torre', arena: 'arena', masmorra: 'masmorra', inventario: 'inventario',
+  ficha: 'estudo', atributos: 'estudo', skills: 'estudo', arvore: 'estudo', creditos: 'estudo',
+};
+const INTERIOR = (id: PanelId): string | undefined => INTERIOR_ART[`../assets/ui/interiores/${CENA_DO_PAINEL[id]}.png`];
+
+function PanelWindow({ title, panel, onClose, wide, children }: { title: string; panel: PanelId; onClose: () => void; wide?: boolean; children: ReactNode }) {
+  const cena = INTERIOR(panel);
   return (
     <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/55 p-3 sm:p-6" onClick={onClose}>
       <section
@@ -518,8 +547,22 @@ function PanelWindow({ title, onClose, wide, children }: { title: string; onClos
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className={`hud-frame flex max-h-full w-full flex-col ${wide ? 'max-w-6xl' : 'max-w-2xl'}`}
+        className={`hud-frame relative flex max-h-full w-full flex-col ${wide ? 'max-w-6xl' : 'max-w-2xl'}`}
       >
+        {cena && (
+          // `inset-0` aqui é o miolo, não a moldura: absolute mede pelo padding box, então a madeira com ferragens
+          // continua inteira por cima. O escuro é mais forte no meio, que é onde o texto cai.
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 -z-10"
+            style={{
+              backgroundImage: `radial-gradient(ellipse at center, rgba(10,8,6,0.88) 26%, rgba(10,8,6,0.55) 100%), url(${cena})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              imageRendering: 'pixelated',
+            }}
+          />
+        )}
         <header className="px-title -mx-2 -mt-2 flex items-center justify-between gap-3">
           <h2 className="font-gothic text-2xl leading-none text-[#ffd36b] [text-shadow:0_2px_0_#000] sm:text-3xl">{title}</h2>
           <button onClick={onClose} className="px-btn grid h-8 w-8 place-items-center !px-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt" aria-label="Fechar (Esc)">
@@ -831,30 +874,35 @@ function ShopPanel({ characterId }: { characterId: string }) {
     <div className="space-y-4">
       <p className="text-[17px] text-parchment/85">Poções para a arena. Moedas caem dos monstros dos chamados. Tudo aqui é do jogo: não vira XP nem avaliação.</p>
       <p className="flex items-center gap-2 font-tome text-lg text-[#ffd36b]"><PxIcon name="moedas" className="h-6 w-6" /> {wallet.gold} moedas</p>
-      <ul className="space-y-2">
+      {/* Os frascos ficam em cima da tábua, como na prateleira que está desenhada atrás: a lista de placas soltas
+          flutuava por cima da Botica sem ter nada a ver com ela (T132). */}
+      <div>
+        <ul className="grid grid-cols-3 items-end gap-2">
+          {ITEM_LIST.map((it) => (
+            <li key={it.id} className="flex min-w-0 flex-col items-center gap-1 text-center">
+              <ItemIcon item={it.id} size={56} />
+              <p className="font-tome text-sm font-bold leading-tight text-parchment">{it.name}</p>
+              <p className="font-fell text-xs text-parchment/60">na bolsa: {wallet.items[it.id]}</p>
+              <button
+                onClick={() => {
+                  const ok = buyItem(characterId, it.id);
+                  if (ok) sound.play('coin', { vol: 0.6 });
+                  setMsg(ok ? `Comprou ${it.name}.` : 'Moedas insuficientes.');
+                }}
+                disabled={wallet.gold < it.price}
+                className="px-btn flex items-center gap-1 font-tome text-xs disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt"
+              >
+                <PxIcon name="moeda" className="h-4 w-4" /> {it.price}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {/* Tábua da prateleira: madeira escura com o topo batido pela luz, e sombra para os frascos pousarem nela. */}
+        <div aria-hidden className="mt-1 h-3 rounded-[2px] border-b-[5px] border-[#2e1d0f] bg-[#6b4a28] shadow-[0_8px_12px_rgba(0,0,0,0.55)]" style={{ boxShadow: 'inset 0 2px 0 #8d6639, 0 8px 12px rgba(0,0,0,0.55)' }} />
+      </div>
+      <ul className="space-y-1">
         {ITEM_LIST.map((it) => (
-          <li key={it.id} className="px-card flex items-center justify-between gap-3 p-1">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-gilt/40 bg-black/30">
-                <ItemIcon item={it.id} size={32} />
-              </span>
-              <div className="min-w-0">
-                <p className="font-tome text-sm font-bold text-parchment">{it.name} <span className="font-fell text-xs text-parchment/60">· na bolsa: {wallet.items[it.id]}</span></p>
-                <p className="text-sm text-parchment/70">{it.effect} Atalho na arena: {it.key}.</p>
-              </div>
-            </div>
-            <button
-              onClick={() => {
-                const ok = buyItem(characterId, it.id);
-                if (ok) sound.play('coin', { vol: 0.6 });
-                setMsg(ok ? `Comprou ${it.name}.` : 'Moedas insuficientes.');
-              }}
-              disabled={wallet.gold < it.price}
-              className="flex shrink-0 items-center gap-1 rounded border border-gilt/60 px-2.5 py-1 font-tome text-xs text-gilt hover:bg-white/10 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt"
-            >
-              <PxIcon name="moeda" className="h-4 w-4" /> {it.price}
-            </button>
-          </li>
+          <li key={it.id} className="font-fell text-sm text-parchment/70"><span className="text-parchment/90">{it.name}:</span> {it.effect} Atalho na arena: {it.key}.</li>
         ))}
       </ul>
       {msg && <p className="text-sm text-[#8affc1]" aria-live="polite">{msg}</p>}
@@ -929,9 +977,26 @@ function DialogBox({ dialog, onClose }: { dialog: Dialog; onClose: () => void })
   return (
     <div className="absolute inset-x-0 bottom-0 z-20 flex justify-center p-3 sm:p-6" style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }}>
       <div role="dialog" aria-label={dialog.speaker} className="hud-frame w-full max-w-3xl px-6 py-4">
-        <p className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">{dialog.speaker}</p>
-        <div className="mt-2 space-y-1 text-[17px] leading-relaxed text-parchment">
-          {dialog.lines.map((l) => <p key={l}>{l}</p>)}
+        {/*
+          Retrato grande na esquerda, com o nome em placa logo abaixo, e a fala ocupando o resto da largura.
+          O retrato pequeno ao lado do texto não lia: em 80 px o rosto desenhado vira mancha.
+        */}
+        <div className="flex gap-4">
+          <div className="hidden shrink-0 flex-col items-center gap-2 sm:flex">
+            <div className="px-slot p-0 leading-[0]">
+              {dialog.look
+                ? <NpcPortrait appearance={dialog.look} art={dialog.art} label={dialog.speaker} className="h-32 w-32 md:h-40 md:w-40" bare />
+                : dialog.face && <MonsterFace id={dialog.face} label={dialog.speaker} className="h-32 w-32 md:h-40 md:w-40" bare />}
+            </div>
+            <p className="px-card w-full px-2 py-1 text-center font-tome text-sm uppercase tracking-wider text-gilt">{dialog.speaker}</p>
+          </div>
+          <div className="min-w-0 flex-1">
+            {/* No celular o retrato não cabe ao lado da fala: fica só o nome, como era antes. */}
+            <p className="font-tome text-sm font-bold uppercase tracking-widest text-gilt sm:hidden">{dialog.speaker}</p>
+            <div className="space-y-1 text-[17px] leading-relaxed text-parchment max-sm:mt-2">
+              {dialog.lines.map((l) => <p key={l}>{l}</p>)}
+            </div>
+          </div>
         </div>
         <div className="mt-3 flex flex-wrap justify-end gap-2">
           {dialog.actions?.map((a) => (
@@ -973,7 +1038,7 @@ function PowerBar({ classId, level }: { classId: Parameters<typeof powersOf>[0];
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      if (e.target instanceof Element && e.target.closest('input, textarea, select')) return;
       const n = Number(e.key);
       if (n >= 1 && n <= powers.length) cast(powers[n - 1]!);
     };

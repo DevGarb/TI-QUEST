@@ -76,7 +76,7 @@ export const SHOPKEEPERS: Shopkeeper[] = [
     name: 'Brida',
     role: 'taverneira da guilda',
     classId: 'paladino_suporte',
-    look: look('paladino_suporte', { body: 'female', hair: 'bob', hairColor: 'ginger', beard: false, outfitColor: 'maroon', cape: null }),
+    look: look('paladino_suporte', { body: 'female', skin: 'light', hair: 'long', hairColor: 'ginger', beard: false, outfitColor: 'maroon', cape: null }),
     enter: 'Ver o quadro de chamados',
     lines: [
       'Senta aí. Sou a Brida, taverneira da guilda — e quem anota chamado que chega fora do horário.',
@@ -104,7 +104,7 @@ export const SHOPKEEPERS: Shopkeeper[] = [
     name: 'Mestre Aurélio',
     role: 'reitor da Academia Arcana',
     classId: 'oraculo_ia',
-    look: look('oraculo_ia', { hair: 'plain', hairColor: 'white', beard: true, outfitColor: 'navy', cape: 'navy' }),
+    look: look('oraculo_ia', { skin: 'light', hair: 'long', hairColor: 'white', beard: true, outfitColor: 'navy', cape: 'navy' }),
     enter: 'Entrar na Academia',
     lines: [
       'Bem-vindo à Academia Arcana. Aurélio, reitor, e já fui estagiário como você.',
@@ -127,7 +127,7 @@ export const SHOPKEEPERS: Shopkeeper[] = [
     name: 'Edwiges',
     role: 'bibliotecária',
     classId: 'arquimago',
-    look: look('arquimago', { hair: 'bob', hairColor: 'gray', hat: null, glasses: true, outfitColor: 'blue' }),
+    look: look('arquimago', { hair: 'messy1', hairColor: 'gray', hat: null, glasses: true, outfitColor: 'blue' }),
     enter: 'Abrir o Grimório',
     lines: [
       'Silêncio, por favor. Edwiges, bibliotecária desta casa há mais tempo do que o sistema guarda registro.',
@@ -175,7 +175,7 @@ export const SHOPKEEPERS: Shopkeeper[] = [
     name: 'Gorm',
     role: 'vigia da Masmorra',
     classId: 'guardiao_firewall',
-    look: look('guardiao_firewall', { skin: 'brown', beard: true, hair: 'messy1', hairColor: 'gray', cape: 'charcoal', outfitColor: 'charcoal' }),
+    look: look('guardiao_firewall', { skin: 'brown', beard: true, hair: 'messy1', hairColor: 'gray', cape: 'charcoal', outfitColor: 'gray' }),
     enter: 'Descer à Masmorra',
     lines: [
       'Para aí. Gorm, vigia desta entrada — lá embaixo é a Masmorra dos Incidentes.',
@@ -225,7 +225,7 @@ export const SHOPKEEPERS: Shopkeeper[] = [
     name: 'Osmar',
     role: 'ferreiro da guilda',
     classId: 'ferreiro_codigo',
-    look: look('ferreiro_codigo', { beard: true, hairColor: 'black', outfitColor: 'charcoal', glasses: false }),
+    look: look('ferreiro_codigo', { beard: true, hair: 'messy1', hairColor: 'black', outfitColor: 'charcoal', glasses: false }),
     enter: 'Entrar na Forja',
     lines: [
       'Cuidado com a bigorna. Osmar, ferreiro — eu forjo, eu vendo, e eu não visto ninguém.',

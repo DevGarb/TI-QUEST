@@ -12,6 +12,9 @@ export const LPC_W = LPC_COLS * LPC_FRAME;
 export const LPC_H = LPC_ROWS * LPC_FRAME;
 
 const FILES = import.meta.glob<string>('../assets/lpc/*.png', { eager: true, query: '?url', import: 'default' });
+/** Folhas prontas (T124): desenho fechado, no lugar das camadas. Chave sem pasta e sem `.png`. */
+const FOLHAS = new Map(Object.entries(import.meta.glob<string>('../assets/lpc/folhas/*.png', { eager: true, query: '?url', import: 'default' }))
+  .map(([path, url]) => [path.split('/').pop()!.replace('.png', ''), url]));
 const URLS = new Map(Object.entries(FILES).map(([path, url]) => [path.split('/').pop()!.replace('.png', ''), url]));
 const PALETTES = palettes as Record<string, { base: string; colors: Record<string, string[]> }>;
 
@@ -38,6 +41,25 @@ export function composeSheet(appearance: Appearance): Promise<HTMLCanvasElement>
   const key = appearanceKey(appearance);
   let p = sheets.get(key);
   if (!p) {
+    // Folha pronta: não há o que montar, o desenho já vem fechado. Entra pelo mesmo cache.
+    const pronta = appearance.sheet ? FOLHAS.get(appearance.sheet) : undefined;
+    if (pronta) {
+      p = (async () => {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const i = new Image();
+          i.onload = () => resolve(i);
+          i.onerror = () => reject(new Error(`Falha ao carregar a folha ${appearance.sheet}`));
+          i.src = pronta;
+        });
+        const out = document.createElement('canvas');
+        out.width = LPC_W;
+        out.height = LPC_H;
+        out.getContext('2d')!.drawImage(img, 0, 0);
+        return out;
+      })();
+      sheets.set(key, p);
+      return p;
+    }
     p = (async () => {
       const layers = resolveLayers(appearance);
       const imgs = await Promise.all(layers.map((l) => loadImage(l.file)));

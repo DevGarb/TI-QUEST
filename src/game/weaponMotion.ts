@@ -15,21 +15,40 @@ import type { LpcAnim } from './lpcComposer';
 export type AttackMotion = {
   /** Animação LPC do corpo (e da arma). */
   anim: LpcAnim;
-  /** Ordem dos quadros da animação. Maça e martelo tocam o golpe ao contrário: erguem e esmagam. */
+  /** Ordem dos quadros da animação. O martelo toca o golpe ao contrário, porque a folha dele é de ferramenta. */
   seq: number[];
   /** Posição, em `seq`, do quadro em que a arma encosta. */
   contact: number;
 };
 
 export const ATTACK_MOTION: Record<WeaponId, AttackMotion> = {
-  // Corte de baixo para cima com o rastro da própria espada (quadros 3–5).
-  espada_escudo: { anim: 'slash', seq: [0, 1, 2, 3, 4, 5], contact: 4 },
-  // Ergue por cima da cabeça e esmaga à frente (como a ferramenta martelo do LPC).
-  maca_escudo: { anim: 'slash', seq: [5, 5, 4, 1, 0, 0], contact: 4 },
-  martelo: { anim: 'slash', seq: [5, 5, 4, 4, 1, 0, 0, 0], contact: 5 },
+  // Corte de baixo para cima com o rastro da própria espada (quadros 3–5), e **volta à guarda** no fim (quadro 0).
+  // Sem esse último quadro o acompanhamento inteiro caía no 5, que é o desenho do rastro: a meia-lua ficava parada
+  // na tela por uns 150 ms, como se tivesse travado. O contato continua no índice 4, no mesmo instante de antes.
+  espada_escudo: { anim: 'slash', seq: [0, 1, 2, 3, 4, 5, 0], contact: 4 },
+  // Ergue por cima do ombro e esmaga à frente, com o rastro no quadro 4. A maça tocava ao contrário, como o
+  // martelo, e isso só fazia sentido para a folha de ferramenta do martelo: aqui a folha tem os 6 quadros
+  // desenhados, e os 2 e 3 (a maça descendo) ficavam de fora. Pior, o contato caía no quadro 0, que é a guarda —
+  // a pancada acertava com a maça em descanso, o rastro piscava 25 ms antes dela, e o resto do golpe eram 320 ms
+  // parados na guarda. O quadro do impacto vem **dobrado**: a maça é pesada e fica 135 ms na pancada, enquanto a
+  // espada já saiu de lá em 85 ms.
+  maca_escudo: { anim: 'slash', seq: [0, 1, 2, 3, 4, 4, 5, 0], contact: 4 },
+  // Os quadros 2 e 3 do martelo **não existem** na folha do LPC (a ferramenta só foi desenhada nos quadros
+  // 0, 1, 4 e 5), então a ordem anda por 5 → 4 → 1 → 0. Dois defeitos saíram daqui:
+  // 1. o quadro 1, o único com o rastro da pancada, tinha uma vaga só no preparo e o `windup` pesado (2.1) a
+  //    espremia em ~17 ms — na prática o martelo pulava de erguido para o chão sem desenhar o golpe. Agora são
+  //    duas vagas (~37 ms, uns dois quadros a 60 fps);
+  // 2. o acompanhamento era três cópias do quadro 0, o martelo no chão, e a pancada ficava congelada. Agora ele
+  //    **volta a erguer** (4, 5), a mesma pose em que o golpe começa, então o próximo ataque não dá salto.
+  // O contato continua no índice 5, no mesmo instante de antes.
+  martelo: { anim: 'slash', seq: [5, 5, 4, 1, 1, 0, 0, 4, 5], contact: 5 },
   lanca: { anim: 'thrust', seq: [0, 1, 2, 3, 4, 5, 6, 7], contact: 4 },
-  // A besta mira, dispara (o virote some no quadro 6) e baixa.
-  besta: { anim: 'thrust', seq: [1, 2, 3, 4, 5, 6, 7], contact: 5 },
+  // A besta mira, dispara (o virote some no quadro 6, e é aí que o motor solta o de verdade) e **recarrega**:
+  // baixa (7, 0) e volta armada (1). A ordem antiga gastava cinco vagas nos 120 ms do preparo, e como a besta
+  // sobe sem peso (`windup` 0.5, em `animStyle`) as duas primeiras duravam 5 ms e 15 ms — ninguém via a besta
+  // subir. Depois o disparo ficava 330 ms parado em dois quadros. Agora a mira vem dobrada (duas vagas no mesmo
+  // quadro 3, 30 ms), nenhum quadro dura menos que isso, e os 330 ms do fim são a recarga, uns 82 ms por quadro.
+  besta: { anim: 'thrust', seq: [3, 3, 4, 5, 6, 7, 0, 1], contact: 4 },
   // O arco puxa a corda até o quadro 8 e solta no 9.
   arco_longo: { anim: 'shoot', seq: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], contact: 9 },
   // Cajados: as duas mãos apontam o cajado para o alvo, a magia sai da ponta e o cajado volta (sem pular para a

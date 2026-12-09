@@ -8,16 +8,19 @@ const FILES = import.meta.glob<string>('../assets/ui/retratos/*.png', { eager: t
 
 export type FaceId = MonsterArchetypeId | 'golem' | 'espirito';
 
-export default function MonsterFace({ id, className = 'h-11 w-11', label }: { id: FaceId; className?: string; label?: string }) {
+export default function MonsterFace({ id, className = 'h-11 w-11', label, bare }: { id: FaceId; className?: string; label?: string; bare?: boolean }) {
   const src = FILES[`../assets/ui/retratos/${id}.png`];
   if (!src) return null;
+  // `bare`: quem chama já pôs o retrato dentro de uma moldura (a placa `.px-slot` da caixa de fala).
+  const moldura = bare ? 'shrink-0 object-contain [image-rendering:pixelated]'
+    : 'shrink-0 rounded-sm bg-black/35 object-contain ring-1 ring-gilt/40 [image-rendering:pixelated]';
   return (
     <img
       src={src}
       alt={label ?? ''}
       aria-hidden={label ? undefined : true}
       draggable={false}
-      className={`${className} shrink-0 rounded-sm bg-black/35 object-contain ring-1 ring-gilt/40 [image-rendering:pixelated]`}
+      className={`${className} ${moldura}`}
     />
   );
 }

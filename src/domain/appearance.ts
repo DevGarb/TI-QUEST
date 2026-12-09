@@ -27,6 +27,12 @@ export type Appearance = {
   glasses: boolean;
   /** Equipamentos vestidos (elmo, armadura, amuleto, anel), desenhados por cima da roupa. Vem do Ferreiro, não da criação. */
   gear?: Partial<Record<GearSlot, GearId>>;
+  /**
+   * Folha pronta, em `src/assets/lpc/folhas` e sem a extensão (experimento da T124): um desenho só, no lugar das
+   * camadas LPC. Quem tem isso ignora pele, cabelo, roupa e equipamento — o desenho já vem fechado. Campo
+   * opcional e sem padrão: herói salvo sem ele continua montado por camadas, como sempre.
+   */
+  sheet?: string;
 };
 
 /** Ordem de desenho de cada espaço de equipamento (entre as camadas LPC do herói). */
@@ -77,12 +83,12 @@ export const CLASS_LOOK: Record<ClassId, Appearance> = {
   arquimago: { body: 'female', skin: 'light', eyes: 'brown', hair: 'long', hairColor: 'dark_brown', beard: false, outfit: 'robe', outfitColor: 'purple', legsColor: 'black', feet: 'shoes', feetColor: 'black', cape: null, hat: 'purple', glasses: false },
   guardiao_firewall: { body: 'male', skin: 'taupe', eyes: 'gray', hair: 'buzzcut', hairColor: 'black', beard: false, outfit: 'leather', outfitColor: 'navy', legsColor: 'charcoal', feet: 'boots', feetColor: 'black', cape: 'blue', hat: null, glasses: false },
   cacador_bugs: { body: 'male', skin: 'bronze', eyes: 'brown', hair: 'parted', hairColor: 'chestnut', beard: true, outfit: 'leather', outfitColor: 'forest', legsColor: 'brown', feet: 'boots', feetColor: 'brown', cape: 'green', hat: null, glasses: false },
-  ferreiro_codigo: { body: 'male', skin: 'light', eyes: 'green', hair: 'plain', hairColor: 'dark_brown', beard: false, outfit: 'tunic', outfitColor: 'maroon', legsColor: 'walnut', feet: 'boots', feetColor: 'black', cape: null, hat: null, glasses: true },
+  ferreiro_codigo: { body: 'male', skin: 'light', eyes: 'green', hair: 'messy1', hairColor: 'dark_brown', beard: false, outfit: 'tunic', outfitColor: 'maroon', legsColor: 'walnut', feet: 'boots', feetColor: 'black', cape: null, hat: null, glasses: false },
   druida_redes: { body: 'female', skin: 'olive', eyes: 'green', hair: 'messy1', hairColor: 'ginger', beard: false, outfit: 'robe', outfitColor: 'forest_green', legsColor: 'brown', feet: 'shoes', feetColor: 'brown', cape: null, hat: null, glasses: false },
   paladino_suporte: { body: 'male', skin: 'brown', eyes: 'brown', hair: 'buzzcut', hairColor: 'black', beard: true, outfit: 'tunic', outfitColor: 'white', legsColor: 'tan', feet: 'boots', feetColor: 'brown', cape: 'yellow', hat: null, glasses: false },
-  alquimista_dados: { body: 'female', skin: 'amber', eyes: 'blue', hair: 'bob', hairColor: 'black', beard: false, outfit: 'tunic', outfitColor: 'teal', legsColor: 'charcoal', feet: 'shoes', feetColor: 'black', cape: null, hat: null, glasses: true },
-  arqueiro_nuvem: { body: 'female', skin: 'light', eyes: 'blue', hair: 'long', hairColor: 'platinum', beard: false, outfit: 'leather', outfitColor: 'blue', legsColor: 'gray', feet: 'boots', feetColor: 'gray', cape: 'white', hat: null, glasses: false },
-  oraculo_ia: { body: 'male', skin: 'black', eyes: 'gray', hair: 'none', hairColor: 'black', beard: true, outfit: 'tunic', outfitColor: 'teal', legsColor: 'black', feet: 'shoes', feetColor: 'black', cape: 'teal', hat: null, glasses: false },
+  alquimista_dados: { body: 'female', skin: 'amber', eyes: 'blue', hair: 'messy1', hairColor: 'black', beard: false, outfit: 'tunic', outfitColor: 'teal', legsColor: 'charcoal', feet: 'shoes', feetColor: 'black', cape: null, hat: null, glasses: false },
+  arqueiro_nuvem: { body: 'female', skin: 'light', eyes: 'blue', hair: 'long', hairColor: 'platinum', beard: false, outfit: 'leather', outfitColor: 'blue', legsColor: 'gray', feet: 'boots', feetColor: 'gray', cape: 'blue', hat: null, glasses: false },
+  oraculo_ia: { body: 'male', skin: 'black', eyes: 'gray', hair: 'none', hairColor: 'gray', beard: true, outfit: 'tunic', outfitColor: 'teal', legsColor: 'black', feet: 'shoes', feetColor: 'black', cape: 'teal', hat: null, glasses: false },
   cavaleiro_hardware: { body: 'male', skin: 'olive', eyes: 'brown', hair: 'parted', hairColor: 'black', beard: false, outfit: 'leather', outfitColor: 'gray', legsColor: 'charcoal', feet: 'boots', feetColor: 'black', cape: 'red', hat: null, glasses: false },
 };
 

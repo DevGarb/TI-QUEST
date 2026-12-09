@@ -21,12 +21,38 @@ import roofRedArt from '../assets/ui/predios/telha_red.png';
 import roofBlueArt from '../assets/ui/predios/telha_blue.png';
 import roofPurpleArt from '../assets/ui/predios/telha_purple.png';
 import roofStoneArt from '../assets/ui/predios/telha_stone.png';
+import caveArt from '../assets/ui/predios/masmorra.png';
+import doorTavernaArt from '../assets/ui/predios/porta_taverna.png';
+import doorAcademiaArt from '../assets/ui/predios/porta_academia.png';
+import doorBibliotecaArt from '../assets/ui/predios/porta_biblioteca.png';
+import doorTorreArt from '../assets/ui/predios/porta_torre.png';
+import doorFerreiroArt from '../assets/ui/predios/porta_ferreiro.png';
+import doorBoticaArt from '../assets/ui/predios/porta_botica.png';
+import wallTavernaArt from '../assets/ui/predios/parede_taverna.png';
+import wallAcademiaArt from '../assets/ui/predios/parede_academia.png';
+import wallBibliotecaArt from '../assets/ui/predios/parede_biblioteca.png';
+import wallTorreArt from '../assets/ui/predios/parede_torre.png';
+import wallFerreiroArt from '../assets/ui/predios/parede_ferreiro.png';
+import wallBoticaArt from '../assets/ui/predios/parede_botica.png';
+import roofTavernaArt from '../assets/ui/predios/telha_taverna.png';
+import roofAcademiaArt from '../assets/ui/predios/telha_academia.png';
+import roofBibliotecaArt from '../assets/ui/predios/telha_biblioteca.png';
+import roofTorreArt from '../assets/ui/predios/telha_torre.png';
+import roofFerreiroArt from '../assets/ui/predios/telha_ferreiro.png';
+import roofBoticaArt from '../assets/ui/predios/telha_botica.png';
 import doorArt from '../assets/ui/predios/porta.png';
 import windowArt from '../assets/ui/predios/janela.png';
 
 const ART_SRC: Record<string, string> = {
   parede_timber: wallTimberArt, parede_stone: wallStoneArt, parede_tower: wallTowerArt,
   telha_red: roofRedArt, telha_blue: roofBlueArt, telha_purple: roofPurpleArt, telha_stone: roofStoneArt,
+  masmorra: caveArt,
+  porta_taverna: doorTavernaArt, porta_academia: doorAcademiaArt, porta_biblioteca: doorBibliotecaArt,
+  porta_torre: doorTorreArt, porta_ferreiro: doorFerreiroArt, porta_botica: doorBoticaArt,
+  parede_taverna: wallTavernaArt, parede_academia: wallAcademiaArt, parede_biblioteca: wallBibliotecaArt,
+  parede_torre: wallTorreArt, parede_ferreiro: wallFerreiroArt, parede_botica: wallBoticaArt,
+  telha_taverna: roofTavernaArt, telha_academia: roofAcademiaArt, telha_biblioteca: roofBibliotecaArt,
+  telha_torre: roofTorreArt, telha_ferreiro: roofFerreiroArt, telha_botica: roofBoticaArt,
   porta: doorArt, janela: windowArt,
 };
 
@@ -270,10 +296,15 @@ export type WallStyle = 'stone' | 'timber' | 'tower';
 
 const WALL_ART: Record<WallStyle, string> = { stone: 'parede_stone', timber: 'parede_timber', tower: 'parede_tower' };
 
-export function hdWall(style: WallStyle): HTMLCanvasElement {
+/**
+ * Parede de um prédio. Desde a T131 cada lugar tem a dele (`parede_<lugar>`): enxaimel na taverna, pedra roxa
+ * com veios na academia, prateleira de potes na botica... O `style` continua valendo para quem não tem desenho
+ * próprio (chaminé, chafariz) e como reserva.
+ */
+export function hdWall(style: WallStyle, place?: string): HTMLCanvasElement {
   const [c, ctx] = canvas(HD, HD);
   live(() => {
-    const img = art(WALL_ART[style]);
+    const img = (place && ART_SRC[`parede_${place}`] ? art(`parede_${place}`) : null) ?? art(WALL_ART[style]);
     if (img) {
       ctx.clearRect(0, 0, HD, HD);
       ctx.drawImage(img, 0, 0, HD, HD);
@@ -315,10 +346,15 @@ function drawWall(ctx: Ctx, style: WallStyle) {
   }
 }
 
-export function hdRoof(color: 'red' | 'blue' | 'purple' | 'stone'): HTMLCanvasElement {
+/**
+ * Telhado de um prédio. Desde a T131 cada lugar tem a telha dele (`telha_<lugar>`): a taverna é barro vermelho
+ * gasto, a academia é ardósia roxa, a forja é ferro com fuligem... A cor continua valendo como reserva, para o
+ * telhado que ainda não ganhou desenho próprio.
+ */
+export function hdRoof(color: 'red' | 'blue' | 'purple' | 'stone', place?: string): HTMLCanvasElement {
   const [c, ctx] = canvas(HD, HD);
   live(() => {
-    const img = art(`telha_${color}`);
+    const img = (place && ART_SRC[`telha_${place}`] ? art(`telha_${place}`) : null) ?? art(`telha_${color}`);
     if (img) {
       ctx.clearRect(0, 0, HD, HD);
       ctx.drawImage(img, 0, 0, HD, HD);
@@ -373,8 +409,8 @@ function window(ctx: Ctx, glow: Ctx, ox: number, oy: number) {
   px(glow, '#000000', ox + 9, oy + 14, 14, 2);
 }
 
-function door(ctx: Ctx, glow: Ctx, ox: number, oy: number) {
-  const img = art('porta');
+function door(ctx: Ctx, glow: Ctx, ox: number, oy: number, place?: string) {
+  const img = (place && ART_SRC[`porta_${place}`] ? art(`porta_${place}`) : null) ?? art('porta');
   if (img) {
     ctx.drawImage(img, ox, oy, HD, HD);
     // fresta de luz por baixo da porta
@@ -397,12 +433,12 @@ function door(ctx: Ctx, glow: Ctx, ox: number, oy: number) {
   px(glow, '#7a4a12', ox + 8, oy + 31, 16, 1);
 }
 
-export function hdFacade(w: number, rows: number, doorCol: number, style: WallStyle): { color: HTMLCanvasElement; glow: HTMLCanvasElement } {
+export function hdFacade(w: number, rows: number, doorCol: number, style: WallStyle, place?: string): { color: HTMLCanvasElement; glow: HTMLCanvasElement } {
   const [c, ctx] = canvas(w * HD, rows * HD);
   const [g, gctx] = canvas(w * HD, rows * HD);
   // O canvas da parede se repinta sozinho quando a arte chega, e é registrado antes deste: na hora de recompor
   // a fachada ele já está com a textura nova.
-  const wall = hdWall(style);
+  const wall = hdWall(style, place);
   live(() => {
     ctx.clearRect(0, 0, w * HD, rows * HD);
     px(gctx, '#000000', 0, 0, w * HD, rows * HD);
@@ -410,7 +446,7 @@ export function hdFacade(w: number, rows: number, doorCol: number, style: WallSt
     for (let r = 0; r < rows; r++)
       for (let col = 0; col < w; col++) {
         const bottom = r === rows - 1;
-        if (bottom && col === doorCol) door(ctx, gctx, col * HD, r * HD);
+        if (bottom && col === doorCol) door(ctx, gctx, col * HD, r * HD, place);
         else if (col % 2 === 1 && col < w - 1 && !(bottom && Math.abs(col - doorCol) <= 1)) window(ctx, gctx, col * HD, r * HD);
       }
     // alicerce de pedra escura
@@ -545,6 +581,28 @@ export function hdBanner(color: string, emblem = '#f2d27a'): HTMLCanvasElement {
   px(ctx, emblem, 3, 16, 10, 2);
   px(ctx, emblem, 6, 14, 4, 6);
   px(ctx, 'rgba(0,0,0,.2)', 12, 2, 2, 32);
+  return c;
+}
+
+/**
+ * Entrada da masmorra: arco de pedra talhada com escada descendo, archotes e o brilho azul de dentro. Fica num
+ * plano na frente do rochedão, que antes era só um retângulo preto com dois olhos vermelhos (T131). A arte é
+ * 64x58; o canvas segue esse tamanho para o plano não esticar.
+ */
+export function hdCave(): HTMLCanvasElement {
+  const w = 64;
+  const h = 58;
+  const [c, ctx] = canvas(w, h);
+  live(() => {
+    ctx.clearRect(0, 0, w, h);
+    const img = art('masmorra');
+    if (img) {
+      ctx.drawImage(img, 0, 0, w, h);
+      return;
+    }
+    // Enquanto a arte não chega: o buraco escuro de antes, para a entrada nunca sumir do rochedo.
+    px(ctx, '#07060a', 10, 8, w - 20, h - 8);
+  });
   return c;
 }
 

@@ -124,7 +124,7 @@ export function sparkSheet(color: string): Sheet | null {
   });
 }
 
-/** Pancada de maça (32×32, 4 quadros): estrela grossa e anel que se abre. */
+/** Pancada de maça (32×32, 4 quadros): estrela grossa e anel que se abre, na cor de quem bateu. */
 export function bonkSheet(color: string): Sheet | null {
   return build(`bonk:${color}`, 32, 32, 4, (g, i) => {
     const s = [6, 10, 12, 12][i]!;
@@ -137,13 +137,20 @@ export function bonkSheet(color: string): Sheet | null {
     for (let k = 0; k < 24; k++) {
       if (i === 3 && k % 2) continue;
       const a = (k / 24) * Math.PI * 2;
-      px(g, i === 3 ? `${color}88` : '#ffd36b', Math.round(16 + Math.cos(a) * rr), Math.round(16 + Math.sin(a) * rr), 1, 1);
+      px(g, i === 3 ? `${color}88` : color, Math.round(16 + Math.cos(a) * rr), Math.round(16 + Math.sin(a) * rr), 1, 1);
     }
   });
 }
 
-/** Rachadura no chão do martelo (64×32 visto de cima, achatado; 5 quadros): rachas, poeira e pedrinhas. */
-export function crackSheet(): Sheet | null {
+/**
+ * Rachadura no chão do martelo (64×32 visto de cima, achatado; 5 quadros): rachas, poeira e pedrinhas.
+ *
+ * A terra continua terra — fenda escura, poeira cinza, pedrinha marrom —, porque chão pintado da cor da classe
+ * vira mancha de luz e deixa de parecer buraco. O que leva a cor é o **brilho dentro da fenda**, como metal que
+ * acabou de ser batido: âmbar no Ferreiro de Código, aço no Cavaleiro do Hardware. Por isso o `color` entra na
+ * chave do cache: sem ele, a primeira classe que batesse fixaria a cor de todas.
+ */
+export function crackSheet(color: string): Sheet | null {
   const rnd = rng(503);
   const rays = Array.from({ length: 7 }, (_, k) => {
     const a = (k / 7) * Math.PI * 2 + rnd() * 0.5;
@@ -160,23 +167,37 @@ export function crackSheet(): Sheet | null {
     return pts;
   });
   const debris = Array.from({ length: 12 }, () => ({ a: rnd() * Math.PI * 2, v: 6 + rnd() * 14, up: 3 + rnd() * 6 }));
-  return build('crack', 64, 32, 5, (g, i) => {
+  return build(`crack:${color}`, 64, 32, 5, (g, i) => {
     const grow = [3, 5, 6, 6, 6][i]!;
     const alpha = [1, 1, 1, 0.7, 0.4][i]!;
     g.globalAlpha = alpha;
+    // Brasa da fenda: a racha acende de dentro para fora e esfria quadro a quadro até apagar. Medido no jogo:
+    // com uma ou duas casas acesas por racha não dava para ver a cor na escala da arena, daí a fenda inteira.
+    const brasa = ['ff', 'dd', 'aa', '66', ''][i]!;
     for (const pts of rays)
       for (let s = 0; s < grow; s++) {
         const [x, y] = pts[s]!;
         px(g, '#1d1611', x, y, 2, 1);
         px(g, '#5a4a3a', x, y + 1, 2, 1);
+        // Quanto mais longe do centro, mais fria a racha: a ponta já é só terra.
+        if (brasa) px(g, `${color}${s < 2 ? brasa : s < 4 ? '99' : '44'}`, x, y, 2, 1);
       }
+    // Olho da pancada: onde a arma encostou fica um ponto quente que apaga em três quadros. É ele que dá a cor
+    // à marca na escala da arena — só a brasa das rachas media 1% da tela e o olho não pegava.
+    const olho = [4, 3, 2, 0, 0][i]!;
+    if (olho) {
+      disc(g, `${color}${['ff', 'cc', '77'][i]!}`, 32, 16, olho);
+      disc(g, '#fff6e0', 32, 16, Math.max(1, olho - 2));
+    }
     // Poeira: anéis achatados que se abrem
     const dr = [6, 12, 18, 24, 28][i]!;
     for (let k = 0; k < 36; k++) {
       const a = (k / 36) * Math.PI * 2;
       const x = Math.round(32 + Math.cos(a) * dr);
       const y = Math.round(16 + Math.sin(a) * dr * 0.42);
-      if ((k + i) % 3 !== 0) px(g, i < 3 ? '#c9bfae' : '#8f8676', x, y, 2, 2);
+      // A poeira é cinza; só as primeiras fagulhas do anel saem na cor de quem bateu, para a marca ter dono
+      // sem o chão virar mancha colorida.
+      if ((k + i) % 3 !== 0) px(g, i < 2 && k % 5 === 0 ? color : i < 3 ? '#c9bfae' : '#8f8676', x, y, 2, 2);
     }
     // Pedrinhas subindo e caindo
     if (i < 4)

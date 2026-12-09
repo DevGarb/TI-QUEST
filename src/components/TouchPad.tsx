@@ -1,10 +1,11 @@
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Hand } from 'lucide-react';
 import { gameBus } from '../game/bus';
+import { IS_TOUCH } from '../game/pointerMode';
 
 type Dir = 'up' | 'down' | 'left' | 'right';
 
 /** Só em telas de toque (celular/tablet): a vila anda pelo teclado, e no toque por este direcional. */
-export const IS_TOUCH = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+export { IS_TOUCH };
 
 function PadButton({ dir, label, className, children }: { dir: Dir; label: string; className: string; children: React.ReactNode }) {
   const press = (down: boolean) => (e: React.PointerEvent) => {
