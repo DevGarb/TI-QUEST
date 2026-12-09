@@ -22,6 +22,8 @@ export const RAID_RULES = {
   maxHit: 2000,
   maxHitsPerSecond: 30,
   lobbyTtlMs: 5 * 60_000,
+  /** Conexão caiu no meio da luta: espera este tempo para a pessoa voltar antes de tirá-la da raid (T107). */
+  reconnectGraceMs: 30_000,
 } as const;
 
 type Difficulty = keyof typeof MONSTER_STATS;
@@ -37,6 +39,8 @@ type Raid = {
   createdAt: number; hits: Map<string, number[]>;
   /** Dano de cada participante em cada monstro (quem ajudou ganha a parte da recompensa). */
   damage: Map<string, Map<string, number>>;
+  /** Quem está sem conexão agora (e desde quando). Continua no grupo até o prazo de volta acabar. */
+  offline: Map<string, ReturnType<typeof setTimeout>>;
 };
 
 export interface RaidIO {
@@ -65,6 +69,8 @@ export const RaidMsg = z.discriminatedUnion('t', [
   z.object({ t: z.literal('raidJoin'), raidId: z.string().uuid() }),
   z.object({ t: z.literal('raidLeave') }),
   z.object({ t: z.literal('raidStart') }),
+  /** Voltou a conexão no meio da luta: ainda estou na raid? (T107) */
+  z.object({ t: z.literal('raidSync') }),
   z.object({ t: z.literal('raidHit'), ticketId: z.string().min(1).max(100), amount: z.number().int().min(1).max(RAID_RULES.maxHit) }),
   z.object({ t: z.literal('raidPos'), x: z.number().min(0).max(200), y: z.number().min(0).max(200) }),
   /** Só o dono: onde estão os monstros dos chamados (o combate dos aliados repete isto). */
@@ -139,6 +145,7 @@ export class RaidManager {
       case 'raidJoin': return this.join(who, msg.raidId);
       case 'raidLeave': return this.leave(who);
       case 'raidStart': return this.start(who);
+      case 'raidSync': return this.resume(who, true);
       case 'raidHit': return this.hit(who, msg.ticketId, msg.amount);
       case 'raidPos': {
         const r = this.raidOf(who);
@@ -183,7 +190,7 @@ export class RaidManager {
         region: t.category || 'Torre dos Chamados', points, difficulty, xp: xpFromPoints(points), baseHp, maxHp: baseHp, hp: baseHp, dead: false,
       };
     });
-    const r: Raid = { id: randomUUID(), host, leader: host, monsters, members: [host], state: 'lobby', createdAt: Date.now(), hits: new Map(), damage: new Map() };
+    const r: Raid = { id: randomUUID(), host, leader: host, monsters, members: [host], state: 'lobby', createdAt: Date.now(), hits: new Map(), damage: new Map(), offline: new Map() };
     this.raids.set(r.id, r);
     this.byMember.set(host, r.id);
     this.io.sendTo(host, { t: 'raidLobby', raid: this.summary(r) });
@@ -202,17 +209,45 @@ export class RaidManager {
     this.io.broadcast({ t: 'raidUpdate', raid: this.summary(r) });
   }
 
+  /**
+   * Conexão caiu (T107). No meio da luta, a pessoa continua no grupo por um tempo: se voltar, segue de onde estava.
+   * Quem comandava os monstros passa o comando na hora (eles não podem ficar parados).
+   */
+  disconnect(who: string) {
+    const r = this.raidOf(who);
+    if (!r) return;
+    if (r.state !== 'fight') return this.leave(who);
+    if (r.offline.has(who)) return;
+    r.offline.set(who, setTimeout(() => { r.offline.delete(who); this.leave(who); }, RAID_RULES.reconnectGraceMs));
+    const online = r.members.filter((m) => !r.offline.has(m));
+    if (who === r.leader && online.length) {
+      r.leader = online[0]!;
+      this.toMembers(r, { t: 'raidLeader', id: r.leader });
+    }
+  }
+
+  /** Voltou a conexão: se ainda está na raid, recebe a vida atual dos monstros e quem comanda; senão, fica sabendo que acabou. */
+  resume(who: string, asked = false) {
+    const r = this.raidOf(who);
+    if (!r) { if (asked) this.io.sendTo(who, { t: 'raidMissing' }); return; }
+    const t = r.offline.get(who);
+    if (t) { clearTimeout(t); r.offline.delete(who); }
+    if (r.state === 'fight') this.io.sendTo(who, { t: 'raidResume', raid: this.summary(r) });
+  }
+
   /** Saiu da raid (ou fechou o jogo). Se o dono sai antes de começar, a raid é cancelada. */
   leave(who: string) {
     const r = this.raidOf(who);
     if (!r) return;
+    const t = r.offline.get(who);
+    if (t) { clearTimeout(t); r.offline.delete(who); }
     this.byMember.delete(who);
     r.members = r.members.filter((m) => m !== who);
     if (r.state === 'lobby' && who === r.host) return this.close(r, 'cancelled');
     if (r.members.length === 0) return this.close(r, 'abandoned');
-    // Quem comandava caiu ou saiu: o próximo do grupo assume os monstros e a luta continua (XP segue do dono).
+    // Quem comandava caiu ou saiu: o próximo do grupo (com conexão) assume os monstros e a luta continua.
     if (r.state === 'fight' && who === r.leader) {
-      r.leader = r.members[0]!;
+      r.leader = r.members.find((m) => !r.offline.has(m)) ?? r.members[0]!;
       this.toMembers(r, { t: 'raidLeader', id: r.leader });
     }
     this.toMembers(r, { t: r.state === 'lobby' ? 'raidLobby' : 'raidMembers', raid: this.summary(r) });
@@ -289,6 +324,8 @@ export class RaidManager {
 
   private close(r: Raid, result: 'won' | 'cancelled' | 'abandoned') {
     r.state = 'done';
+    for (const t of r.offline.values()) clearTimeout(t);
+    r.offline.clear();
     this.toMembers(r, { t: 'raidEnd', raidId: r.id, result });
     for (const m of r.members) this.byMember.delete(m);
     this.raids.delete(r.id);
