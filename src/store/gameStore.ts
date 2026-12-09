@@ -832,6 +832,15 @@ if (typeof window !== 'undefined') {
       // A sessão (quem está logado) é de cada aba: só os dados do jogo vêm da outra.
       const { session: _session, ...data } = parsed.state;
       void _session;
+      // Com duas abas abertas isto virava pingue-pongue: a aba A gravava, a B aplicava o estado inteiro, o
+      // `persist` da B gravava de volta, a A aplicava... dezenas de vezes por segundo. Como cada aplicada troca
+      // TODOS os objetos do estado, a tela inteira se repintava e a janela aberta piscava. Aplicar só quando o
+      // conteúdo mudou de verdade corta o ciclo: estado igual não gera gravação, e o eco morre na primeira volta.
+      const atual = useGame.getState() as unknown as Record<string, unknown>;
+      const mudou = Object.keys(data).some(
+        (k) => JSON.stringify(atual[k]) !== JSON.stringify((data as Record<string, unknown>)[k]),
+      );
+      if (!mudou) return;
       useGame.setState(data);
     } catch {
       /* ignora gravações inválidas */
