@@ -275,6 +275,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
   /** Monstros da raid: os chamados de quem chamou, com o XP e a força da pontuação. */
   const raidTickets = (r: RaidInfo) => ({
     field: true,
+    scene: 'raid' as const,
     tickets: r.monsters.filter((m) => !m.dead).map((m) => ({
       ...monsterFromQuest({ id: m.questId, title: m.title, region: m.region, difficulty: m.difficulty, points: m.points }),
       xp: m.xp,

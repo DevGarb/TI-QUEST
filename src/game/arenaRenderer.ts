@@ -1,7 +1,7 @@
 /**
  * Desenha a arena (Canvas 2D, visão de cima em pixel art). Só lê o estado do motor (domain/arena.ts).
  */
-import { PICKUP_LIFE, RULES, nearestEnemy, type ArenaEvent, type ArenaState, type EnemyState, type Projectile } from '../domain/arena';
+import { PICKUP_LIFE, RULES, nearestEnemy, type ArenaEvent, type ArenaScene, type ArenaState, type EnemyState, type Projectile } from '../domain/arena';
 import { CLASSES } from '../domain/classes';
 import type { Appearance } from '../domain/appearance';
 import { ITEMS, lootInfo, type ItemId } from '../domain/items';
@@ -18,7 +18,7 @@ import { CREATURE_IDS, creatureOfEnemy, creatureOfSummon, loadCreature, type Cre
 import type { WeaponId } from '../domain/types';
 import type { Rarity } from '../domain/weapons';
 import { SpellFx, type View } from './spellFx';
-import { piece, sceneryReady, TORCH_FRAMES } from './arenaScenery';
+import { FLOOR_OF, FLOOR_TILE, PROPS_OF, piece, sceneReady, sceneryReady, TORCH_FRAMES } from './arenaScenery';
 
 export type Camera = { scale: number; ox: number; oy: number };
 
@@ -54,7 +54,9 @@ export class ArenaRenderer {
   private mobSheets = new Map<string, HTMLCanvasElement>();
   private mapW = 18;
   private mapH = 11;
-  private theme: 'boss' | 'hunt' = 'boss';
+  private theme: ArenaScene = 'arena';
+  /** false = o chão na tela é o desenhado por código, porque a textura ainda não tinha carregado. */
+  private floorArt = false;
   private w = 0;
   private h = 0;
   private dpr = 1;
@@ -179,16 +181,73 @@ export class ArenaRenderer {
     }
   }
 
+  /**
+   * Repete a textura do cenário no chão inteiro, **espelhando** as cópias vizinhas (a da direita de cabeça para
+   * a esquerda, a de baixo de cabeça para cima). A textura veio desenhada como um quadro, não como um ladrilho
+   * que fecha sozinho: repetida crua, a borda direita encosta na esquerda e aparece uma linha a cada 4 casas.
+   * Espelhado, cada emenda encontra o próprio reflexo e some.
+   */
+  private tileFloor(g: CanvasRenderingContext2D, tex: HTMLImageElement, W: number, H: number, sc: number) {
+    const span = (FLOOR_TILE / 32) * sc; // a textura cobre 4 por 4 casas
+    for (let j = 0; j * span < H * sc; j++)
+      for (let i = 0; i * span < W * sc; i++) {
+        g.save();
+        g.translate(i * span + (i % 2 ? span : 0), j * span + (j % 2 ? span : 0));
+        g.scale(i % 2 ? -1 : 1, j % 2 ? -1 : 1);
+        g.drawImage(tex, 0, 0, span, span);
+        g.restore();
+      }
+  }
+
+  /**
+   * Espalha os enfeites do cenário pelas beiradas (sorteio de semente fixa, então o mapa sai igual toda vez).
+   * Eles ficam fora do miolo onde a luta acontece: estão no mesmo desenho do chão, logo o herói passa por cima
+   * deles, e no meio do mapa isso apareceria o tempo todo.
+   */
+  private scatterProps(g: CanvasRenderingContext2D, W: number, H: number, sc: number) {
+    const nomes = PROPS_OF[this.theme];
+    let seed = 20129;
+    const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+    const postos: { x: number; y: number; r: number }[] = [];
+    const alvo = Math.round((W * H) / 24);
+    for (let n = 0, giro = 0; n < alvo && giro < alvo * 30; giro++) {
+      const img = piece(nomes[Math.floor(rnd() * nomes.length)]!);
+      if (!img) continue;
+      const pw = img.naturalWidth / 32;
+      const ph = img.naturalHeight / 32;
+      const x = 0.4 + rnd() * (W - 0.8);
+      const y = 1 + rnd() * (H - 1.4);
+      // Miolo livre: é onde o herói e os monstros se encontram.
+      if (Math.abs(x - W / 2) < W * 0.27 && Math.abs(y - H / 2) < H * 0.27) continue;
+      // Nem em cima do portão, que fica no meio do muro de cima.
+      if (y < 1.6 && Math.abs(x - W / 2) < 2) continue;
+      const r = Math.max(pw, ph) * 0.6;
+      if (postos.some((q) => Math.hypot(q.x - x, q.y - y) < q.r + r)) continue;
+      postos.push({ x, y, r });
+      n++;
+      // A base do desenho encosta no ponto: o que é alto (coluna, pilar) cresce para cima, como na tela.
+      g.drawImage(img, (x - pw / 2) * sc, (y - ph) * sc, pw * sc, ph * sc);
+    }
+  }
+
   private buildFloor() {
     const sc = this.cam.scale;
     const W = this.mapW;
     const H = this.mapH;
-    const field = this.theme === 'hunt';
     const c = document.createElement('canvas');
     c.width = Math.ceil(W * sc);
     c.height = Math.ceil(H * sc);
     const g = c.getContext('2d')!;
-    // Arena: lajotas de pedra. Caça: campo de grama com trilhas e flores (semente fixa).
+    g.imageSmoothingEnabled = false;
+    if (sceneReady(this.theme)) {
+      this.tileFloor(g, piece(FLOOR_OF[this.theme])!, W, H, sc);
+      this.scatterProps(g, W, H, sc);
+      this.floor = c;
+      this.floorArt = true;
+      return;
+    }
+    // Enquanto a textura não chega: o chão antigo desenhado por código, para a arena não abrir vazia.
+    const field = this.theme !== 'arena';
     let seed = 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const tones = field ? ['#3f6b35', '#3a6331', '#44723a'] : ['#4a4f45', '#454a40', '#50554a'];
@@ -196,38 +255,13 @@ export class ArenaRenderer {
       for (let x = 0; x < W; x++) {
         g.fillStyle = tones[Math.floor(rnd() * 3)]!;
         g.fillRect(x * sc, y * sc, sc, sc);
-        if (!field) {
-          g.fillStyle = 'rgba(0,0,0,.28)';
-          g.fillRect(x * sc, y * sc + sc - Math.max(1, sc * 0.06), sc, Math.max(1, sc * 0.06));
-          g.fillRect(x * sc + sc - Math.max(1, sc * 0.06), y * sc, Math.max(1, sc * 0.06), sc);
-          g.fillStyle = 'rgba(255,255,255,.05)';
-          g.fillRect(x * sc, y * sc, sc, Math.max(1, sc * 0.05));
-        }
         if (rnd() < (field ? 0.35 : 0.18)) {
           g.fillStyle = field ? 'rgba(120,170,80,.55)' : 'rgba(86,140,60,.45)';
           g.fillRect(x * sc + rnd() * sc * 0.7, y * sc + rnd() * sc * 0.7, sc * 0.12, sc * 0.25);
         }
-        if (rnd() < (field ? 0.05 : 0.06)) {
-          g.fillStyle = field ? ['#f2d27a', '#ff9fb2', '#cfe6ff'][Math.floor(rnd() * 3)]! : 'rgba(201,162,74,.35)';
-          g.fillRect(x * sc + sc * 0.4, y * sc + sc * 0.4, sc * 0.16, sc * 0.16);
-        }
       }
-    if (field) {
-      // Trilhas de terra em cruz
-      g.fillStyle = 'rgba(122,92,52,.55)';
-      g.fillRect(0, (H / 2 - 0.6) * sc, W * sc, sc * 1.2);
-      g.fillRect((W / 2 - 0.6) * sc, 0, sc * 1.2, H * sc);
-    } else {
-      g.strokeStyle = 'rgba(201,162,74,.25)';
-      g.lineWidth = Math.max(1, sc * 0.06);
-      g.beginPath();
-      g.arc((W / 2) * sc, (H / 2) * sc, sc * 3, 0, Math.PI * 2);
-      g.stroke();
-      g.beginPath();
-      g.arc((W / 2) * sc, (H / 2) * sc, sc * 2.4, 0, Math.PI * 2);
-      g.stroke();
-    }
     this.floor = c;
+    this.floorArt = false;
   }
 
   private lastNow = 0;
@@ -311,14 +345,14 @@ export class ArenaRenderer {
     this.lastNow = now;
     const g = this.g;
     if (!g) return;
-    if (s.w !== this.mapW || s.h !== this.mapH || s.mode !== this.theme) {
+    if (s.w !== this.mapW || s.h !== this.mapH || s.scene !== this.theme) {
       this.mapW = s.w;
       this.mapH = s.h;
-      this.theme = s.mode;
+      this.theme = s.scene;
       this.floor = null;
     }
     this.updateCamera(s);
-    if (!this.floor) this.buildFloor();
+    if (!this.floor || (!this.floorArt && sceneReady(this.theme))) this.buildFloor();
     const sc = this.cam.scale;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.imageSmoothingEnabled = false;

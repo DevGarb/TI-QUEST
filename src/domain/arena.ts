@@ -381,9 +381,14 @@ export type HuntState = {
   eliteT: number;
 };
 
+/** Cenário desenhado embaixo da luta (só visual: a regra do combate é o `mode`). */
+export type ArenaScene = 'arena' | 'campo' | 'raid';
+
 export type ArenaState = {
   /** 'boss' = monstro de um chamado na Torre; 'hunt' = mapa de caça. */
   mode: 'boss' | 'hunt';
+  /** Chão e enfeites: a arena cercada do chefe, o campo aberto da caça ou o salão da raid (T129). */
+  scene: ArenaScene;
   /** Raid: posição dos aliados (o monstro escolhe o mais perto entre eles e o herói). */
   allies?: Vec[];
   w: number;
@@ -477,6 +482,7 @@ export function createArena(opts: {
   boss.pace = monster.pace ?? 1;
   return {
     mode: 'boss',
+    scene: 'arena',
     w: ARENA.w,
     h: ARENA.h,
     t: 0,
@@ -1425,11 +1431,14 @@ export function createHunt(opts: Parameters<typeof createArena>[0] extends infer
   rewardable?: string[];
   /** Campo dos Chamados: os chamados fechados viram monstros com a força da pontuação e dão XP. */
   field?: boolean;
+  /** Cenário desenhado embaixo (só visual). A raid passa 'raid'; o resto usa o campo. */
+  scene?: ArenaScene;
 } : never): ArenaState {
   const base = createArena({ ...opts, monster: { questId: '', title: '', difficulty: 'EASY', archetype: HUNT_COMMONS[0]!, maxHp: 1, damage: 1 } });
   const s: ArenaState = {
     ...base,
     mode: 'hunt',
+    scene: opts.scene ?? 'campo',
     w: HUNT_MAP.w,
     h: HUNT_MAP.h,
     enemies: [],

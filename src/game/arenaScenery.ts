@@ -2,6 +2,10 @@
  * Cenário da arena em pixel art (arte do time, importada por `tools/import_gpt_art.py`): muro, canto, portão,
  * estandarte e os 4 quadros da tocha. Cada peça é um PNG; enquanto a imagem não chega, o `arenaRenderer`
  * continua desenhando a muralha por código.
+ *
+ * Desde a T129 entram também o chão e os enfeites dos três cenários de combate (`tools/import_arena_cenarios.py`):
+ * a arena cercada do chefe, o campo aberto da caça e o salão da raid. O chão é uma textura de 128×128 = 4 por 4
+ * casas, e quem repete ela é o `arenaRenderer`.
  */
 import muroArt from '../assets/ui/arena/muro.png';
 import muroCantoArt from '../assets/ui/arena/muro_canto.png';
@@ -12,17 +16,55 @@ import tocha0 from '../assets/ui/arena/tocha_0.png';
 import tocha1 from '../assets/ui/arena/tocha_1.png';
 import tocha2 from '../assets/ui/arena/tocha_2.png';
 import tocha3 from '../assets/ui/arena/tocha_3.png';
+import chaoArena from '../assets/ui/arena/chao_arena.png';
+import chaoCampo from '../assets/ui/arena/chao_campo.png';
+import chaoRaid from '../assets/ui/arena/chao_raid.png';
+import propArenaColuna from '../assets/ui/arena/prop_arena_coluna.png';
+import propArenaCaixa from '../assets/ui/arena/prop_arena_caixa.png';
+import propArenaOssos from '../assets/ui/arena/prop_arena_ossos.png';
+import propArenaBraseiro from '../assets/ui/arena/prop_arena_braseiro.png';
+import propCampoArbusto from '../assets/ui/arena/prop_campo_arbusto.png';
+import propCampoPedra from '../assets/ui/arena/prop_campo_pedra.png';
+import propCampoToco from '../assets/ui/arena/prop_campo_toco.png';
+import propCampoCerca from '../assets/ui/arena/prop_campo_cerca.png';
+import propRaidPilar from '../assets/ui/arena/prop_raid_pilar.png';
+import propRaidBraseiro from '../assets/ui/arena/prop_raid_braseiro.png';
+import propRaidEscombro from '../assets/ui/arena/prop_raid_escombro.png';
+import propRaidPedestal from '../assets/ui/arena/prop_raid_pedestal.png';
+import type { ArenaScene } from '../domain/arena';
 
 const SRC = {
   muro: muroArt, muro_canto: muroCantoArt, muro_curto: muroCurtoArt,
   portao: portaoArt, estandarte: estandarteArt,
   tocha_0: tocha0, tocha_1: tocha1, tocha_2: tocha2, tocha_3: tocha3,
+  chao_arena: chaoArena, chao_campo: chaoCampo, chao_raid: chaoRaid,
+  prop_arena_coluna: propArenaColuna, prop_arena_caixa: propArenaCaixa,
+  prop_arena_ossos: propArenaOssos, prop_arena_braseiro: propArenaBraseiro,
+  prop_campo_arbusto: propCampoArbusto, prop_campo_pedra: propCampoPedra,
+  prop_campo_toco: propCampoToco, prop_campo_cerca: propCampoCerca,
+  prop_raid_pilar: propRaidPilar, prop_raid_braseiro: propRaidBraseiro,
+  prop_raid_escombro: propRaidEscombro, prop_raid_pedestal: propRaidPedestal,
 } as const;
 
 export type ScenePiece = keyof typeof SRC;
 
 /** Quadros da tocha, na ordem em que a chama cresce. */
 export const TORCH_FRAMES: ScenePiece[] = ['tocha_0', 'tocha_1', 'tocha_2', 'tocha_3'];
+
+/** Lado da textura de chão, em pixels de arte: 4 por 4 casas de 32 px. */
+export const FLOOR_TILE = 128;
+
+/** A textura de chão de cada cenário. */
+export const FLOOR_OF: Record<ArenaScene, ScenePiece> = {
+  arena: 'chao_arena', campo: 'chao_campo', raid: 'chao_raid',
+};
+
+/** Os enfeites soltos de cada cenário, na ordem em que são espalhados. */
+export const PROPS_OF: Record<ArenaScene, ScenePiece[]> = {
+  arena: ['prop_arena_coluna', 'prop_arena_caixa', 'prop_arena_ossos', 'prop_arena_braseiro'],
+  campo: ['prop_campo_arbusto', 'prop_campo_pedra', 'prop_campo_toco', 'prop_campo_cerca'],
+  raid: ['prop_raid_pilar', 'prop_raid_braseiro', 'prop_raid_escombro', 'prop_raid_pedestal'],
+};
 
 const images = new Map<ScenePiece, HTMLImageElement>();
 
@@ -35,6 +77,14 @@ export function piece(name: ScenePiece): HTMLImageElement | null {
     images.set(name, img);
   }
   return img.complete && img.naturalWidth ? img : null;
+}
+
+/** O chão e os enfeites de um cenário já chegaram? O `arenaRenderer` desenha o chão de uma vez só, então ele
+ *  tem de esperar os enfeites também: feito antes, o chão fica pintado e sem nada em cima para sempre. */
+export function sceneReady(scene: ArenaScene): boolean {
+  if (!piece(FLOOR_OF[scene])) return false;
+  for (const p of PROPS_OF[scene]) if (!piece(p)) return false;
+  return true;
 }
 
 /** Só troca a muralha desenhada por código depois que o conjunto todo chegou (nada de meio muro na tela). */

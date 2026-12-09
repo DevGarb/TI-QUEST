@@ -157,6 +157,29 @@ das janelas (`gpt_panel`), título, botões (normal/cursor/pressionado), placas 
 ícones de habilidade (`ui/powers`, 40×40) e a capa da tela inicial. Crédito: "Time TI QUEST (arte gerada com
 ChatGPT)". Os scripts antigos (`build_wood_ui.py`, `build_power_icons.py`) ficam como reserva.
 
+### Chão e enfeites dos cenários de combate (T129)
+São três cenários: `arena` (o chefe de um chamado, na Torre), `campo` (a caça diária e o Campo dos Chamados)
+e `raid`. O `ArenaState.scene` diz qual, e ele só muda o desenho — a regra do combate continua no `mode`.
+
+Cada cenário tem uma textura de chão de 128×128 (= 4 por 4 casas, porque uma casa vale 32 px de arte) e quatro
+enfeites soltos, todos do ChatGPT, importados por `tools/import_arena_cenarios.py`:
+
+```bash
+python -I tools/import_arena_cenarios.py tools/art_src/gpt src/assets/ui
+```
+
+As texturas de chão **não** têm fundo verde: elas preenchem a imagem inteira, então não passam pelo recorte do
+`import_gpt_art.py`, só pela mediana por bloco. Os enfeites vêm numa grade 4×3 de fundo verde como qualquer folha.
+
+Duas coisas a lembrar ao pedir uma textura nova:
+- **Nada de traço grande atravessando** (trilha, estrada, rachadura comprida). O `arenaRenderer` repete a textura
+  espelhando as cópias vizinhas, que é o que faz a emenda sumir; com um traço grande dentro, o espelho vira um
+  losango gigante que se repete pelo mapa todo. Só variação miúda e bem distribuída.
+- Os enfeites ficam **nas beiradas**: eles entram no mesmo desenho do chão, então o herói passa por cima deles, e
+  no miolo isso apareceria a luta inteira.
+
+Para ver os três lado a lado: `tools/preview/preview-cenarios.html` (com o `npm run dev` rodando).
+
 ### Fluidez (T83)
 - **Interpolação**: o motor anda a 60 passos/s; o desenho põe cada personagem e projétil entre o passo anterior e o
   atual (`src/game/interp.ts`), então o movimento fica liso em qualquer tela.
