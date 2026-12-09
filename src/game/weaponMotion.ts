@@ -43,8 +43,12 @@ export const ATTACK_MOTION: Record<WeaponId, AttackMotion> = {
   // O contato continua no índice 5, no mesmo instante de antes.
   martelo: { anim: 'slash', seq: [5, 5, 4, 1, 1, 0, 0, 4, 5], contact: 5 },
   lanca: { anim: 'thrust', seq: [0, 1, 2, 3, 4, 5, 6, 7], contact: 4 },
-  // A besta mira, dispara (o virote some no quadro 6) e baixa.
-  besta: { anim: 'thrust', seq: [1, 2, 3, 4, 5, 6, 7], contact: 5 },
+  // A besta mira, dispara (o virote some no quadro 6, e é aí que o motor solta o de verdade) e **recarrega**:
+  // baixa (7, 0) e volta armada (1). A ordem antiga gastava cinco vagas nos 120 ms do preparo, e como a besta
+  // sobe sem peso (`windup` 0.5, em `animStyle`) as duas primeiras duravam 5 ms e 15 ms — ninguém via a besta
+  // subir. Depois o disparo ficava 330 ms parado em dois quadros. Agora a mira vem dobrada (duas vagas no mesmo
+  // quadro 3, 30 ms), nenhum quadro dura menos que isso, e os 330 ms do fim são a recarga, uns 82 ms por quadro.
+  besta: { anim: 'thrust', seq: [3, 3, 4, 5, 6, 7, 0, 1], contact: 4 },
   // O arco puxa a corda até o quadro 8 e solta no 9.
   arco_longo: { anim: 'shoot', seq: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], contact: 9 },
   // Cajados: as duas mãos apontam o cajado para o alvo, a magia sai da ponta e o cajado volta (sem pular para a
