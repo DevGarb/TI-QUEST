@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { signIn, signOut, signedEmail, accessToken } from '../server/auth';
+import { configureUpdate, startVersionWatch, useUpdate } from '../server/update';
 import { onSyncError, startServerSync } from '../server/sync';
-import { startLive, useLive } from '../server/live';
+import { startLive, stopLive, useLive } from '../server/live';
+import { flushSave } from '../server/sync';
 import { takeInterrupted, type InterruptedSummary } from '../server/interrupted';
 import { lootInfo, type ItemId } from '../domain/items';
 import { useGame } from '../store/gameStore';
@@ -20,6 +22,9 @@ export function ServerGate({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
 
   const boot = async () => {
+    // Atualização (T108): salvar, sair da conta e desligar a vila quando o servidor for atualizado; conferir a versão.
+    configureUpdate({ save: flushSave, signOut, stopLive });
+    startVersionWatch();
     setPhase('loading');
     try {
       const me = await startServerSync();
@@ -135,6 +140,7 @@ function LiveNotices() {
   const at = useLive((s) => s.maintenanceAt);
   const reloading = useLive((s) => s.reloading);
   const elsewhere = useLive((s) => s.elsewhere);
+  const updating = useUpdate((s) => s.phase);
   const [, tick] = useState(0);
   useEffect(() => {
     if (!at) return;
@@ -151,6 +157,19 @@ function LiveNotices() {
     text = left > 0
       ? `Atualização do TI QUEST em ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}. Termine a luta: o jogo salva e volta sozinho.`
       : 'Atualizando o TI QUEST… o jogo volta sozinho em instantes.';
+  }
+  // Atualização (T108): tela cheia para todo mundo, na vila, na masmorra ou na raid. Progresso salvo; login de novo.
+  if (updating !== 'idle') {
+    return (
+      <div role="alertdialog" aria-modal="true" aria-live="assertive" className="fixed inset-0 z-[90] grid place-items-center bg-black/90 p-4">
+        <div className="hud-frame max-w-md px-6 py-5 text-center">
+          <p className="px-title font-tome text-xl text-gilt">Atualizando o TI QUEST</p>
+          <p className="mt-2 text-sm text-parchment/85">
+            {updating === 'saving' ? 'Salvando o seu progresso…' : 'Seu progresso está salvo. Assim que a versão nova responder, a tela de entrada abre e você faz login de novo.'}
+          </p>
+        </div>
+      </div>
+    );
   }
   if (!text) return null;
   // Mesmo login em outro computador ou aba (T106): este para de jogar e de salvar, para não atropelar o outro.

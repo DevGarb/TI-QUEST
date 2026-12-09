@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { gameBus, type LiveSpot } from '../game/bus';
 import { accessToken } from './auth';
 import { API_BASE } from './config';
-import { flushSave } from './sync';
+import { forceUpdate, scheduleUpdate } from './update';
 import { isKicked, markKicked, onKicked, SESSION_ID } from './session';
 import type { EnemyAttack, GhostShot, GhostZone } from '../domain/arena';
 import type { Character } from '../domain/types';
@@ -104,15 +104,26 @@ function sendPos(p: LiveSpot) {
   }
 }
 
-function reloadForNewVersion(version: string) {
-  if (useLive.getState().reloading) return;
-  // Proteção: recarrega uma vez por versão. Se mesmo assim não bater, segue jogando (sem ciclo de recargas).
+/**
+ * O servidor fechou dizendo que vai reiniciar (1001). Se em 3 s ele não responde ou volta com outra versão, é
+ * atualização: todo mundo sai (T108). Se responde igual (queda de rede do proxy), só reconecta.
+ */
+async function restartingCheck() {
+  if (!BUILD_ID) return void setTimeout(() => void connect(), 3000);     // desenvolvimento: só reconecta
+  await new Promise((r) => setTimeout(r, 3000));
+  let same = false;
   try {
-    if (sessionStorage.getItem('ti-quest:reload-for') === version) return;
-    sessionStorage.setItem('ti-quest:reload-for', version);
-  } catch { /* sem armazenamento: recarrega mesmo assim */ }
+    const r = await fetch(`${API_BASE}/api/version?t=${Date.now()}`, { cache: 'no-store' });
+    same = r.ok && String(((await r.json()) as { version?: string }).version) === BUILD_ID;
+  } catch { same = false; }
+  if (same) void connect();
+  else void forceUpdate();
+}
+
+/** Versão nova no ar (T108): todo mundo sai e entra de novo nela. */
+function reloadForNewVersion() {
   useLive.setState({ reloading: true });
-  void flushSave().finally(() => setTimeout(() => window.location.reload(), 1500));
+  void forceUpdate();
 }
 
 async function connect() {
@@ -129,12 +140,13 @@ async function connect() {
     try { m = JSON.parse(String(ev.data)); } catch { return; }
     if (m.t === 'welcome') {
       // Servidor com versão nova (deploy): recarrega para pegar o jogo novo.
-      if (BUILD_ID && m.version && m.version !== 'dev' && m.version !== BUILD_ID) return reloadForNewVersion(String(m.version));
+      if (BUILD_ID && m.version && m.version !== 'dev' && m.version !== BUILD_ID) return reloadForNewVersion();
       const online: Record<string, LivePeer> = {};
       for (const p of (m.online as LivePeer[]) ?? []) online[p.id] = p;
       const invites: Record<string, RaidInfo> = {};
       for (const r of (m.raids as RaidInfo[]) ?? []) if (r.host !== m.you) invites[r.raidId] = r;
       useLive.setState({ online, invites, maintenanceAt: typeof m.maintenance === 'number' ? Date.now() + m.maintenance * 1000 : null });
+      if (typeof m.maintenance === 'number') scheduleUpdate(m.maintenance);
       // Conexão voltou no meio de uma raid (T107): pergunta se ainda está nela (o servidor guarda o lugar por 30 s).
       if (useLive.getState().raid?.state === 'fight') send({ t: 'raidSync' });
     } else if (m.t === 'join' || m.t === 'pos') {
@@ -168,12 +180,14 @@ async function connect() {
       raidListeners.forEach((fn) => fn(m as unknown as RaidEvent));
     } else if (m.t === 'maintenance') {
       useLive.setState({ maintenanceAt: Date.now() + Number(m.seconds) * 1000 });
+      scheduleUpdate(Number(m.seconds));
     }
   };
   ws.onclose = (ev) => {
     ws = null;
     useLive.setState({ connected: false, online: {}, invites: {} });
     if (ev.code === 4004) { markKicked(); return useLive.setState({ elsewhere: true }); }   // outro computador/aba assumiu
+    if (ev.code === 1001) return void restartingCheck();                  // servidor reiniciando: se for atualização, todo mundo sai
     if (!started || isKicked()) return;                                  // saiu do jogo ou outra sessão assumiu: não reconecta
     // Recusado (herói ainda sendo criado, token renovando): tenta de novo com calma.
     if (ev.code === 4003) retry = Math.max(retry, 5000);
