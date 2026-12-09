@@ -203,6 +203,22 @@ A entrada da masmorra é peça única (`tools/import_masmorra.py`, sai em `predi
 plano na frente do rochedo, com material **básico**: a luz dos archotes e o brilho azul já estão pintados, e com
 material iluminado a face virada para o sul ficava preta.
 
+## Cenário de fundo de cada janela (T132)
+
+`src/assets/ui/interiores/<cena>.png`, 256 px de largura, deitado. O `World.tsx` põe a cena atrás do conteúdo da
+janela e escurece o meio, que é onde o texto cai. Quem não tem cena fica na madeira de sempre.
+
+As folhas vêm do ChatGPT em grade, fundo verde chroma só separando as células, e entram com os nomes na ordem de
+leitura:
+
+```bash
+python -I tools/import_interiores.py tools/art_src/gpt src/assets/ui/interiores interiores     loja grimorio missoes ferreiro academia torre
+python -I tools/import_interiores.py tools/art_src/gpt src/assets/ui/interiores interiores2     arena masmorra inventario estudo
+```
+
+Ao pedir, deixe claro que **o miolo da cena tem de ficar calmo** — móveis e objetos nas laterais, no alto e
+embaixo. É por cima do meio que entram título, texto e botões.
+
 ### Fluidez (T83)
 - **Interpolação**: o motor anda a 60 passos/s; o desenho põe cada personagem e projétil entre o passo anterior e o
   atual (`src/game/interp.ts`), então o movimento fica liso em qualquer tela.
