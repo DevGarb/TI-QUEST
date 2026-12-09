@@ -213,7 +213,9 @@ function TreeBody({ character, level, canLearn, isGM, embedded }: { character: C
 function SkillNodeButton({ node, state, rank, color, selected, onSelect }: { node: SkillNode; state: NodeState; rank: number; color: string; selected: boolean; onSelect: () => void }) {
   const Icon = ICONS[node.icon];
   const { x, y } = pos(node);
-  const ring = state === 'learned' ? color : state === 'available' ? '#f59e0b' : '#334155';
+  // As cores cruas viram variáveis para a mesma árvore servir aos dois temas: neon na tela do app, madeira
+  // quando ela abre dentro da vila (`.px-mundo` troca os valores). T134.
+  const ring = state === 'learned' ? color : state === 'available' ? '#f59e0b' : 'var(--skill-borda, #334155)';
   const label = `${node.name}, rank ${rank} de ${node.maxRank}${state === 'available' ? ', disponível' : state === 'locked' ? ', bloqueada' : ''}`;
   return (
     <button
@@ -232,8 +234,10 @@ function SkillNodeButton({ node, state, rank, color, selected, onSelect }: { nod
           className="absolute inset-[3px] grid place-items-center"
           style={{
             clipPath: HEX_CLIP,
-            background: state === 'learned' ? `linear-gradient(${color}33, ${color}33), #0b1220` : '#0b1220',
-            color: state === 'learned' ? color : state === 'available' ? '#fcd34d' : '#94a3b8',
+            background: state === 'learned'
+              ? `linear-gradient(${color}33, ${color}33), var(--skill-fundo, #0b1220)`
+              : 'var(--skill-fundo, #0b1220)',
+            color: state === 'learned' ? color : state === 'available' ? '#fcd34d' : 'var(--skill-apagado, #94a3b8)',
           }}
         >
           {state === 'locked' && rank === 0 ? (
@@ -257,7 +261,7 @@ function RankPips({ rank, max, color }: { rank: number; max: number; color: stri
   return (
     <span className="flex gap-1" aria-hidden>
       {Array.from({ length: max }, (_, i) => (
-        <span key={i} className="h-1.5 w-3 rounded-full" style={{ background: i < rank ? color : '#1e293b' }} />
+        <span key={i} className="h-1.5 w-3 rounded-full" style={{ background: i < rank ? color : 'var(--skill-pip, #1e293b)' }} />
       ))}
     </span>
   );

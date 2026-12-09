@@ -604,7 +604,9 @@ function PanelContent({ id, characterId, mobs, onOpen, onFight, onExam, onHunt, 
     case 'atributos':
       return <AttributesPanel characterId={characterId} />;
     case 'arvore':
-      return <SkillTreeView characterId={characterId} embedded />;
+      // A árvore nasceu na tela do app (tema neon) e aqui ela está dentro da vila: `px-mundo` troca os tokens
+      // dela por madeira e pergaminho, sem duplicar o componente (T134).
+      return <div className="px-mundo"><SkillTreeView characterId={characterId} embedded /></div>;
   }
 }
 
