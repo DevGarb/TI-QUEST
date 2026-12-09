@@ -23,7 +23,7 @@ import type { ClassId } from '../domain/types';
 import { IS_TOUCH } from './pointerMode';
 import { daylightAt, nowHours, type Daylight } from './dayCycle';
 import { buildAnimals, buildCrops, buildOrchard, buildProps } from './villageProps';
-import { hdBanner, hdBookSign, hdCave, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, releaseHdArt, type WallStyle } from './hdArt';
+import { hdBanner, hdBookSign, hdBoulder, hdCave, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, releaseHdArt, type WallStyle } from './hdArt';
 import {
   CLASS_PALETTES, MOB_COLORS, TS, makeButterflySprite, makeCharacterSheet, makeGlowSprite,
   makeLanternSprite, makeMobSheet, makeTileset, tileCanvas,
@@ -667,18 +667,38 @@ export class Village3D {
     const { tiles } = this.data.map;
     const rock = new THREE.MeshStandardMaterial({ map: tex(hdRock(), [1, 1]), roughness: 1, flatShading: true });
     const items: THREE.Matrix4[] = [];
+    // Pedra de borda vira sprite desenhado, pedra de dentro continua bloco: o rochedão inteiro em bloco
+    // parecia um monte de cubos, e só em sprite ele perdia o volume que faz o vão da entrada (T140).
+    const vizinhos = (x: number, y: number) =>
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => {
+        const n = tiles[y + (dy as number)]?.[x + (dx as number)];
+        return n === TILE.ROCK || n === TILE.CAVE;
+      }).length;
+    const soltas: Array<[number, number, number]> = [];
     tiles.forEach((row, y) => row.forEach((t, x) => {
       if (t !== TILE.ROCK && t !== TILE.CAVE) return;
       const h = Math.sin(x * 7.1 + y * 3.7) * 1000;
       const r = h - Math.floor(h);
+      if (t === TILE.ROCK && vizinhos(x, y) <= 2) {
+        soltas.push([x, y, r]);
+        return;
+      }
       const height = t === TILE.CAVE ? 1.5 : 0.9 + r * 1.4;
-      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r * 0.6, 0));
-      items.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5, height / 2, y + 0.5), q, new THREE.Vector3(1.05, height, 1.05)));
+      // Cada pedra tomba um pouco para um lado e tem largura própria: todas de pé, do mesmo tamanho e giradas
+      // só no eixo de cima, o rochedão virava uma grade de cubos iguais (T140).
+      const r2 = Math.abs(Math.sin(x * 2.3 + y * 5.9));
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler((r - 0.5) * 0.5, r * 6.3, (r2 - 0.5) * 0.5));
+      const largura = 0.95 + r2 * 0.45;
+      items.push(new THREE.Matrix4().compose(
+        new THREE.Vector3(x + 0.5 + (r - 0.5) * 0.25, height / 2, y + 0.5 + (r2 - 0.5) * 0.25),
+        q,
+        new THREE.Vector3(largura, height, 0.95 + r * 0.4),
+      ));
       if (t === TILE.CAVE) {
         // A entrada fica voltada para o norte, de onde chega o caminho, e é um desenho só (arco, escada, archotes)
         // em vez do retângulo preto de antes. A inclinação é a mesma das árvores, para casar com a câmera.
         const boca = new THREE.Mesh(
-          new THREE.PlaneGeometry(2.8, 2.54),
+          new THREE.PlaneGeometry(2.8, 2.8),
           // Material básico de propósito: o desenho já tem a luz dos archotes e do brilho azul pintada, e com
           // material iluminado a face virada para o sul ficava preta, igual ao buraco que ela veio substituir.
           new THREE.MeshBasicMaterial({ map: tex(hdCave()), alphaTest: 0.5, transparent: true, side: THREE.DoubleSide }),
@@ -700,6 +720,20 @@ export class Village3D {
     const geo = new THREE.DodecahedronGeometry(0.55, 0);
     geo.scale(1, 1 / 1.1, 1);
     this.instanced(geo, rock, items);
+
+    // As soltas: plano inclinado para a câmera, como árvore e barril.
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(TILT, 0, 0));
+    const pedraMats = (['pedregulho', 'pedrinhas'] as const).map((qual) => new THREE.MeshStandardMaterial({
+      map: tex(hdBoulder(qual)), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1,
+    }));
+    const listas: THREE.Matrix4[][] = [[], []];
+    for (const [x, y, r] of soltas) {
+      const qual = r > 0.55 ? 1 : 0;
+      const s = (qual ? 1 : 1.25) + r * 0.3;
+      listas[qual]!.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5, s / 2, y + 0.5), q, new THREE.Vector3(s, s, 1)));
+    }
+    const plano = new THREE.PlaneGeometry(1, 1);
+    listas.forEach((items2, i) => this.instanced(plano, pedraMats[i]!, items2));
   }
 
   private buildBridge() {

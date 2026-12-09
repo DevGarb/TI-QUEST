@@ -52,6 +52,10 @@ import arvoreCopaArt from '../assets/ui/natureza/arvore_copa.png';
 import arvorePinhoArt from '../assets/ui/natureza/arvore_pinho.png';
 import arvoreFlorArt from '../assets/ui/natureza/arvore_flor.png';
 import arbustoArt from '../assets/ui/natureza/arbusto.png';
+import rochedoArt from '../assets/ui/natureza/rochedo.png';
+import pedregulhoArt from '../assets/ui/natureza/pedregulho.png';
+import pedrinhasArt from '../assets/ui/natureza/pedrinhas.png';
+import bocaArt from '../assets/ui/natureza/masmorra_boca.png';
 import doorArt from '../assets/ui/predios/porta.png';
 import windowArt from '../assets/ui/predios/janela.png';
 
@@ -70,6 +74,7 @@ const ART_SRC: Record<string, string> = {
   grama_folhas: gramaFolhasArt, grama_pedras: gramaPedrasArt,
   calcamento: calcamentoArt, calcamento_gasto: calcamentoGastoArt, terra: terraArt,
   arvore_copa: arvoreCopaArt, arvore_pinho: arvorePinhoArt, arvore_flor: arvoreFlorArt, arbusto: arbustoArt,
+  rochedo: rochedoArt, masmorra_boca: bocaArt, pedregulho: pedregulhoArt, pedrinhas: pedrinhasArt,
 };
 
 /* Chao desenhado pelo time: a casa sorteia uma das variacoes, para o gramado nao virar um carimbo so (T136). */
@@ -663,11 +668,11 @@ export function hdBanner(color: string, emblem = '#f2d27a'): HTMLCanvasElement {
  */
 export function hdCave(): HTMLCanvasElement {
   const w = 64;
-  const h = 58;
+  const h = 64;
   const [c, ctx] = canvas(w, h);
   live(() => {
     ctx.clearRect(0, 0, w, h);
-    const img = art('masmorra');
+    const img = art('masmorra_boca') ?? art('masmorra');
     if (img) {
       ctx.drawImage(img, 0, 0, w, h);
       return;
@@ -678,9 +683,29 @@ export function hdCave(): HTMLCanvasElement {
   return c;
 }
 
+/** Pedra solta de pé: o pedregulho grande ou o punhado de pedrinhas, ambos desenhados pelo time (T140). */
+export function hdBoulder(qual: 'pedregulho' | 'pedrinhas'): HTMLCanvasElement {
+  const [c, ctx] = canvas(48, 48);
+  live(() => {
+    ctx.clearRect(0, 0, 48, 48);
+    const img = art(qual);
+    if (img) ctx.drawImage(img, 0, 0, 48, 48);
+  });
+  return c;
+}
+
 export function hdRock(): HTMLCanvasElement {
   const [c, ctx] = canvas(HD, HD);
-  px(ctx, '#6e6a62', 0, 0, HD, HD);
-  speckle(ctx, 0, 0, HD, HD, 9, [[0.12, '#4f4b45'], [0.24, '#8c877d'], [0.28, '#5a6b4a']]);
+  live(() => {
+    ctx.clearRect(0, 0, HD, HD);
+    const img = art('rochedo');
+    if (img) {
+      ctx.drawImage(img, 0, 0, HD, HD);
+      return;
+    }
+    // Reserva enquanto a pedra do time não chega: cinza manchado, que é o que havia até a T140.
+    px(ctx, '#6e6a62', 0, 0, HD, HD);
+    speckle(ctx, 0, 0, HD, HD, 9, [[0.12, '#4f4b45'], [0.24, '#8c877d'], [0.28, '#5a6b4a']]);
+  });
   return c;
 }
