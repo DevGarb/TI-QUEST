@@ -179,8 +179,10 @@ export function buildVillage(): VillageMap {
   vline(26, 28, 29, TILE.PATH);
   hline(29, 18, 26, TILE.PATH);
 
-  // Masmorra: rochedo com entrada de caverna ao norte.
+  // Masmorra: rochedo com uma fenda aberta ao sul, e a boca da caverna no fundo dela. A câmera olha do sul, então
+  // sem a fenda o próprio rochedão tapava a entrada (T131).
   rect(39, 23, 7, 7, TILE.ROCK);
+  rect(41, 24, 3, 6, TILE.PATH);
   const cave = { x: 42, y: 23 };
   set(cave.x, cave.y, TILE.CAVE);
   vline(42, 18, 22, TILE.PATH);

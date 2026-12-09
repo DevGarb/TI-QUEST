@@ -180,6 +180,29 @@ Duas coisas a lembrar ao pedir uma textura nova:
 
 Para ver os três lado a lado: `tools/preview/preview-cenarios.html` (com o `npm run dev` rodando).
 
+## Telha, parede e porta de cada lugar (T131)
+
+Cada prédio da vila tem a arte dele: `src/assets/ui/predios/telha_<lugar>.png`, `parede_<lugar>.png` e
+`porta_<lugar>.png`, 32x32, para taverna, academia, biblioteca, torre, ferreiro e botica. O `hdArt` usa a do lugar
+quando existe e cai na cor/estilo antigo quando não existe, então dá para trocar uma de cada vez.
+
+As folhas vêm do ChatGPT em grade de 3 colunas por 2 linhas, fundo verde chroma só separando as células, e entram com:
+
+```bash
+python -I tools/import_predios.py tools/art_src/gpt src/assets/ui/predios telhados telha
+python -I tools/import_predios.py tools/art_src/gpt src/assets/ui/predios paredes parede
+python -I tools/import_predios.py tools/art_src/gpt src/assets/ui/predios portas porta
+```
+
+**Telha e parede são ladrilho**: o importador corta o quadrado central da célula (a grade nunca sai quadrada, e
+esticar entorta a fileira de telha quando repete) e costura as bordas opostas. Sem a costura aparece uma linha a
+cada 32 px na parede, que é o tamanho de uma casa na tela. **A porta não é ladrilho** — ela aparece uma vez na
+fachada, inteira —, então sai sem costura e com a peça toda; por isso o importador trata o prefixo `porta` à parte.
+
+A entrada da masmorra é peça única (`tools/import_masmorra.py`, sai em `predios/masmorra.png`, 64x58) e vai num
+plano na frente do rochedo, com material **básico**: a luz dos archotes e o brilho azul já estão pintados, e com
+material iluminado a face virada para o sul ficava preta.
+
 ### Fluidez (T83)
 - **Interpolação**: o motor anda a 60 passos/s; o desenho põe cada personagem e projétil entre o passo anterior e o
   atual (`src/game/interp.ts`), então o movimento fica liso em qualquer tela.

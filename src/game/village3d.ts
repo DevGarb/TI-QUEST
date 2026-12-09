@@ -23,7 +23,7 @@ import type { ClassId } from '../domain/types';
 import { IS_TOUCH } from './pointerMode';
 import { daylightAt, nowHours, type Daylight } from './dayCycle';
 import { buildAnimals, buildCrops, buildOrchard, buildProps } from './villageProps';
-import { hdBanner, hdBookSign, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, releaseHdArt, type WallStyle } from './hdArt';
+import { hdBanner, hdBookSign, hdCave, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, releaseHdArt, type WallStyle } from './hdArt';
 import {
   CLASS_PALETTES, MOB_COLORS, TS, makeCharacterSheet, makeGlowSprite,
   makeLanternSprite, makeMobSheet, makeTileset, tileCanvas,
@@ -376,8 +376,8 @@ export class Village3D {
     const tower = st.wallRows >= 5;
     const rows = tower ? st.wallRows : st.wallRows + 1;
     const style: WallStyle = tower ? 'tower' : st.placeId === 'taverna' || st.placeId === 'botica' ? 'timber' : 'stone';
-    const facade = hdFacade(st.w, rows, st.door.x - st.x, style);
-    const wallTile = hdWall(style);
+    const facade = hdFacade(st.w, rows, st.door.x - st.x, style, st.placeId);
+    const wallTile = hdWall(style, st.placeId);
     const side = new THREE.MeshStandardMaterial({ map: tex(wallTile, [depth, rows]), roughness: 0.95 });
     const back = new THREE.MeshStandardMaterial({ map: tex(wallTile, [st.w, rows]), roughness: 0.95 });
     const front = new THREE.MeshStandardMaterial({
@@ -385,7 +385,7 @@ export class Village3D {
     });
     this.windowMats.push(front);
     const roofColor = st.roof === TILE.ROOF_RED ? 'red' : st.roof === TILE.ROOF_BLUE ? 'blue' : st.roof === TILE.ROOF_PURPLE ? 'purple' : 'stone';
-    const roofMat = new THREE.MeshStandardMaterial({ map: tex(hdRoof(roofColor), [1, 1]), roughness: 0.85 });
+    const roofMat = new THREE.MeshStandardMaterial({ map: tex(hdRoof(roofColor, st.placeId), [1, 1]), roughness: 0.85 });
     roofMat.map!.wrapS = roofMat.map!.wrapT = THREE.RepeatWrapping;
 
     const g = new THREE.Group();
@@ -646,19 +646,24 @@ export class Village3D {
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r * 0.6, 0));
       items.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5, height / 2, y + 0.5), q, new THREE.Vector3(1.05, height, 1.05)));
       if (t === TILE.CAVE) {
-        const mouth = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.95), new THREE.MeshBasicMaterial({ color: '#07060a' }));
-        mouth.position.set(x + 0.5, 0.48, y - 0.04);
-        mouth.rotation.y = Math.PI;
-        const eyes = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.06), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.3, 0.2) }));
-        eyes.position.set(x + 0.5, 0.62, y - 0.05);
-        eyes.rotation.y = Math.PI;
-        // A entrada fica voltada para o norte (onde chega o caminho).
+        // A entrada fica voltada para o norte, de onde chega o caminho, e é um desenho só (arco, escada, archotes)
+        // em vez do retângulo preto de antes. A inclinação é a mesma das árvores, para casar com a câmera.
+        const boca = new THREE.Mesh(
+          new THREE.PlaneGeometry(2.8, 2.54),
+          // Material básico de propósito: o desenho já tem a luz dos archotes e do brilho azul pintada, e com
+          // material iluminado a face virada para o sul ficava preta, igual ao buraco que ela veio substituir.
+          new THREE.MeshBasicMaterial({ map: tex(hdCave()), alphaTest: 0.5, transparent: true, side: THREE.DoubleSide }),
+        );
+        boca.position.set(x + 0.5, 1.2, y + 1);
+        boca.rotation.set(TILT, 0, 0);
+        const luz = new THREE.PointLight('#4ea8ff', 5, 6, 1.8);
+        luz.position.set(x + 0.5, 0.9, y + 1.4);
         const g = new THREE.Group();
-        g.add(mouth, eyes);
+        g.add(boca, luz);
         g.traverse((o) => { o.userData.place = 'masmorra'; });
         this.clickables.push(g);
         this.scene.add(g);
-        this.animated.push((time) => { (eyes.material as THREE.MeshBasicMaterial).color.setRGB(2 + Math.sin(time * 2) * 1.2, 0.25, 0.2); });
+        this.animated.push((time) => { luz.intensity = 4.2 + Math.sin(time * 1.7) * 1.1; });
       }
     }));
     const geo = new THREE.DodecahedronGeometry(0.55, 0);
