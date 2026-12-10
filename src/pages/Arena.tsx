@@ -25,6 +25,7 @@ import ItemIcon from '../components/ItemIcon';
 import MonsterFace from '../components/MonsterFace';
 import Ribbon from '../components/Ribbon';
 import { RARITY_COLOR, RARITY_LABEL, equippedWeapon, weaponStats } from '../domain/weapons';
+import { weaponCursor } from '../game/cursors';
 import { ArenaRenderer } from '../game/arenaRenderer';
 import { BattleVfx } from '../game/battleVfx';
 import { allExams, useGame, walletOf } from '../store/gameStore';
@@ -928,7 +929,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
         <canvas
           ref={canvasRef}
           className="absolute inset-0 h-full w-full touch-none"
-          style={{ cursor: TOUCH ? 'default' : 'crosshair' }}
+          // Mira da arma equipada (T144): a cruz do navegador sumia no cenario e ninguem achava o ponto de alvo.
+          style={{ cursor: TOUCH ? 'default' : weaponCursor(weaponId) }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
