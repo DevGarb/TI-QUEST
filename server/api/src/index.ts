@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { buildApp, purgeOldTelemetry } from './app.js';
@@ -22,7 +23,9 @@ const hub = new RealtimeHub();
 await hub.start(config.DATABASE_URL);
 const auth = new GrtiAuth(config.GRTI_SUPABASE_URL, config.GRTI_SUPABASE_ANON_KEY, config.GRTI_ORG_ID);
 const live = new LiveHub(db, auth, config.BUILD_ID);
-const app = await buildApp({ db, auth, config, hub, live, deployToken: config.DEPLOY_TOKEN, publicDir: process.env.PUBLIC_DIR ?? join(here, '..', 'public') });
+// Versão do jogo (T109): o Dockerfile copia o package.json da raiz para cá.
+const release = (() => { try { return String(JSON.parse(readFileSync(join(here, '..', 'tiquest.package.json'), 'utf8')).version); } catch { return 'dev'; } })();
+const app = await buildApp({ db, auth, config, hub, live, release, deployToken: config.DEPLOY_TOKEN, publicDir: process.env.PUBLIC_DIR ?? join(here, '..', 'public') });
 
 const purge = setInterval(() => void purgeOldTelemetry(db).catch((e) => app.log.error(e)), 24 * 3600_000);
 

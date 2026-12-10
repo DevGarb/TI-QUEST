@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import pkg from './package.json';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -7,7 +8,8 @@ export default defineConfig(({ mode }) => ({
   plugins: [react()],
   // `vite --mode teste` (npm run dev:teste): modo de teste (9999 moedas, botões de raridade) sem variável de
   // ambiente, igual no Windows e no Linux.
-  define: mode === 'teste' ? { 'import.meta.env.VITE_MODO_TESTE': JSON.stringify('1') } : {},
+  // Versão do jogo (package.json) e build (commit), mostradas discretamente no canto da tela.
+  define: { __APP_VERSION__: JSON.stringify(pkg.version), ...(mode === 'teste' ? { 'import.meta.env.VITE_MODO_TESTE': JSON.stringify('1') } : {}) },
   server: { port: 3000 },
   build: {
     chunkSizeWarningLimit: 2000,

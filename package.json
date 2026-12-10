@@ -1,9 +1,10 @@
 {
   "name": "ti-quest",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "versao": "npm version --no-git-tag-version",
     "dev": "vite",
     "dev:teste": "vite --mode teste",
     "build": "tsc -b && vite build",

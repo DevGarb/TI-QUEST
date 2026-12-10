@@ -23,6 +23,8 @@ declare module 'fastify' {
 
 export type Deps = {
   db: Db; auth: AuthVerifier; hub?: RealtimeHub; live?: LiveHub; logger?: boolean;
+  /** Versão do jogo (package.json da raiz), mostrada em /api/version junto com o commit (T109). */
+  release?: string;
   deployToken?: string;
   config: Pick<Config, 'GRTI_EVENTS_SECRET' | 'CORS_ORIGINS' | 'TRUST_PROXY' | 'LOG_LEVEL'> & Partial<Pick<Config, 'GRTI_SUPABASE_URL' | 'GRTI_SUPABASE_ANON_KEY'>>;
   /** Pasta com o jogo já construído (vite build). Servida na mesma origem da API: sem CORS. */
@@ -200,7 +202,7 @@ export async function buildApp(deps: Deps) {
     if (!deps.live) return socket.close(1013, 'indisponível');
     deps.live.accept(socket);
   });
-  app.get('/api/version', async () => ({ version: deps.live?.version ?? 'dev', online: deps.live?.online.length ?? 0 }));
+  app.get('/api/version', async () => ({ version: deps.live?.version ?? 'dev', release: deps.release ?? 'dev', online: deps.live?.online.length ?? 0 }));
 
   // Chamado pelo deploy.sh (de dentro do container): todo mundo vê a contagem regressiva antes da atualização.
   app.post('/api/admin/maintenance', async (req, reply) => {
@@ -450,12 +452,21 @@ export async function buildApp(deps: Deps) {
 
   // ───────────── o próprio jogo (mesma origem) ─────────────
   if (deps.publicDir && existsSync(deps.publicDir)) {
-    await app.register(fastifyStatic, { root: deps.publicDir, maxAge: '1h' });
+    // Cache (T108): a página (index.html) nunca fica guardada, senão quem recarrega depois de uma atualização pega o jogo
+    // velho; os arquivos de /assets têm o hash no nome e podem ficar guardados para sempre.
+    await app.register(fastifyStatic, {
+      root: deps.publicDir, cacheControl: false,
+      setHeaders: (res, file) => {
+        if (/[\\/]assets[\\/]/.test(file)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        else if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        else res.setHeader('Cache-Control', 'public, max-age=3600');
+      },
+    });
     // Rotas do jogo (React Router): GET de página (sem extensão) fora de /api devolve o index.html; arquivo que não
     // existe continua 404 (não devolve HTML no lugar de um .js).
     app.setNotFoundHandler((req, reply) => {
       const path = req.url.split('?')[0] ?? '';
-      if (req.method === 'GET' && !path.startsWith('/api') && path !== '/health' && !/\.[a-z0-9]+$/i.test(path)) return reply.type('text/html').sendFile('index.html', { maxAge: 0 });
+      if (req.method === 'GET' && !path.startsWith('/api') && path !== '/health' && !/\.[a-z0-9]+$/i.test(path)) return reply.type('text/html').header('Cache-Control', 'no-cache, no-store, must-revalidate').sendFile('index.html');
       return reply.status(404).send({ error: 'não encontrado' });
     });
   }

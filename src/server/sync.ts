@@ -1,5 +1,7 @@
 import { useGame } from '../store/gameStore';
 import { isKicked } from './session';
+import { scheduleUpdate } from './update';
+import { useLive } from './live';
 import { api, ApiError } from './api';
 import { accessToken } from './auth';
 import { API_BASE } from './config';
@@ -162,6 +164,12 @@ async function openStream() {
   const reload = () => scheduleReload();
   es.addEventListener('changed', reload);
   es.addEventListener('ticket', reload);
+  // Aviso de atualização também por aqui (T108): quem estiver sem a vila ao vivo não fica para trás.
+  es.addEventListener('maintenance', (ev) => {
+    const seconds = Number((JSON.parse((ev as MessageEvent).data || '{}') as { seconds?: number }).seconds ?? 0);
+    useLive.setState({ maintenanceAt: Date.now() + seconds * 1000 });
+    scheduleUpdate(seconds);
+  });
   // Caiu (token venceu, servidor reiniciou): reabre com token novo e recarrega o que perdeu.
   es.onerror = () => {
     es?.close();
