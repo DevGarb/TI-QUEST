@@ -52,6 +52,17 @@ describe('Vila da Guilda', () => {
     expect(reachable(map, map.spawn).has('42,17')).toBe(true);
   });
 
+  it('nenhum poste fica no meio da rua', () => {
+    // Calçada nos dois lados opostos do poste é exatamente o que dá a impressão de poste plantado na pista.
+    const piso = (x: number, y: number) => map.tiles[y]?.[x];
+    const rua = (t: number | undefined) => t === TILE.PATH || t === TILE.BRIDGE;
+    for (const l of map.lamps) {
+      const horizontal = rua(piso(l.x - 1, l.y)) && rua(piso(l.x + 1, l.y));
+      const vertical = rua(piso(l.x, l.y - 1)) && rua(piso(l.x, l.y + 1));
+      expect(horizontal || vertical, `poste ${l.x},${l.y}`).toBe(false);
+    }
+  });
+
   it('direção entre vizinhos', () => {
     expect(directionTo({ x: 1, y: 1 }, { x: 1, y: 0 })).toBe('up');
     expect(directionTo({ x: 1, y: 1 }, { x: 2, y: 1 })).toBe('right');

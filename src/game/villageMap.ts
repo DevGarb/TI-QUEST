@@ -241,8 +241,11 @@ export function buildVillage(): VillageMap {
   // plantado no meio da rua (T139).
   const lamps: Pos[] = [
     { x: 7, y: 16 }, { x: 14, y: 16 }, { x: 31, y: 16 }, { x: 44, y: 16 },
-    { x: 20, y: 10 }, { x: 22, y: 22 }, { x: 20, y: 29 },
+    { x: 20, y: 10 }, { x: 22, y: 22 }, { x: 19, y: 30 },
   ];
+  // Nenhum poste pode ter calçada nos dois lados opostos: é isso que dá a impressão de poste plantado no meio
+  // da rua. O da Rua dos Ofícios estava em (20,29), com pista à esquerda e à direita, e desceu para a grama
+  // ao sul da pista (T142). `villageMap.test.ts` prende a regra.
 
   // O poste é um objeto de verdade: a casa dele bloqueia, como a de um barril. Antes eram só desenho e o
   // herói atravessava o poste no meio da rua. Nenhum deles está em cima de caminho (todos ficam na grama,
