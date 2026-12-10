@@ -49,7 +49,7 @@ import type { Appearance } from '../domain/appearance';
 import { OPEN, PLAYER_TURN, isOverdue } from '../domain/missions';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
-import { classCursor } from '../game/cursors';
+import { CURSOR_VILA } from '../game/cursors';
 
 const GameCanvas = lazy(() => import('../game/GameCanvas'));
 const ArenaScreen = lazy(() => import('./Arena'));
@@ -353,8 +353,8 @@ function WorldScreen() {
   const cls = CLASSES[active.classId];
 
   return (
-    // Ponteiro da classe do heroi (T144): a seta do sistema nao tinha nada a ver com a vila.
-    <div className="fixed inset-0 overflow-hidden bg-[#1b2a14] font-fell text-parchment" style={{ cursor: classCursor(active.classId) }}>
+    // Luva de couro no lugar da seta do sistema (T144), que nao tinha nada a ver com a vila.
+    <div className="fixed inset-0 overflow-hidden bg-[#1b2a14] font-fell text-parchment" style={{ cursor: CURSOR_VILA }}>
       <Suspense fallback={<div className="grid h-full place-items-center font-tome text-xl text-gilt">Abrindo os portões da vila…</div>}>
         <GameCanvas data={worldData} />
       </Suspense>

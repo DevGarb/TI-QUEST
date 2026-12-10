@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Cursores do jogo (T144): uma mira por arma na arena, um ponteiro por classe na vila.
+"""Cursores do jogo (T144): a luva na vila e a espada na arena, com o quadro do golpe.
 
 A cruz do navegador (`crosshair`) sumia no cenario e o time reclamou. As pecas vem do ChatGPT em folha de
 5 por 2 com fundo magenta, na mesma sessao de arte das outras.
@@ -24,7 +24,11 @@ DEST = 'src/assets/ui/cursores'
 GRADE = 16
 LADO = 32
 
+# Quantas celulas a folha tem, por grupo. A folha da mao e uma linha de 3: luva, espada parada, espada no golpe.
+GRADES = {'arma': (5, 2), 'classe': (5, 2), 'mao': (3, 1)}
+
 NOMES = {
+    'mao': ['luva', 'espada', 'espada_golpe'],
     'arma': [
         'livro', 'cajado', 'cajado_nodoso', 'espada_escudo', 'maca_escudo',
         'martelo', 'lanca', 'besta', 'arco_longo', 'frascos',
@@ -224,6 +228,27 @@ def limpa_magenta(im):
     return Image.fromarray(a.astype(np.uint8), 'RGBA')
 
 
+def alinha_espadas(caixas, largura_celula):
+    """Da aos dois quadros da espada o mesmo recorte, medido dentro da celula.
+
+    Os quadros se alternam no clique: recortados cada um na sua propria caixa, os dois encostariam no canto
+    de cima a esquerda e o golpe perderia justamente o deslocamento que da a sensacao de ataque.
+    """
+    saida = list(caixas)
+    locais = []
+    for i in (1, 2):
+        x1, y1, x2, y2 = caixas[i]
+        base = i * largura_celula
+        locais.append((x1 - base, y1, x2 - base, y2))
+    uniao = (min(l[0] for l in locais), min(l[1] for l in locais),
+             max(l[2] for l in locais), max(l[3] for l in locais))
+    for n, i in enumerate((1, 2)):
+        base = i * largura_celula
+        del n
+        saida[i] = (uniao[0] + base, uniao[1], uniao[2] + base, uniao[3])
+    return saida
+
+
 def main():
     if len(sys.argv) < 4:
         raise SystemExit('uso: import_cursores.py <folha.png> <mira|ponteiro> <arma|classe>')
@@ -232,9 +257,12 @@ def main():
     os.makedirs(DEST, exist_ok=True)
     rgb = np.array(Image.open(folha).convert('RGB'))
     art = ~fundo_magenta(rgb)
-    caixas = por_grade(art, 5, 2)
+    colunas, linhas = GRADES[grupo]
+    caixas = por_grade(art, colunas, linhas)
     if len(caixas) != len(nomes):
         raise SystemExit('esperava %d pecas, achei %d' % (len(nomes), len(caixas)))
+    if grupo == 'mao':
+        caixas = alinha_espadas(caixas, art.shape[1] // colunas)
     for caixa, nome in zip(caixas, nomes):
         im = limpa_magenta(encaixa(recorta(rgb, art, caixa), modo))
         destino = os.path.join(DEST, '%s_%s.png' % (grupo, nome))
