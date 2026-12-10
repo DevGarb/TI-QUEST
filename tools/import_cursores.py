@@ -20,6 +20,8 @@ import numpy as np
 from PIL import Image
 
 DEST = 'src/assets/ui/cursores'
+# A arte e desenhada em 16x16 (icone classico) e sai dobrada em 32x32, pixel quadrado.
+GRADE = 16
 LADO = 32
 
 NOMES = {
@@ -134,18 +136,83 @@ def recorta(rgb, art, caixa):
     return Image.fromarray(np.dstack([pedaco, alfa]).astype(np.uint8), 'RGBA')
 
 
-def encaixa(im, modo):
-    """Reduz a peca para caber em 32x32 e a posiciona conforme o ponto quente."""
+def reduz(im, lado):
+    """Reduz para `lado` x `lado` tirando a media so dos pixels de arte, com alfa em degrau.
+
+    Filtro suave (LANCZOS) numa reducao de 8x comia o contorno preto de 1 px do desenho e a peca chegava em
+    16x16 sem borda nenhuma - justamente o que fazia o cursor sumir no cenario.
+    """
+    a = np.array(im).astype(float)
     w, h = im.size
-    escala = min((LADO - 2) / w, (LADO - 2) / h)
-    novo = (max(1, round(w * escala)), max(1, round(h * escala)))
-    pequena = im.resize(novo, Image.LANCZOS)
-    folha = Image.new('RGBA', (LADO, LADO), (0, 0, 0, 0))
-    if modo == 'mira':
-        folha.paste(pequena, ((LADO - novo[0]) // 2, (LADO - novo[1]) // 2))
-    else:
-        folha.paste(pequena, (1, 1))
-    return folha
+    out = np.zeros((lado, lado, 4), dtype=np.uint8)
+    xs = np.linspace(0, w, lado + 1)
+    ys = np.linspace(0, h, lado + 1)
+    for j in range(lado):
+        y1, y2 = int(round(ys[j])), max(int(round(ys[j])) + 1, int(round(ys[j + 1])))
+        for i in range(lado):
+            x1, x2 = int(round(xs[i])), max(int(round(xs[i])) + 1, int(round(xs[i + 1])))
+            bloco = a[y1:y2, x1:x2].reshape(-1, 4)
+            cheio = bloco[bloco[:, 3] > 128]
+            if len(cheio) < max(1, len(bloco) * 0.35):
+                continue
+            # Moda, nao media nem mediana: media devolve um cinza que nao existe na peca, e mediana puxa para
+            # o contorno preto (que no desenho grande e espesso) e engrossa a borda ate comer o miolo. A moda
+            # deixa o preto vencer so no bloco em que ele e maioria, que e exatamente a linha do contorno.
+            cor = (cheio[:, :3] // 24).astype(int)
+            chave = cor[:, 0] * 2601 + cor[:, 1] * 51 + cor[:, 2]
+            vals, contas = np.unique(chave, return_counts=True)
+            escolhida = vals[int(np.argmax(contas))]
+            iguais = cheio[chave == escolhida]
+            out[j, i, :3] = np.median(iguais[:, :3], axis=0)
+            out[j, i, 3] = 255
+    return Image.fromarray(out, 'RGBA')
+
+
+def tampa_vaos(im):
+    """Fecha os buracos transparentes dentro da peca (o vao do arco, o meio do anel do cajado).
+
+    Vao vazado deixa o cenario aparecer por dentro do cursor e e isso que faz ele se perder no fundo. So o
+    transparente que chega na borda da imagem continua transparente; o resto vira a cor do contorno.
+    """
+    a = np.array(im)
+    vazio = a[..., 3] == 0
+    h, w = vazio.shape
+    fora = np.zeros_like(vazio)
+    q = deque()
+    for x in range(w):
+        for y in (0, h - 1):
+            if vazio[y, x] and not fora[y, x]:
+                fora[y, x] = True
+                q.append((y, x))
+    for y in range(h):
+        for x in (0, w - 1):
+            if vazio[y, x] and not fora[y, x]:
+                fora[y, x] = True
+                q.append((y, x))
+    while q:
+        y, x = q.popleft()
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            ny, nx = y + dy, x + dx
+            if 0 <= ny < h and 0 <= nx < w and vazio[ny, nx] and not fora[ny, nx]:
+                fora[ny, nx] = True
+                q.append((ny, nx))
+    buraco = vazio & ~fora
+    a[buraco] = (18, 14, 20, 255)
+    return Image.fromarray(a, 'RGBA')
+
+
+def encaixa(im, modo):
+    """Leva a peca para a grade de 16x16, redesenha o contorno e dobra para 32x32 em pixel inteiro.
+
+    O desenho do ChatGPT tem detalhe demais para 32 px e virava borrao cinza, que e o que o time nao
+    enxergava. Em 16x16 ele e obrigado a virar silhueta, e dobrar com vizinho mais proximo mantem o pixel
+    quadrado. A peca cabe em 14x14 para o contorno ter onde entrar.
+    """
+    void = modo  # os dois tipos ancoram no canto: o ponto quente e sempre a ponta de cima a esquerda
+    del void
+    # Sem redesenhar contorno: a peca ja vem com a linha preta dela e a moda por bloco a preserva em 1 px.
+    # Desenhar outra por cima dobrava a espessura e o cursor virava um borrao escuro.
+    return tampa_vaos(reduz(im, GRADE)).resize((LADO, LADO), Image.NEAREST)
 
 
 def limpa_magenta(im):
