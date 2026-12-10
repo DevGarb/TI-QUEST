@@ -20,15 +20,17 @@ import numpy as np
 from PIL import Image
 
 DEST = 'src/assets/ui/cursores'
-# A arte e desenhada em 16x16 (icone classico) e sai dobrada em 32x32, pixel quadrado.
-GRADE = 16
-LADO = 32
+# A arte entra numa grade de 24x24 e sai dobrada em 48x48, pixel quadrado. Comecou em 16x16: ficou legivel
+# de perto, mas na tela o desenho era pequeno demais para se reconhecer o que e (T145).
+GRADE = 24
+LADO = 48
 
 # Quantas celulas a folha tem, por grupo. A folha da mao e uma linha de 3: luva, espada parada, espada no golpe.
-GRADES = {'arma': (5, 2), 'classe': (5, 2), 'mao': (3, 1)}
+GRADES = {'arma': (5, 2), 'classe': (5, 2), 'mao': (3, 1), 'luva': (2, 1)}
 
 NOMES = {
     'mao': ['luva', 'espada', 'espada_golpe'],
+    'luva': ['luva', 'luva_clique'],
     'arma': [
         'livro', 'cajado', 'cajado_nodoso', 'espada_escudo', 'maca_escudo',
         'martelo', 'lanca', 'besta', 'arco_longo', 'frascos',
@@ -228,23 +230,22 @@ def limpa_magenta(im):
     return Image.fromarray(a.astype(np.uint8), 'RGBA')
 
 
-def alinha_espadas(caixas, largura_celula):
-    """Da aos dois quadros da espada o mesmo recorte, medido dentro da celula.
+def alinha_par(caixas, largura_celula, quais):
+    """Da aos dois quadros de uma mesma peca o mesmo recorte, medido dentro da celula.
 
     Os quadros se alternam no clique: recortados cada um na sua propria caixa, os dois encostariam no canto
     de cima a esquerda e o golpe perderia justamente o deslocamento que da a sensacao de ataque.
     """
     saida = list(caixas)
     locais = []
-    for i in (1, 2):
+    for i in quais:
         x1, y1, x2, y2 = caixas[i]
         base = i * largura_celula
         locais.append((x1 - base, y1, x2 - base, y2))
     uniao = (min(l[0] for l in locais), min(l[1] for l in locais),
              max(l[2] for l in locais), max(l[3] for l in locais))
-    for n, i in enumerate((1, 2)):
+    for i in quais:
         base = i * largura_celula
-        del n
         saida[i] = (uniao[0] + base, uniao[1], uniao[2] + base, uniao[3])
     return saida
 
@@ -261,8 +262,11 @@ def main():
     caixas = por_grade(art, colunas, linhas)
     if len(caixas) != len(nomes):
         raise SystemExit('esperava %d pecas, achei %d' % (len(nomes), len(caixas)))
+    # Os dois quadros que se alternam no clique sobrem com o mesmo recorte, senao a troca pula na tela.
     if grupo == 'mao':
-        caixas = alinha_espadas(caixas, art.shape[1] // colunas)
+        caixas = alinha_par(caixas, art.shape[1] // colunas, (1, 2))
+    if grupo == 'luva':
+        caixas = alinha_par(caixas, art.shape[1] // colunas, (0, 1))
     for caixa, nome in zip(caixas, nomes):
         im = limpa_magenta(encaixa(recorta(rgb, art, caixa), modo))
         destino = os.path.join(DEST, '%s_%s.png' % (grupo, nome))

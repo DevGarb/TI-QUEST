@@ -1007,7 +1007,7 @@ export class Village3D {
     for (const dono of SHOPKEEPERS) {
       const porta = map.places.find((pl) => pl.id === dono.place)?.door;
       if (!porta) continue;
-      const vaga = this.keeperSpot(porta);
+      const vaga = (dono.spot && this.world.isFree(dono.spot) ? dono.spot : null) ?? this.keeperSpot(porta);
       if (!vaga) continue;
       const id = `npc:${keeperId(dono.place)}`;
       this.world.add({ id, kind: 'npc', pos: vaga, speed: 0, facing: 'down' });

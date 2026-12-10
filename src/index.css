@@ -25,6 +25,29 @@ body {
     linear-gradient(90deg, rgba(30, 42, 68, 0.25) 1px, transparent 1px);
   background-size: auto, auto, 40px 40px, 40px 40px;
   background-attachment: fixed;
+  /*
+   * Luva de couro no lugar da seta do sistema (T145). Fica no `body`, nao na tela da vila: menu, painel e
+   * caixa de fala sao montados em portal, fora da arvore da vila, e ali o ponteiro voltava a ser a seta
+   * branca no meio do clique. `cursor` e herdado, entao uma regra so cobre a interface inteira; a arena
+   * troca pela espada no proprio canvas.
+   */
+  cursor: url('./assets/ui/cursores/mao_luva.png') 4 2, default;
+}
+
+/* Quadro de clique da luva (T145): `game/cursorClique.ts` poe `clicando` no `html` enquanto o botao esta
+   apertado. Cursor nao aceita animacao - o sistema o desenha fora da pagina -, entao a resposta ao clique
+   e a troca da imagem. Os dois quadros sobem com o mesmo recorte, senao a troca pula na tela. */
+.clicando body {
+  cursor: url('./assets/ui/cursores/mao_luva_clique.png') 4 2, default;
+}
+
+/* O reset do Tailwind poe `cursor: pointer` em todo botao, e ali a luva virava a mao branca do sistema no
+   meio do clique. `inherit` devolve a luva; botao desligado continua com `not-allowed`, que e uma utility e
+   ganha desta regra. */
+button,
+[role='button'],
+summary {
+  cursor: inherit;
 }
 
 @layer components {

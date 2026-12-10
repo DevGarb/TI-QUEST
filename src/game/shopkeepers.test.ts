@@ -66,4 +66,17 @@ describe('donos dos lugares', () => {
       expect(vaga).not.toEqual({ x: porta.x, y: porta.y + 1 });
     }
   });
+
+  it('a casa fixa de um dono e andavel e nao e a porta', () => {
+    for (const d of SHOPKEEPERS) {
+      if (!d.spot) continue;
+      const porta = mapa.places.find((p) => p.id === d.place)!.door;
+      const t = mapa.tiles[d.spot.y]?.[d.spot.x];
+      expect(t, `casa do dono de ${d.place} fora do mapa`).toBeDefined();
+      // 1 e 2 sao parede e porta; qualquer outro piso aceita alguem em pe.
+      expect(t, `casa do dono de ${d.place} bloqueada`).not.toBe(1);
+      expect(t).not.toBe(2);
+      expect(d.spot).not.toEqual(porta);
+    }
+  });
 });
