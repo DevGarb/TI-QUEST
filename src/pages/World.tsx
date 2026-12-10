@@ -50,6 +50,7 @@ import type { Appearance } from '../domain/appearance';
 import { OPEN, PLAYER_TURN, isOverdue } from '../domain/missions';
 
 // O Phaser só é carregado quando o mundo abre (mantém o resto do app leve).
+
 const GameCanvas = lazy(() => import('../game/GameCanvas'));
 const ArenaScreen = lazy(() => import('./Arena'));
 const ExamScreen = lazy(() => import('./ExamScreen'));
@@ -606,7 +607,9 @@ function PanelContent({ id, characterId, mobs, onOpen, onFight, onExam, onHunt, 
     case 'atributos':
       return <AttributesPanel characterId={characterId} />;
     case 'arvore':
-      return <SkillTreeView characterId={characterId} embedded />;
+      // A árvore nasceu na tela do app (tema neon) e aqui ela está dentro da vila: `px-mundo` troca os tokens
+      // dela por madeira e pergaminho, sem duplicar o componente (T134).
+      return <div className="px-mundo"><SkillTreeView characterId={characterId} embedded /></div>;
   }
 }
 
@@ -791,38 +794,52 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
       </div>
       <section>
         <h3 className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">Suas armas</h3>
-        <ul className="mt-2 space-y-2">
+        {/* Penduradas no suporte, como na parede de ferramentas que a forja desenha atrás: a lista de placas
+            flutuava na frente da fornalha sem fazer parte dela (T134). A ficha de cada arma vem logo abaixo. */}
+        <ul className="mt-2 grid grid-cols-2 items-end gap-3 sm:grid-cols-3">
           {kinds.map((wid) => {
             const w = weaponStats(character.classId, wid, armory.rarity[wid] ?? 'comum');
             const on = wid === equipped;
             return (
-              <li key={wid} className={`px-card flex items-center gap-3 p-1 ${on ? 'px-card-sel' : ''}`}>
-                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-md bg-black/30" style={{ boxShadow: w.rarity !== 'comum' ? `0 0 14px ${RARITY_COLOR[w.rarity]}66` : undefined }}>
-                  <WeaponIcon weapon={wid} rarity={w.rarity} size={40} />
+              <li key={wid} className="flex min-w-0 flex-col items-center gap-1 text-center">
+                <span
+                  className="grid h-16 w-16 place-items-center"
+                  style={{ filter: w.rarity !== 'comum' ? `drop-shadow(0 0 10px ${RARITY_COLOR[w.rarity]})` : undefined }}
+                >
+                  <WeaponIcon weapon={wid} rarity={w.rarity} size={56} />
                 </span>
-                <div className="min-w-0 flex-1">
-                  <p className="font-tome text-sm font-bold" style={{ color: RARITY_COLOR[w.rarity] }}>
-                    {w.name} <span className="font-fell text-xs text-parchment/60">· {RARITY_LABEL[w.rarity]}{w.favorite ? ' · ★ favorita +10%' : ''}</span>
-                  </p>
-                  <p className="text-sm text-parchment/75">{WEAPON_TYPES[wid].type} · {w.range === 'melee' ? 'corpo a corpo' : 'à distância'} · dano {w.damage} · {Math.round(10 / w.interval) / 10} golpes/s</p>
-                  <p className="text-xs text-parchment/55">{w.epic ? `Efeito épico: ${WEAPON_TYPES[wid].epic}` : `Na versão Épica: ${WEAPON_TYPES[wid].epic}`}</p>
-                  {TEST_MODE && (
-                    <div className="mt-1 flex flex-wrap items-center gap-1" aria-label="Modo de teste: raridade">
-                      <span className="text-xs text-[#ff9f43]">Teste:</span>
-                      {(['comum', 'rara', 'epica'] as const).map((r) => (
-                        <button
-                          key={r}
-                          onClick={() => { setWeaponRarityTest(characterId, wid, r); sound.play('equip', { vol: 0.5 }); setMsg(`${WEAPON_TYPES[wid].type} ${RARITY_LABEL[r]} (teste).`); }}
-                          className={`rounded border px-1.5 py-0.5 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt ${w.rarity === r ? 'border-gilt bg-gilt/20' : 'border-gilt/30 hover:bg-white/10'}`}
-                          style={{ color: RARITY_COLOR[r] }}
-                        >
-                          {RARITY_LABEL[r]}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                {on && <span className="shrink-0 rounded border border-gilt/60 px-2 py-0.5 font-tome text-xs text-gilt">Na mão</span>}
+                <p className="font-tome text-sm font-bold leading-tight" style={{ color: RARITY_COLOR[w.rarity] }}>{w.name}</p>
+                <p className="font-fell text-xs text-parchment/60">
+                  {RARITY_LABEL[w.rarity]}{w.favorite ? ' · ★ favorita' : ''}{on ? ' · na mão' : ''}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+        <Tabua />
+        <ul className="mt-3 space-y-2">
+          {kinds.map((wid) => {
+            const w = weaponStats(character.classId, wid, armory.rarity[wid] ?? 'comum');
+            return (
+              <li key={wid} className="text-sm text-parchment/75">
+                <span className="font-tome text-parchment/90">{WEAPON_TYPES[wid].type}:</span>{' '}
+                {w.range === 'melee' ? 'corpo a corpo' : 'à distância'} · dano {w.damage} · {Math.round(10 / w.interval) / 10} golpes/s
+                <span className="block text-xs text-parchment/55">{w.epic ? `Efeito épico: ${WEAPON_TYPES[wid].epic}` : `Na versão Épica: ${WEAPON_TYPES[wid].epic}`}</span>
+                {TEST_MODE && (
+                  <span className="mt-1 flex flex-wrap items-center gap-1" aria-label="Modo de teste: raridade">
+                    <span className="text-xs text-[#ff9f43]">Teste:</span>
+                    {(['comum', 'rara', 'epica'] as const).map((r) => (
+                      <button
+                        key={r}
+                        onClick={() => { setWeaponRarityTest(characterId, wid, r); sound.play('equip', { vol: 0.5 }); setMsg(`${WEAPON_TYPES[wid].type} ${RARITY_LABEL[r]} (teste).`); }}
+                        className={`rounded border px-1.5 py-0.5 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt ${(armory.rarity[wid] ?? 'comum') === r ? 'border-gilt bg-gilt/20' : 'border-gilt/30 hover:bg-white/10'}`}
+                        style={{ color: RARITY_COLOR[r] }}
+                      >
+                        {RARITY_LABEL[r]}
+                      </button>
+                    ))}
+                  </span>
+                )}
               </li>
             );
           })}
@@ -867,6 +884,20 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
   );
 }
 
+/**
+ * Tábua de madeira onde as peças pousam (T134). O cenário de cada janela já desenha prateleira, bancada ou
+ * parede de ferramentas: sem a tábua, os itens flutuavam na frente do cômodo em vez de estarem dentro dele.
+ */
+function Tabua({ className = '' }: { className?: string }) {
+  return (
+    <div
+      aria-hidden
+      className={`mt-1 h-3 rounded-[2px] border-b-[5px] border-[#2e1d0f] bg-[#6b4a28] ${className}`}
+      style={{ boxShadow: 'inset 0 2px 0 #8d6639, 0 8px 12px rgba(0,0,0,0.55)' }}
+    />
+  );
+}
+
 function ShopPanel({ characterId }: { characterId: string }) {
   const wallets = useGame((s) => s.wallets);
   const wallet = useMemo(() => walletOf(wallets, characterId), [wallets, characterId]);
@@ -899,8 +930,7 @@ function ShopPanel({ characterId }: { characterId: string }) {
             </li>
           ))}
         </ul>
-        {/* Tábua da prateleira: madeira escura com o topo batido pela luz, e sombra para os frascos pousarem nela. */}
-        <div aria-hidden className="mt-1 h-3 rounded-[2px] border-b-[5px] border-[#2e1d0f] bg-[#6b4a28] shadow-[0_8px_12px_rgba(0,0,0,0.55)]" style={{ boxShadow: 'inset 0 2px 0 #8d6639, 0 8px 12px rgba(0,0,0,0.55)' }} />
+        <Tabua />
       </div>
       <ul className="space-y-1">
         {ITEM_LIST.map((it) => (

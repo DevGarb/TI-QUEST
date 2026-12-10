@@ -179,13 +179,17 @@ export function buildVillage(): VillageMap {
   vline(26, 28, 29, TILE.PATH);
   hline(29, 18, 26, TILE.PATH);
 
-  // Masmorra: rochedo com uma fenda aberta ao sul, e a boca da caverna no fundo dela. A câmera olha do sul, então
-  // sem a fenda o próprio rochedão tapava a entrada (T131).
+  // Masmorra: a boca fica na cara norte do rochedo, de frente para a câmera, e a trilha desce direto até ela.
+  // Na T131 a entrada era uma fenda aberta ao sul, e para entrar era preciso contornar o rochedo inteiro (T138).
   rect(39, 23, 7, 7, TILE.ROCK);
-  rect(41, 24, 3, 6, TILE.PATH);
   const cave = { x: 42, y: 23 };
   set(cave.x, cave.y, TILE.CAVE);
+  // Caminho de pedra descendo até a boca, com um pátio na frente dela e pedregulhos soltos nas laterais: a
+  // trilha de uma casa chegava e morria na cara do rochedão, sem nada que dissesse que ali se entra (T141).
   vline(42, 18, 22, TILE.PATH);
+  rect(41, 21, 3, 2, TILE.PATH);
+  // O pedregulho da direita do pátio desceu de (44,22) para (45,22) para abrir a casa do Gorm (T145).
+  for (const [px, py] of [[40, 20], [44, 20], [40, 22], [45, 22], [39, 18], [45, 19]] as const) set(px, py, TILE.ROCK);
   places.push({ id: 'masmorra', name: 'Masmorra dos Incidentes', action: 'Descer à Masmorra', door: cave });
 
   /* ─────────── Vida nas ruas ─────────── */
@@ -198,8 +202,6 @@ export function buildVillage(): VillageMap {
   };
 
   // Vida nas ruas: feira na praça, barris e caixotes nas portas, bancos, canteiros e placas
-  prop('stall', 25, 14, 2, 1, 0);
-  prop('stall', 27, 20, 2, 1, 1);
   prop('bench', 16, 19);
   prop('bench', 19, 19);
   prop('barrel', 14, 9);
@@ -235,11 +237,16 @@ export function buildVillage(): VillageMap {
   prop('barrel', 34, 28, 1, 1, 1);
 
   /* ─────────── Lampiões da rua ─────────── */
-  // Ao longo da estrada principal (y 17) e da vertical (x 21), sempre do lado de fora da pista.
+  // Ao longo da estrada principal (y 17) e da vertical (x 21), sempre do lado de fora da pista e na grama. O
+  // da Rua dos Ofícios ficava espremido entre a parede da Forja e a trilha, e dava a impressão de poste
+  // plantado no meio da rua (T139).
   const lamps: Pos[] = [
     { x: 7, y: 16 }, { x: 14, y: 16 }, { x: 31, y: 16 }, { x: 44, y: 16 },
-    { x: 20, y: 10 }, { x: 20, y: 23 }, { x: 20, y: 29 },
+    { x: 20, y: 10 }, { x: 22, y: 22 }, { x: 19, y: 30 },
   ];
+  // Nenhum poste pode ter calçada nos dois lados opostos: é isso que dá a impressão de poste plantado no meio
+  // da rua. O da Rua dos Ofícios estava em (20,29), com pista à esquerda e à direita, e desceu para a grama
+  // ao sul da pista (T142). `villageMap.test.ts` prende a regra.
 
   // O poste é um objeto de verdade: a casa dele bloqueia, como a de um barril. Antes eram só desenho e o
   // herói atravessava o poste no meio da rua. Nenhum deles está em cima de caminho (todos ficam na grama,

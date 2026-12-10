@@ -241,6 +241,30 @@ export function makeLanternSprite(): HTMLCanvasElement {
   return c;
 }
 
+/**
+ * Borboleta de 8x8: duas asas e um corpo. Uma só por cor, e o voo é feito na cena; serve de par diurno dos
+ * vagalumes, que só aparecem de noite e deixavam o gramado do dia sem nenhum bicho (T136).
+ */
+export function makeButterflySprite(wing: string, edge: string): HTMLCanvasElement {
+  const [c, ctx] = canvas(8, 8);
+  // Asa de cima larga, asa de baixo curta e corpo de um pixel: com as asas coladas no corpo grosso a figura
+  // virava uma barrinha listrada em voo, que é o tamanho que ela tem na tela.
+  const asa: Array<[number, number, number]> = [[1, 0, 2], [0, 1, 3], [0, 2, 3], [1, 3, 2], [2, 4, 1]];
+  for (const [x, y, w] of asa) {
+    px(ctx, wing, x, y, w, 1);
+    px(ctx, wing, 7 - x - w + 1, y, w, 1);
+  }
+  px(ctx, edge, 0, 1, 1, 2);
+  px(ctx, edge, 7, 1, 1, 2);
+  px(ctx, edge, 1, 0, 2, 1);
+  px(ctx, edge, 5, 0, 2, 1);
+  px(ctx, '#3a2a18', 3, 1, 1, 5);
+  px(ctx, '#3a2a18', 4, 1, 1, 5);
+  px(ctx, '#20160c', 3, 0, 1, 1);
+  px(ctx, '#20160c', 4, 0, 1, 1);
+  return c;
+}
+
 /** Recorta um tile do atlas como canvas próprio (para texturas repetidas). */
 export function tileCanvas(atlas: HTMLCanvasElement, id: number): HTMLCanvasElement {
   const [c, ctx] = canvas(TS, TS);

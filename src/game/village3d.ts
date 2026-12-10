@@ -23,9 +23,9 @@ import type { ClassId } from '../domain/types';
 import { IS_TOUCH } from './pointerMode';
 import { daylightAt, nowHours, type Daylight } from './dayCycle';
 import { buildAnimals, buildCrops, buildOrchard, buildProps } from './villageProps';
-import { hdBanner, hdBookSign, hdCave, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, releaseHdArt, type WallStyle } from './hdArt';
+import { hdBanner, hdBookSign, hdBoulder, hdCave, hdFacade, hdForgeSign, hdGround, hdPotionSign, hdRock, hdRoof, hdTavernSign, hdTree, hdWall, onHdArtLoad, releaseHdArt, type WallStyle } from './hdArt';
 import {
-  CLASS_PALETTES, MOB_COLORS, TS, makeCharacterSheet, makeGlowSprite,
+  CLASS_PALETTES, MOB_COLORS, TS, makeButterflySprite, makeCharacterSheet, makeGlowSprite,
   makeLanternSprite, makeMobSheet, makeTileset, tileCanvas,
 } from './pixelArt';
 
@@ -34,7 +34,9 @@ const PITCH = THREE.MathUtils.degToRad(38);
 /** Ritmo das falas soltas dos donos: uma a cada tantos segundos, segurando por tantos, só a tantas casas. */
 const CHATTER_EVERY = 7.5;
 const CHATTER_HOLD = 4.5;
-const CHATTER_RANGE = 11;
+// Perto de verdade: a onze casas o dono falava do outro lado da praça, com o balão aparecendo no canto da
+// tela sem o herói ter chegado nele (T141).
+const CHATTER_RANGE = 5;
 const FOV = 30;
 /**
  * Quanto a câmera precisa recuar para a vila caber.
@@ -148,10 +150,12 @@ export class Village3D {
   daylight = 0;
   private dayCheckT = 0;
   private nightOnly: THREE.Object3D[] = [];
+  /** Só de dia: borboletas. Par diurno do `nightOnly`, que guarda vagalumes e lanternas (T136). */
+  private dayOnly: THREE.Object3D[] = [];
   private windowMats: THREE.MeshStandardMaterial[] = [];
   /** Prédios que ficam transparentes quando o herói passa atrás deles (a câmera olha do sul).
    *  `roofOnly` separa o telhado do resto: ele some bem antes, porque é o que come a tela (T131). */
-  private occluders: { g: THREE.Group; x1: number; x2: number; y1: number; y2: number; k: number; roofOnly?: boolean }[] = [];
+  private occluders: { g: THREE.Group; x1: number; x2: number; y1: number; y2: number; k: number; roofOnly?: boolean; alvo?: number }[] = [];
   private fpsSamples: number[] = [];
   private qualityLocked = false;
 
@@ -389,7 +393,10 @@ export class Village3D {
     roofMat.map!.wrapS = roofMat.map!.wrapT = THREE.RepeatWrapping;
 
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(st.w, rows, depth), [side, side, back, back, front, back]);
+    // A ordem do BoxGeometry é +X, -X, topo, fundo, frente, trás. O topo levava a mesma parede das laterais, e
+    // quando o telhado ficava translúcido para achar o herói aparecia uma tampa de prateleiras: uma caixa com
+    // todas as faces iguais. Com a telha ali em cima, o que sobra continua parecendo casa (T137).
+    const body = new THREE.Mesh(new THREE.BoxGeometry(st.w, rows, depth), [side, side, roofMat, back, front, back]);
     body.position.set(0, rows / 2, 0);
     body.castShadow = body.receiveShadow = true;
     g.add(body);
@@ -532,6 +539,7 @@ export class Village3D {
     this.moon.intensity = 1.25 + d.light * 1.6;
     for (const m of this.windowMats) m.emissiveIntensity = 0.25 + (1 - d.light) * 0.75;
     for (const o of this.nightOnly) o.visible = d.light < 0.55;
+    for (const o of this.dayOnly) o.visible = d.light >= 0.55;
   }
 
   /** Herói atrás de um prédio: o prédio fica translúcido (volta ao normal quando ele sai). */
@@ -543,7 +551,7 @@ export class Village3D {
       const behind = px > o.x1 && px < o.x2 && py > o.y1 && py < o.y2;
       // O telhado some quase de vez (0,1): a 0,3 ele continuava uma laje pálida ocupando meia tela, que
       // é justamente o que incomodava. O corpo do prédio fica em 0,3, que basta para achar o herói.
-      const want = behind ? (o.roofOnly ? 0.1 : 0.3) : 1;
+      const want = behind ? (o.alvo ?? (o.roofOnly ? 0.08 : 0.2)) : 1;
       if (Math.abs(o.k - want) < 0.01) continue;
       o.k += (want - o.k) * Math.min(1, dt * 8);
       if (Math.abs(o.k - want) < 0.01) o.k = want;
@@ -583,26 +591,49 @@ export class Village3D {
     });
   }
 
-  private instanced(geo: THREE.BufferGeometry, mat: THREE.Material, items: THREE.Matrix4[], shadow = true) {
+  private instanced(geo: THREE.BufferGeometry, mat: THREE.Material, items: THREE.Matrix4[], shadow = true, pai?: THREE.Object3D) {
     if (items.length === 0) return;
     const m = new THREE.InstancedMesh(geo, mat, items.length);
     items.forEach((mx, i) => m.setMatrixAt(i, mx));
     m.castShadow = shadow && !this.lowPower;
     m.receiveShadow = true;
-    this.scene.add(m);
+    (pai ?? this.scene).add(m);
   }
 
   private buildTrees() {
     const { tiles } = this.data.map;
-    const mats = [0, 1].map((v) => new THREE.MeshStandardMaterial({ map: tex(hdTree(v as 0 | 1, 3 + v)), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 }));
-    const lists: THREE.Matrix4[][] = [[], []];
+    // Balanço: a vila estava parada demais, e árvore de verdade mexe. O empurrão cresce de baixo para cima
+    // (nada se move no tronco, a copa inteira vai junto) e cada árvore tem fase própria, tirada da posição
+    // dela, senão o bosque balança em bloco e parece bandeira. T136.
+    const vento = { value: 0 };
+    const mats = [0, 1, 2, 3].map((v) => {
+      const m = new THREE.MeshStandardMaterial({ map: tex(hdTree(v as 0 | 1 | 2 | 3, 3 + v)), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 });
+      m.onBeforeCompile = (shader) => {
+        shader.uniforms.uVento = vento;
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', 'uniform float uVento;\n#include <common>')
+          .replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+            float fase = instanceMatrix[3][0] * 0.9 + instanceMatrix[3][2] * 0.6;
+            float altura = max(0.0, uv.y - 0.25);
+            transformed.x += sin(uVento * 1.1 + fase) * 0.09 * altura;
+            transformed.z += cos(uVento * 0.8 + fase * 1.3) * 0.04 * altura;`,
+          );
+      };
+      return m;
+    });
+    this.animated.push((time) => { vento.value = time; });
+    const lists: THREE.Matrix4[][] = [[], [], [], []];
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(TILT, 0, 0));
     tiles.forEach((row, y) => row.forEach((id, x) => {
       if (id !== TILE.TREE) return;
       const h = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
       const r = h - Math.floor(h);
-      const s = 1.6 + r * 0.7;
-      const variant = r > 0.55 ? 1 : 0;
+      // Quatro desenhos desde a T136: copa, pinheiro, árvore florida e arbusto. A florida é rara (uma em dez)
+      // porque é a que puxa o olho, e o arbusto fica baixo, senão vira moita do tamanho de árvore.
+      const variant = r > 0.9 ? 2 : r > 0.78 ? 3 : r > 0.45 ? 1 : 0;
+      const s = (variant === 3 ? 0.9 : 1.6) + r * (variant === 3 ? 0.25 : 0.7);
       lists[variant]!.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5 + (r - 0.5) * 0.3, (s * 1.5) / 2, y + 0.55), q, new THREE.Vector3(s, s * 1.5, 1)));
     }));
     const geo = new THREE.PlaneGeometry(1, 1);
@@ -636,28 +667,73 @@ export class Village3D {
 
   private buildRocks() {
     const { tiles } = this.data.map;
+    // Linha da boca: tudo que vem ao sul dela é o miolo do rochedão, e vai subindo até o fundo.
+    let caveY = tiles.length;
+    let caveX = 0;
+    tiles.forEach((row, y) => row.forEach((t, x) => { if (t === TILE.CAVE) { caveY = y; caveX = x; } }));
+    // O rochedo inteiro num grupo: assim ele fica translúcido quando o herói chega na entrada, como um prédio.
+    // Sem isso o herói e o Gorm sumiam atrás da pedra justamente na hora de descer (T142).
+    const rochedo = new THREE.Group();
+    this.scene.add(rochedo);
     const rock = new THREE.MeshStandardMaterial({ map: tex(hdRock(), [1, 1]), roughness: 1, flatShading: true });
     const items: THREE.Matrix4[] = [];
+    // Pedra de borda vira sprite desenhado, pedra de dentro continua bloco: o rochedão inteiro em bloco
+    // parecia um monte de cubos, e só em sprite ele perdia o volume que faz o vão da entrada (T140).
+    const vizinhos = (x: number, y: number) =>
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => {
+        const n = tiles[y + (dy as number)]?.[x + (dx as number)];
+        return n === TILE.ROCK || n === TILE.CAVE;
+      }).length;
+    const soltas: Array<[number, number, number]> = [];
     tiles.forEach((row, y) => row.forEach((t, x) => {
       if (t !== TILE.ROCK && t !== TILE.CAVE) return;
       const h = Math.sin(x * 7.1 + y * 3.7) * 1000;
       const r = h - Math.floor(h);
-      const height = t === TILE.CAVE ? 1.5 : 0.9 + r * 1.4;
-      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, r * 0.6, 0));
-      items.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5, height / 2, y + 0.5), q, new THREE.Vector3(1.05, height, 1.05)));
+      if (t === TILE.ROCK && vizinhos(x, y) <= 2) {
+        soltas.push([x, y, r]);
+        return;
+      }
+      // Encosta, não pilha: as pedras da frente ficam baixas e vão subindo para o fundo, senão o rochedão
+      // tapa a boca da masmorra e vira um monte de pedras do tamanho de uma casa (T141).
+      const fundo = Math.max(0, Math.min(1, (y - caveY) / 4));
+      // As pedras ao lado da boca ficam rasteiras: na altura normal elas tapavam o vigia e o próprio herói
+      // parado no pátio da entrada (T142).
+      const beiraBoca = y === caveY && Math.abs(x - caveX) <= 2;
+      const height = t === TILE.CAVE ? 1.5 : beiraBoca ? 0.32 + r * 0.18 : 0.55 + fundo * 1.5 + r * 0.5;
+      // Cada pedra tomba um pouco para um lado e tem largura própria: todas de pé, do mesmo tamanho e giradas
+      // só no eixo de cima, o rochedão virava uma grade de cubos iguais (T140).
+      const r2 = Math.abs(Math.sin(x * 2.3 + y * 5.9));
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler((r - 0.5) * 0.5, r * 6.3, (r2 - 0.5) * 0.5));
+      const largura = 0.95 + r2 * 0.45;
+      items.push(new THREE.Matrix4().compose(
+        new THREE.Vector3(x + 0.5 + (r - 0.5) * 0.25, height / 2, y + 0.5 + (r2 - 0.5) * 0.25),
+        q,
+        new THREE.Vector3(largura, height, 0.95 + r * 0.4),
+      ));
       if (t === TILE.CAVE) {
         // A entrada fica voltada para o norte, de onde chega o caminho, e é um desenho só (arco, escada, archotes)
         // em vez do retângulo preto de antes. A inclinação é a mesma das árvores, para casar com a câmera.
         const boca = new THREE.Mesh(
-          new THREE.PlaneGeometry(2.8, 2.54),
+          new THREE.PlaneGeometry(2.6, 2.6),
           // Material básico de propósito: o desenho já tem a luz dos archotes e do brilho azul pintada, e com
           // material iluminado a face virada para o sul ficava preta, igual ao buraco que ela veio substituir.
-          new THREE.MeshBasicMaterial({ map: tex(hdCave()), alphaTest: 0.5, transparent: true, side: THREE.DoubleSide }),
+          // Sem `transparent`: material transparente vai para a fila que o three desenha por último, e aí a
+          // boca passava por cima do herói e do vigia mesmo sem escrever profundidade. Com alphaTest ela é
+          // opaca, entra na fila dos opacos e o `renderOrder` abaixo a põe antes de todo mundo (T142).
+          new THREE.MeshBasicMaterial({ map: tex(hdCave()), alphaTest: 0.5, side: THREE.DoubleSide }),
         );
-        boca.position.set(x + 0.5, 1.2, y + 1);
+        // Encostada na cara norte do rochedo: a trilha desce por cima e a boca está virada para a câmera, sem
+        // obrigar a volta pelo outro lado (T138).
+        boca.position.set(x + 0.5, 1.1, y - 0.15);
         boca.rotation.set(TILT, 0, 0);
+        // A boca é parede pintada, não um muro. Ela desenha depois do chão e das pedras (que a recortam como
+        // sempre), mas não escreve profundidade, então o herói e o vigia — que o `renderOrder` deles põe por
+        // último — aparecem na frente dela. Com profundidade normal ela ficava mais ao sul que os dois e
+        // engolia ambos justamente na hora de descer (T142).
+        boca.renderOrder = 1;
+        (boca.material as THREE.MeshBasicMaterial).depthWrite = false;
         const luz = new THREE.PointLight('#4ea8ff', 5, 6, 1.8);
-        luz.position.set(x + 0.5, 0.9, y + 1.4);
+        luz.position.set(x + 0.5, 0.9, y - 0.3);
         const g = new THREE.Group();
         g.add(boca, luz);
         g.traverse((o) => { o.userData.place = 'masmorra'; });
@@ -668,7 +744,34 @@ export class Village3D {
     }));
     const geo = new THREE.DodecahedronGeometry(0.55, 0);
     geo.scale(1, 1 / 1.1, 1);
-    this.instanced(geo, rock, items);
+    this.instanced(geo, rock, items, true, rochedo);
+
+    // As soltas: plano inclinado para a câmera, como árvore e barril.
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(TILT, 0, 0));
+    const pedraMats = (['pedregulho', 'pedrinhas'] as const).map((qual) => new THREE.MeshStandardMaterial({
+      map: tex(hdBoulder(qual)), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1,
+    }));
+    const listas: THREE.Matrix4[][] = [[], []];
+    for (const [x, y, r] of soltas) {
+      const qual = r > 0.55 ? 1 : 0;
+      const s = (qual ? 0.75 : 0.95) + r * 0.25;
+      listas[qual]!.push(new THREE.Matrix4().compose(new THREE.Vector3(x + 0.5, s / 2, y + 0.5), q, new THREE.Vector3(s, s, 1)));
+    }
+    const plano = new THREE.PlaneGeometry(1, 1);
+    listas.forEach((items2, i) => this.instanced(plano, pedraMats[i]!, items2, true, rochedo));
+
+    // Área do rochedão, com uma casa de folga, começando no pátio da boca: entrou ali, a pedra abre.
+    let x1 = Infinity; let x2 = -Infinity; let y2 = -Infinity;
+    tiles.forEach((row, y) => row.forEach((t, x) => {
+      if (t !== TILE.ROCK && t !== TILE.CAVE) return;
+      if (Math.abs(x - caveX) > 8 || Math.abs(y - caveY) > 10) return;
+      x1 = Math.min(x1, x); x2 = Math.max(x2, x + 1); y2 = Math.max(y2, y + 1);
+    }));
+    if (x1 < x2) {
+      // 0,32 e não 0,2: pedra some demais em 0,2 e o rochedão vira um vulto. Aqui ainda dá para ver o relevo
+      // e já dá para enxergar o herói, o vigia e a boca por trás dela.
+      this.occluders.push({ g: rochedo, x1: x1 - 1, x2: x2 + 1, y1: caveY - 1.5, y2: y2 + 1, k: 1, alvo: 0.32 });
+    }
   }
 
   private buildBridge() {
@@ -777,7 +880,35 @@ export class Village3D {
     }));
     this.scene.add(fireflies);
     this.nightOnly.push(fireflies, ...lanterns);
+
+    // Borboletas: o gramado de dia não tinha bicho nenhum, e a vila parecia vazia até anoitecer. Cada uma vagueia
+    // em volta de um ponto seu, com um sobe-e-desce curto que imita o bater de asa, e some quando escurece.
+    const asas: Array<[string, string]> = [['#f6e27a', '#c98f2f'], ['#f2f4ff', '#9fb0d8'], ['#f0a35e', '#a8542a'], ['#d9a7ef', '#7d4ea8']];
+    const borboletas: THREE.Sprite[] = [];
+    for (let i = 0; i < (this.lowPower ? 10 : 24); i++) {
+      const [w, e] = asas[i % asas.length]!;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(makeButterflySprite(w, e)), transparent: true, depthWrite: false }));
+      sp.scale.set(0.22, 0.22, 1);
+      sp.userData.base = new THREE.Vector3(4 + Math.random() * (map.width - 8), 0.7 + Math.random() * 0.8, 4 + Math.random() * (map.height - 8));
+      sp.userData.phase = Math.random() * 10;
+      sp.userData.speed = 0.3 + Math.random() * 0.35;
+      sp.position.copy(sp.userData.base as THREE.Vector3);
+      borboletas.push(sp);
+      this.scene.add(sp);
+    }
+    this.dayOnly.push(...borboletas);
+
     this.animated.push((time, dt) => {
+      for (const sp of borboletas) {
+        const b = sp.userData.base as THREE.Vector3;
+        const f = sp.userData.phase as number;
+        const v = sp.userData.speed as number;
+        sp.position.set(
+          b.x + Math.sin(time * v + f) * 1.6 + Math.sin(time * v * 2.7 + f) * 0.3,
+          b.y + Math.abs(Math.sin(time * 6 + f)) * 0.18,
+          b.z + Math.cos(time * v * 0.8 + f * 1.4) * 1.4,
+        );
+      }
       for (const sp of lanterns) {
         sp.position.y += sp.userData.speed * dt;
         sp.position.x += Math.sin(time * 0.5 + sp.userData.phase) * 0.004;
@@ -815,6 +946,8 @@ export class Village3D {
       mesh.rotation.x = TILT;
       mesh.castShadow = !this.lowPower;
       mesh.userData.actor = id;
+      // Depois da boca da masmorra, que não escreve profundidade: sem isso o herói e o vigia sumiam dentro dela.
+      mesh.renderOrder = 2;
       const shadow = new THREE.Mesh(shadowGeo, shadowMat);
       shadow.rotation.x = -Math.PI / 2;
       this.scene.add(mesh, shadow);
@@ -828,7 +961,7 @@ export class Village3D {
     });
 
     this.world.add({ id: PLAYER, kind: 'player', pos: { ...map.spawn }, speed: 4.5 });
-    if (import.meta.env.DEV) (window as unknown as { __tiquestTeleport?: (x: number, y: number) => void }).__tiquestTeleport = (x, y) => { const e = this.world.get(PLAYER); if (e) e.pos = { x, y }; };
+    if (import.meta.env.DEV) (window as unknown as { __tiquestTeleport?: (x: number, y: number) => void }).__tiquestTeleport = (x, y) => { const e = this.world.get(PLAYER); if (!e) return; e.path = []; e.pos = { x, y }; e.from = { x, y }; e.progress = 1; };
     // Herói com aparência LPC: a folha é montada no navegador e desenhada quando fica pronta.
     const look = (this.look = (appearance: Appearance | undefined, classId: string, label: string | undefined, id: string) => {
       const kind = id === PLAYER ? 'player' : 'npc';
@@ -874,7 +1007,7 @@ export class Village3D {
     for (const dono of SHOPKEEPERS) {
       const porta = map.places.find((pl) => pl.id === dono.place)?.door;
       if (!porta) continue;
-      const vaga = this.keeperSpot(porta);
+      const vaga = (dono.spot && this.world.isFree(dono.spot) ? dono.spot : null) ?? this.keeperSpot(porta);
       if (!vaga) continue;
       const id = `npc:${keeperId(dono.place)}`;
       this.world.add({ id, kind: 'npc', pos: vaga, speed: 0, facing: 'down' });
@@ -1059,30 +1192,59 @@ export class Village3D {
       let atual = '';
       for (const palavra of text.split(' ')) {
         const tenta = atual ? `${atual} ${palavra}` : palavra;
-        if (ctx.measureText(tenta).width > 460 && atual) {
+        if (ctx.measureText(tenta).width > 420 && atual) {
           linhas.push(atual);
           atual = palavra;
         } else atual = tenta;
         if (linhas.length === 3) break;
       }
       if (atual && linhas.length < 3) linhas.push(atual);
+
+      // Balão de verdade desde a T141: antes era só texto com contorno solto no ar, e de longe sumia no
+      // cenário. A caixa tem os cantos cortados, como as janelas de madeira do jogo, e um rabicho apontando
+      // para quem fala.
       const alturaLinha = 40;
-      const topo = 96 - ((linhas.length - 1) * alturaLinha) / 2;
-      ctx.lineWidth = 10;
-      ctx.lineJoin = 'round';
-      for (const [i, linha] of linhas.entries()) {
-        ctx.strokeStyle = 'rgba(20,12,6,.92)';
-        ctx.strokeText(linha, 256, topo + i * alturaLinha);
-        ctx.fillStyle = '#f6e3a1';
-        ctx.fillText(linha, 256, topo + i * alturaLinha);
-      }
+      const larg = Math.min(470, Math.max(140, ...linhas.map((l) => ctx.measureText(l).width)) + 44);
+      const alt = linhas.length * alturaLinha + 26;
+      const x0 = (c.width - larg) / 2;
+      const y0 = 10;
+      const corte = 10;
+      const caixa = () => {
+        ctx.beginPath();
+        ctx.moveTo(x0 + corte, y0);
+        ctx.lineTo(x0 + larg - corte, y0);
+        ctx.lineTo(x0 + larg, y0 + corte);
+        ctx.lineTo(x0 + larg, y0 + alt - corte);
+        ctx.lineTo(x0 + larg - corte, y0 + alt);
+        ctx.lineTo(c.width / 2 + 16, y0 + alt);
+        ctx.lineTo(c.width / 2, y0 + alt + 26);
+        ctx.lineTo(c.width / 2 - 16, y0 + alt);
+        ctx.lineTo(x0 + corte, y0 + alt);
+        ctx.lineTo(x0, y0 + alt - corte);
+        ctx.lineTo(x0, y0 + corte);
+        ctx.closePath();
+      };
+      caixa();
+      ctx.fillStyle = 'rgba(28,17,9,.93)';
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#d6b26a';
+      ctx.stroke();
+      // Fio claro por dentro, igual à ferragem das janelas.
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(246,227,161,.35)';
+      ctx.stroke();
+
+      const topo = y0 + 13 + alturaLinha / 2;
+      ctx.fillStyle = '#f6e3a1';
+      for (const [i, linha] of linhas.entries()) ctx.fillText(linha, c.width / 2, topo + i * alturaLinha);
     };
     paint();
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     document.fonts?.load(font).then(() => { paint(); t.needsUpdate = true; }).catch(() => undefined);
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false }));
-    sp.scale.set(3.4, 1.28, 1);
+    sp.scale.set(2.6, 0.98, 1);
     sp.renderOrder = 11;
     this.scene.add(sp);
     return sp;
@@ -1177,8 +1339,9 @@ export class Village3D {
       const stride = v.classId ? WEAPON_STYLE[favoriteWeapon(v.classId)].stride : 0.25;
       if (moving) this.walkPhase.set(id, ((this.walkPhase.get(id) ?? 0) + (this.frameDt * a.speed) / (8 * stride)) % 1);
       v.label?.position.set(x, size * (v.sheet === 'lpc' ? 0.86 : 1) + 0.3 + (v.labelLift ?? 0), z);
-      // O balão fica acima do rótulo, para não cobrir o nome de quem está falando.
-      v.bubble?.sprite.position.set(x, size * (v.sheet === 'lpc' ? 0.86 : 1) + 1.05 + (v.labelLift ?? 0), z);
+      // O balão fica logo acima do rótulo, para não cobrir o nome de quem está falando nem subir tão alto que
+      // pareça solto no céu (T141).
+      v.bubble?.sprite.position.set(x, size * (v.sheet === 'lpc' ? 0.86 : 1) + 0.62 + (v.labelLift ?? 0), z);
     }
   }
 

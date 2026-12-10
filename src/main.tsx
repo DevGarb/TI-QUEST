@@ -4,7 +4,11 @@ import { BrowserRouter, MemoryRouter } from 'react-router-dom';
 import App from './App';
 import { SERVER_MODE } from './server/config';
 import { ServerGate } from './components/ServerGate';
+import { instalaCursorClique } from './game/cursorClique';
 import './index.css';
+
+// Luva fechada enquanto o botao esta apertado (T145): cursor nao aceita animacao, so troca de imagem.
+instalaCursorClique();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

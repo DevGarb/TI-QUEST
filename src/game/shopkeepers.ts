@@ -59,6 +59,11 @@ export type Shopkeeper = {
   chatter: string[];
   /** Dicas que dependem do estado do herói. Entram no fim da conversa, no máximo duas. */
   tips: Tip[];
+  /**
+   * Casa fixa, quando a vaga escolhida sozinha ao lado da porta não serve. Só vale se estiver livre; se
+   * estiver ocupada, o dono volta a nascer ao lado da porta.
+   */
+  spot?: { x: number; y: number };
 };
 
 /** As dicas que casam com a situação, da mais específica para a mais geral, no máximo `max`. */
@@ -172,6 +177,8 @@ export const SHOPKEEPERS: Shopkeeper[] = [
   },
   {
     place: 'masmorra',
+    // Uma casa à direita do pátio: ao lado da porta ele ficava em cima da trilha que desce para a boca (T145).
+    spot: { x: 44, y: 22 },
     name: 'Gorm',
     role: 'vigia da Masmorra',
     classId: 'guardiao_firewall',

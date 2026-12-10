@@ -4,8 +4,6 @@
 Sao quatro imagens do ChatGPT, na mesma sessao de arte das outras:
 
   tiquest_chao_arena.png   grama escura e pisada da arena da masmorra (chefe e chamado)
-  tiquest_chao_campo.png   grama clara com trilha de terra do mapa grande (cacada e Campo dos Chamados)
-  tiquest_chao_raid.png    pedra polida quase preta com os veios de luz azul da raid
   tiquest_props_arena.png  grade 4x3 de objetos soltos, 4 por cenario, fundo verde chroma
 
 As tres texturas de chao **nao** tem fundo verde: elas preenchem a imagem inteira, porque sao textura e nao
@@ -37,10 +35,10 @@ DEST = os.path.join(OUT, 'arena')
 # 4 por 4 casas de 32 px.
 LADO = 128
 
+# A caca e a raid sairam daqui na T143: as duas passaram a ter 4 variantes de chao, importadas pelo
+# `import_chao_variantes.py`. Aqui ficou so a arena, que e um cenario pequeno e fechado.
 CHAOS = {
     'arena': 'tiquest_chao_arena.png',
-    'campo': 'tiquest_chao_campo.png',
-    'raid': 'tiquest_chao_raid.png',
 }
 
 # Grade dos props: uma linha por cenario, na ordem em que foram pedidos.

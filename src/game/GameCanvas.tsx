@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Village3D, qualityPreference } from './village3d';
+import { preloadHdArt } from './hdArt';
 import type { WorldData } from './types';
 
 /** Monta a Vila em 3D (HD-2D) dentro de um div e a destrói ao sair da tela. */
@@ -12,13 +13,22 @@ export default function GameCanvas({ data }: { data: WorldData }) {
   useEffect(() => {
     if (!host.current) return;
     let world: Village3D | null = null;
-    try {
-      world = new Village3D(host.current, initial.current, qualityPreference());
-    } catch (err) {
-      console.error('Falha ao iniciar o mundo 3D', err);
-      setFailed(true);
-    }
-    return () => world?.dispose();
+    let saiu = false;
+    // A cena espera as texturas do time: montar antes fazia a vila abrir no desenho por código e trocar pedaço
+    // por pedaço na frente do jogador (T141). Se alguma não chegar, entra assim mesmo, com a reserva.
+    void preloadHdArt().then(() => {
+      if (saiu || !host.current) return;
+      try {
+        world = new Village3D(host.current, initial.current, qualityPreference());
+      } catch (err) {
+        console.error('Falha ao iniciar o mundo 3D', err);
+        setFailed(true);
+      }
+    });
+    return () => {
+      saiu = true;
+      world?.dispose();
+    };
   }, []);
 
   if (failed) {

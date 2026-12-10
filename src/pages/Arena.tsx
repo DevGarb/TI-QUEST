@@ -25,6 +25,7 @@ import ItemIcon from '../components/ItemIcon';
 import MonsterFace from '../components/MonsterFace';
 import Ribbon from '../components/Ribbon';
 import { RARITY_COLOR, RARITY_LABEL, equippedWeapon, weaponStats } from '../domain/weapons';
+import { CURSOR_ARENA, CURSOR_ARENA_GOLPE, GOLPE_MS } from '../game/cursors';
 import { ArenaRenderer } from '../game/arenaRenderer';
 import { BattleVfx } from '../game/battleVfx';
 import { allExams, useGame, walletOf } from '../store/gameStore';
@@ -150,6 +151,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
   const powers = useMemo(() => powersOf(character.classId), [character.classId]);
 
   const [round, setRound] = useState(0);
+  const [golpe, setGolpe] = useState(false);
   const stateRef = useRef<ArenaState | null>(null);
   const [hud, setHud] = useState<Hud | null>(null);
   const [warn, setWarn] = useState<string | null>(null);
@@ -872,6 +874,21 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
     };
   }, [powers]);
 
+  // Quadro do golpe no cursor (T144). O sistema desenha o ponteiro fora da pagina, entao nenhuma animacao
+  // de CSS chega nele: o jeito de animar e trocar o valor de `cursor` por um instante.
+  const golpeTimer = useRef<number | null>(null);
+  const golpeia = () => {
+    setGolpe(true);
+    if (golpeTimer.current !== null) window.clearTimeout(golpeTimer.current);
+    golpeTimer.current = window.setTimeout(() => {
+      golpeTimer.current = null;
+      setGolpe(false);
+    }, GOLPE_MS);
+  };
+  useEffect(() => () => {
+    if (golpeTimer.current !== null) window.clearTimeout(golpeTimer.current);
+  }, []);
+
   const local = (e: { clientX: number; clientY: number }) => {
     const r = canvasRef.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -890,6 +907,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       return;
     }
     mouse.current = { ...local(e), down: e.button === 0 };
+    if (e.button === 0) golpeia();
   };
   const onPointerMove = (e: RPointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === 'touch') {
@@ -928,7 +946,8 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
         <canvas
           ref={canvasRef}
           className="absolute inset-0 h-full w-full touch-none"
-          style={{ cursor: TOUCH ? 'default' : 'crosshair' }}
+          // Espada no lugar da cruz do navegador (T144), que sumia no cenario, com quadro de golpe no clique.
+          style={{ cursor: TOUCH ? 'default' : golpe ? CURSOR_ARENA_GOLPE : CURSOR_ARENA }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}

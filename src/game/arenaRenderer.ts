@@ -186,11 +186,20 @@ export class ArenaRenderer {
    * a esquerda, a de baixo de cabeça para cima). A textura veio desenhada como um quadro, não como um ladrilho
    * que fecha sozinho: repetida crua, a borda direita encosta na esquerda e aparece uma linha a cada 4 casas.
    * Espelhado, cada emenda encontra o próprio reflexo e some.
+   *
+   * Quando o cenário tem mais de uma variante de chão (T143), cada bloco sorteia a sua: a caça ganha trilha de
+   * terra, pedras e grama seca no meio da grama, e o salão da raid deixa de ser o mesmo ladrilho azul do começo
+   * ao fim. O sorteio é por posição e sempre dá o mesmo resultado, senão o chão mudava a cada redesenho.
    */
-  private tileFloor(g: CanvasRenderingContext2D, tex: HTMLImageElement, W: number, H: number, sc: number) {
+  private tileFloor(g: CanvasRenderingContext2D, texturas: HTMLImageElement[], W: number, H: number, sc: number) {
     const span = (FLOOR_TILE / 32) * sc; // a textura cobre 4 por 4 casas
+    // Variante mais comum que as outras: a limpa é o fundo e as marcadas são a exceção, senão o chão inteiro
+    // vira trilha e mancha e cansa tanto quanto o tapete de antes.
+    const sorteio = [0, 0, 1, 0, 2, 0, 3, 0, 1, 0, 0, 2, 0, 3, 0, 1];
     for (let j = 0; j * span < H * sc; j++)
       for (let i = 0; i * span < W * sc; i++) {
+        const h = Math.abs(Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1;
+        const tex = texturas[sorteio[Math.floor(h * sorteio.length)]! % texturas.length] ?? texturas[0]!;
         g.save();
         g.translate(i * span + (i % 2 ? span : 0), j * span + (j % 2 ? span : 0));
         g.scale(i % 2 ? -1 : 1, j % 2 ? -1 : 1);
@@ -226,7 +235,7 @@ export class ArenaRenderer {
     const g = c.getContext('2d')!;
     g.imageSmoothingEnabled = false;
     if (sceneReady(this.theme)) {
-      this.tileFloor(g, piece(FLOOR_OF[this.theme])!, W, H, sc);
+      this.tileFloor(g, FLOOR_OF[this.theme].map((n) => piece(n)!), W, H, sc);
       this.drawProps(g, s, sc);
       this.floor = c;
       this.floorArt = true;

@@ -16,6 +16,17 @@ import sheepSheet from '../assets/ui/bichos/ovelha.png';
 import pigSheet from '../assets/ui/bichos/porco.png';
 import chickenSheet from '../assets/ui/bichos/galinha.png';
 import duckSheet from '../assets/ui/bichos/pato.png';
+import barrelArt from '../assets/ui/objetos/barrel.png';
+import crateArt from '../assets/ui/objetos/crate.png';
+import hayArt from '../assets/ui/objetos/hay.png';
+import planterArt from '../assets/ui/objetos/planter.png';
+import benchArt from '../assets/ui/objetos/bench.png';
+import wellArt from '../assets/ui/objetos/well.png';
+import signArt from '../assets/ui/objetos/sign.png';
+import troughArt from '../assets/ui/objetos/trough.png';
+import stallArt from '../assets/ui/objetos/stall.png';
+import scarecrowArt from '../assets/ui/objetos/scarecrow.png';
+import coopArt from '../assets/ui/objetos/coop.png';
 
 type Animated = (time: number, dt: number) => void;
 
@@ -124,6 +135,11 @@ function makeProp(p: Prop, animated: Animated[]): THREE.Group {
   const g = new THREE.Group();
   const cx = p.w / 2;
   const cz = p.h / 2;
+  const sprite = spriteDoProp(p);
+  if (sprite) {
+    g.add(sprite);
+    return g;
+  }
   switch (p.kind) {
     case 'barrel': {
       box(g, 0.5, 0.7, 0.5, p.variant ? '#6b4423' : WOOD, cx, 0, cz);
@@ -266,6 +282,56 @@ function makeProp(p: Prop, animated: Animated[]): THREE.Group {
 }
 
 /** Objetos grandes (celeiro, moinho) devolvidos para ficarem translúcidos com o herói atrás, como os prédios. */
+/* ── objetos de rua desenhados pelo time (T139) ──
+ *
+ * O barril, o caixote e o jarro de flores eram blocos montados por codigo, e destoavam do resto da vila agora
+ * que casa, chao e arvore tem desenho. Cada um virou um sprite de pe, inclinado para a camera como os bonecos
+ * e as arvores. Quem nao tem desenho (celeiro, moinho) continua em voxel, logo abaixo.
+ */
+const PROP_ART: Partial<Record<Prop['kind'], string>> = {
+  barrel: barrelArt, crate: crateArt, hay: hayArt, planter: planterArt, bench: benchArt,
+  well: wellArt, sign: signArt, trough: troughArt, stall: stallArt, scarecrow: scarecrowArt, coop: coopArt,
+};
+
+/** Altura de cada peca em casas: o desenho e quadrado, mas um barril nao tem a altura de um espantalho. */
+const PROP_ALTURA: Partial<Record<Prop['kind'], number>> = {
+  barrel: 1.1, crate: 1, hay: 0.95, planter: 1.15, bench: 0.95, well: 1.25,
+  sign: 1.3, trough: 0.85, stall: 1.6, scarecrow: 1.9, coop: 1.5,
+};
+
+const propTex = new Map<string, THREE.Texture>();
+function texturaDoProp(kind: Prop['kind']): THREE.Texture | null {
+  const src = PROP_ART[kind];
+  if (!src) return null;
+  let t = propTex.get(kind);
+  if (!t) {
+    t = new THREE.TextureLoader().load(src);
+    t.magFilter = t.minFilter = THREE.NearestFilter;
+    t.generateMipmaps = false;
+    t.colorSpace = THREE.SRGBColorSpace;
+    propTex.set(kind, t);
+  }
+  return t;
+}
+
+/** O objeto como sprite de pe, ou `null` para quem ainda e desenhado por codigo. */
+function spriteDoProp(p: Prop): THREE.Mesh | null {
+  const t = texturaDoProp(p.kind);
+  if (!t) return null;
+  const alt = PROP_ALTURA[p.kind] ?? 1;
+  // O desenho sai quadrado da folha, entao a largura e a propria altura: multiplicar pelas casas que a peca
+  // ocupa esticava o poco para os lados, que e de uma casa so mas alto (T139).
+  const larg = alt;
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(larg, alt),
+    new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 }),
+  );
+  m.position.set(p.w / 2, alt / 2, p.h / 2);
+  m.rotation.x = TILT;
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
 export function buildProps(map: VillageMap, scene: THREE.Scene, animated: Animated[]): { g: THREE.Group; p: Prop }[] {
   const big: { g: THREE.Group; p: Prop }[] = [];
   for (const p of map.props) {

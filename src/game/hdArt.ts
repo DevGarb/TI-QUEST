@@ -40,6 +40,22 @@ import roofBibliotecaArt from '../assets/ui/predios/telha_biblioteca.png';
 import roofTorreArt from '../assets/ui/predios/telha_torre.png';
 import roofFerreiroArt from '../assets/ui/predios/telha_ferreiro.png';
 import roofBoticaArt from '../assets/ui/predios/telha_botica.png';
+import gramaArt from '../assets/ui/natureza/grama.png';
+import gramaFloresArt from '../assets/ui/natureza/grama_flores.png';
+import gramaAltaArt from '../assets/ui/natureza/grama_alta.png';
+import gramaFolhasArt from '../assets/ui/natureza/grama_folhas.png';
+import gramaPedrasArt from '../assets/ui/natureza/grama_pedras.png';
+import calcamentoArt from '../assets/ui/natureza/calcamento.png';
+import calcamentoGastoArt from '../assets/ui/natureza/calcamento_gasto.png';
+import terraArt from '../assets/ui/natureza/terra.png';
+import arvoreCopaArt from '../assets/ui/natureza/arvore_copa.png';
+import arvorePinhoArt from '../assets/ui/natureza/arvore_pinho.png';
+import arvoreFlorArt from '../assets/ui/natureza/arvore_flor.png';
+import arbustoArt from '../assets/ui/natureza/arbusto.png';
+import rochedoArt from '../assets/ui/natureza/rochedo.png';
+import pedregulhoArt from '../assets/ui/natureza/pedregulho.png';
+import pedrinhasArt from '../assets/ui/natureza/pedrinhas.png';
+import bocaArt from '../assets/ui/natureza/masmorra_boca.png';
 import doorArt from '../assets/ui/predios/porta.png';
 import windowArt from '../assets/ui/predios/janela.png';
 
@@ -54,11 +70,43 @@ const ART_SRC: Record<string, string> = {
   telha_taverna: roofTavernaArt, telha_academia: roofAcademiaArt, telha_biblioteca: roofBibliotecaArt,
   telha_torre: roofTorreArt, telha_ferreiro: roofFerreiroArt, telha_botica: roofBoticaArt,
   porta: doorArt, janela: windowArt,
+  grama: gramaArt, grama_flores: gramaFloresArt, grama_alta: gramaAltaArt,
+  grama_folhas: gramaFolhasArt, grama_pedras: gramaPedrasArt,
+  calcamento: calcamentoArt, calcamento_gasto: calcamentoGastoArt, terra: terraArt,
+  arvore_copa: arvoreCopaArt, arvore_pinho: arvorePinhoArt, arvore_flor: arvoreFlorArt, arbusto: arbustoArt,
+  rochedo: rochedoArt, masmorra_boca: bocaArt, pedregulho: pedregulhoArt, pedrinhas: pedrinhasArt,
 };
+
+/* Chao desenhado pelo time: a casa sorteia uma das variacoes, para o gramado nao virar um carimbo so (T136). */
+const GRAMA = ['grama', 'grama_alta', 'grama_pedras', 'grama_folhas'];
+const CALCADA = ['calcamento', 'calcamento_gasto'];
 
 const artImages = new Map<string, HTMLImageElement>();
 const redraws: (() => void)[] = [];
 const listeners: (() => void)[] = [];
+
+/**
+ * Carrega todas as texturas do time antes de montar a vila. Sem isso a cena abre com o desenho por código e
+ * vai trocando pedaço por pedaço conforme cada imagem chega: o chão inteiro repinta a cada uma delas, e dava
+ * para ver a vila antiga virando a nova na frente do jogador (T141).
+ */
+export function preloadHdArt(): Promise<void> {
+  const todas = Object.keys(ART_SRC).map((nome) => new Promise<void>((pronto) => {
+    const img = artImages.get(nome) ?? new Image();
+    if (!artImages.has(nome)) {
+      img.src = ART_SRC[nome]!;
+      artImages.set(nome, img);
+    }
+    if (img.complete) {
+      pronto();
+      return;
+    }
+    // Uma que falhe não pode segurar a entrada: quem não chegou cai no desenho por código, como antes.
+    img.addEventListener('load', () => pronto(), { once: true });
+    img.addEventListener('error', () => pronto(), { once: true });
+  }));
+  return Promise.all(todas).then(() => undefined);
+}
 
 /** Avisa quando uma textura chega, para quem desenha a partir destes canvas marcar a textura como suja. */
 export function onHdArtLoad(fn: () => void) {
@@ -208,18 +256,34 @@ const GROUND_UNDER: Record<number, number> = {
   [TILE.FOUNTAIN]: TILE.PATH, [TILE.GATE]: TILE.SAND,
 };
 
-/** Chão debaixo de um objeto: o mais comum entre os vizinhos andáveis. */
+/** Prédio: debaixo dele vale calçamento para pintar a casa, mas ele não diz qual é o chão do vizinho. */
+const PREDIO: number[] = [TILE.WALL, TILE.WINDOW, TILE.DOOR, TILE.ROOF_RED, TILE.ROOF_BLUE, TILE.ROOF_PURPLE, TILE.ROOF_STONE];
+
+/**
+ * Chão debaixo de um objeto: o mais comum à volta, contando as oito casas vizinhas. Só as quatro de lado
+ * deixava o poste da praça virar uma ilha de grama no meio do calçamento quando empatava, e antes da T135 o
+ * banco do gramado ganhava um tapete de tijolo. As oito casas dizem em que área a peça está, que é o que
+ * importa; parede e telhado não votam, porque prédio não é chão (T135, T137).
+ */
 function propGround(tiles: number[][], x: number, y: number): number {
   const count = new Map<number, number>();
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+  const volta = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+  for (const [dx, dy] of volta) {
     const n = tiles[y + dy]?.[x + dx];
-    if (n === undefined || n === TILE.PROP) continue;
+    if (n === undefined || n === TILE.PROP || PREDIO.includes(n)) continue;
     const g = n === TILE.FLOWERS ? TILE.GRASS : GROUND_UNDER[n] ?? n;
-    if ([TILE.PATH, TILE.DIRT, TILE.SOIL, TILE.SAND, TILE.GRASS].includes(g as never)) count.set(g, (count.get(g) ?? 0) + 1);
+    if ([TILE.PATH, TILE.DIRT, TILE.SOIL, TILE.SAND, TILE.GRASS].includes(g as never)) {
+      // A casa de lado pesa o dobro da diagonal: ela é a que encosta de verdade na peça.
+      count.set(g, (count.get(g) ?? 0) + (dx === 0 || dy === 0 ? 2 : 1));
+    }
   }
+  const ordem = [TILE.GRASS, TILE.PATH, TILE.DIRT, TILE.SOIL, TILE.SAND];
   let best: number = TILE.GRASS;
   let bestN = 0;
-  for (const [g, c] of count) if (c > bestN) { best = g; bestN = c; }
+  for (const g of ordem) {
+    const c = count.get(g) ?? 0;
+    if (c > bestN) { best = g; bestN = c; }
+  }
   return best;
 }
 
@@ -228,65 +292,81 @@ export function hdGround(tiles: number[][]): HTMLCanvasElement {
   const h = tiles.length;
   const w = tiles[0]!.length;
   const [c, ctx] = canvas(w * HD, h * HD);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const id = GROUND_UNDER[tiles[y]![x]!] ?? tiles[y]![x]!;
-      const ox = x * HD;
-      const oy = y * HD;
-      const seed = x * 31 + y * 17;
-      // Debaixo de um objeto: o chão em volta (barraca na praça fica no calçamento, barril na grama fica na grama)
-      const under = id === TILE.PROP ? propGround(tiles, x, y) : id;
-      if (under === TILE.PATH || under === TILE.BRIDGE) cobble(ctx, ox, oy, seed);
-      else if (under === TILE.SOIL) soil(ctx, ox, oy, seed);
-      else if (under === TILE.DIRT) dirt(ctx, ox, oy, seed);
-      else if (under === TILE.SAND) sand(ctx, ox, oy, seed);
-      else if (under === TILE.WATER) water(ctx, ox, oy);
-      else grass(ctx, ox, oy, seed, under === TILE.FLOWERS);
-    }
-  // Meio-fio de pedra onde a estrada encontra a grama, e tufos de grama invadindo a borda
-  const soft = (n: number | undefined) => n === TILE.GRASS || n === TILE.FLOWERS || n === TILE.TREE || n === TILE.FENCE || n === TILE.ORCHARD;
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const id = GROUND_UNDER[tiles[y]![x]!] ?? tiles[y]![x]!;
-      if (id !== TILE.PATH) continue;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const n = tiles[y + dy]?.[x + dx];
-        if (!soft(n)) continue;
-        // Meio-fio: faixa de pedras claras com sombra do lado da estrada
-        const cx = dx > 0 ? (x + 1) * HD - 4 : x * HD;
-        const cy = dy > 0 ? (y + 1) * HD - 4 : y * HD;
-        if (dx !== 0) {
-          for (let k = 0; k < HD; k += 8) {
-            px(ctx, '#a39a8a', cx, y * HD + k, 4, 7);
-            px(ctx, '#c6bda9', cx + (dx > 0 ? 1 : 0), y * HD + k, 2, 1);
+  // O chão inteiro é repintado quando uma textura chega: são imagens, e na primeira passada elas ainda
+  // não carregaram (T136).
+  live(() => {
+    // Uma casa do chão: a textura do time quando ela já chegou, sorteando a variação pela posição para o
+    // gramado não virar um carimbo só; enquanto a imagem não carrega, vale o desenho por código (T136).
+    const pintado = (nomes: string[], x: number, y: number, ox: number, oy: number) => {
+      const img = art(nomes[Math.floor(hash(x, y, 23) * nomes.length)] ?? nomes[0]!);
+      if (!img) return false;
+      ctx.drawImage(img, ox, oy, HD, HD);
+      return true;
+    };
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const id = GROUND_UNDER[tiles[y]![x]!] ?? tiles[y]![x]!;
+        const ox = x * HD;
+        const oy = y * HD;
+        const seed = x * 31 + y * 17;
+        // Debaixo de um objeto: o chão em volta (barraca na praça fica no calçamento, barril na grama fica na grama)
+        const under = id === TILE.PROP ? propGround(tiles, x, y) : id;
+        if (under === TILE.PATH || under === TILE.BRIDGE) {
+          if (!pintado(CALCADA, x, y, ox, oy)) cobble(ctx, ox, oy, seed);
+        } else if (under === TILE.SOIL) soil(ctx, ox, oy, seed);
+        else if (under === TILE.DIRT) {
+          if (!pintado(['terra'], x, y, ox, oy)) dirt(ctx, ox, oy, seed);
+        } else if (under === TILE.SAND) sand(ctx, ox, oy, seed);
+        else if (under === TILE.WATER) water(ctx, ox, oy);
+        else if (under === TILE.FLOWERS) {
+          if (!pintado(['grama_flores'], x, y, ox, oy)) grass(ctx, ox, oy, seed, true);
+        } else if (!pintado(GRAMA, x, y, ox, oy)) grass(ctx, ox, oy, seed, false);
+      }
+    // Meio-fio de pedra onde a estrada encontra a grama, e tufos de grama invadindo a borda
+    const soft = (n: number | undefined) => n === TILE.GRASS || n === TILE.FLOWERS || n === TILE.TREE || n === TILE.FENCE || n === TILE.ORCHARD;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const id = GROUND_UNDER[tiles[y]![x]!] ?? tiles[y]![x]!;
+        if (id !== TILE.PATH) continue;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const n = tiles[y + dy]?.[x + dx];
+          if (!soft(n)) continue;
+          // Meio-fio: faixa de pedras claras com sombra do lado da estrada
+          const cx = dx > 0 ? (x + 1) * HD - 4 : x * HD;
+          const cy = dy > 0 ? (y + 1) * HD - 4 : y * HD;
+          if (dx !== 0) {
+            for (let k = 0; k < HD; k += 8) {
+              px(ctx, '#a39a8a', cx, y * HD + k, 4, 7);
+              px(ctx, '#c6bda9', cx + (dx > 0 ? 1 : 0), y * HD + k, 2, 1);
+            }
+            px(ctx, 'rgba(0,0,0,.25)', dx > 0 ? cx - 1 : cx + 4, y * HD, 1, HD);
+          } else {
+            for (let k = 0; k < HD; k += 8) {
+              px(ctx, '#a39a8a', x * HD + k, cy, 7, 4);
+              px(ctx, '#c6bda9', x * HD + k, cy + (dy > 0 ? 1 : 0), 1, 2);
+            }
+            px(ctx, 'rgba(0,0,0,.25)', x * HD, dy > 0 ? cy - 1 : cy + 4, HD, 1);
           }
-          px(ctx, 'rgba(0,0,0,.25)', dx > 0 ? cx - 1 : cx + 4, y * HD, 1, HD);
-        } else {
-          for (let k = 0; k < HD; k += 8) {
-            px(ctx, '#a39a8a', x * HD + k, cy, 7, 4);
-            px(ctx, '#c6bda9', x * HD + k, cy + (dy > 0 ? 1 : 0), 1, 2);
-          }
-          px(ctx, 'rgba(0,0,0,.25)', x * HD, dy > 0 ? cy - 1 : cy + 4, HD, 1);
         }
       }
-    }
-  // Tufos de grama nas bordas das trilhas de terra
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const id = GROUND_UNDER[tiles[y]![x]!] ?? tiles[y]![x]!;
-      if (id !== TILE.DIRT) continue;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const n = tiles[y + dy]?.[x + dx];
-        if (n === TILE.GRASS || n === TILE.FLOWERS) {
-          for (let i = 0; i < 6; i++) {
-            const t = hash(x * 5 + i, y * 3 + dx + dy, 11) * 30;
-            const bx = dx === 0 ? x * HD + t : dx > 0 ? (x + 1) * HD - 2 : x * HD;
-            const by = dy === 0 ? y * HD + t : dy > 0 ? (y + 1) * HD - 2 : y * HD;
-            px(ctx, '#3e7429', bx, by, 2, 2);
+    // Tufos de grama nas bordas das trilhas de terra
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const id = GROUND_UNDER[tiles[y]![x]!] ?? tiles[y]![x]!;
+        if (id !== TILE.DIRT) continue;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const n = tiles[y + dy]?.[x + dx];
+          if (n === TILE.GRASS || n === TILE.FLOWERS) {
+            for (let i = 0; i < 6; i++) {
+              const t = hash(x * 5 + i, y * 3 + dx + dy, 11) * 30;
+              const bx = dx === 0 ? x * HD + t : dx > 0 ? (x + 1) * HD - 2 : x * HD;
+              const by = dy === 0 ? y * HD + t : dy > 0 ? (y + 1) * HD - 2 : y * HD;
+              px(ctx, '#3e7429', bx, by, 2, 2);
+            }
           }
         }
       }
-    }
+  });
   return c;
 }
 
@@ -460,38 +540,58 @@ export function hdFacade(w: number, rows: number, doorCol: number, style: WallSt
 
 /* ───────────────────────── vegetação e placas ───────────────────────── */
 
-/** Árvore 32×48 com fundo transparente. 0: copa frondosa, 1: pinheiro. */
-export function hdTree(variant: 0 | 1, seed = 1): HTMLCanvasElement {
+/** Quatro árvores desenhadas pelo time (T136); as duas primeiras têm reserva por código. */
+const ARVORE_ART = ['arvore_copa', 'arvore_pinho', 'arvore_flor', 'arbusto'];
+
+/**
+ * Árvore 32×48 com fundo transparente. 0: copa frondosa, 1: pinheiro, 2: árvore florida, 3: arbusto.
+ * Desde a T136 o desenho vem da folha do time; o código abaixo vale enquanto a imagem não chega, e para as
+ * duas primeiras, que são as que ele sabe desenhar.
+ */
+export function hdTree(variant: 0 | 1 | 2 | 3, seed = 1): HTMLCanvasElement {
   const [c, ctx] = canvas(32, 48);
+  live(() => {
+    ctx.clearRect(0, 0, 32, 48);
+    const img = art(ARVORE_ART[variant] ?? ARVORE_ART[0]!);
+    if (img) {
+      ctx.drawImage(img, 0, 0, 32, 48);
+      return;
+    }
+    desenhaArvore(ctx, variant, seed);
+  });
+  return c;
+}
+
+/** Árvore por código, de reserva: copa frondosa (0) ou pinheiro (qualquer outra). */
+function desenhaArvore(ctx: Ctx, variant: number, seed: number) {
   px(ctx, '#4a2f18', 14, 32, 5, 16);
   px(ctx, '#6b4423', 15, 32, 2, 16);
   px(ctx, '#3a2412', 12, 45, 9, 3);
-  if (variant === 0) {
-    const blobs: Array<[number, number, number]> = [[16, 18, 13], [9, 22, 8], [23, 22, 8], [12, 11, 8], [21, 11, 8], [16, 7, 7]];
-    for (const [bx, by, r] of blobs) {
-      for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
-        if (x * x + y * y > r * r) continue;
-        const shade = y < -r / 3 ? '#5aa344' : y > r / 3 ? '#2a5c22' : '#3f7f31';
-        px(ctx, shade, bx + x, by + y);
-      }
-    }
-    speckle(ctx, 3, 1, 26, 32, seed, [[0.05, '#77bf55'], [0.1, '#234d1c']]);
-    // recorta o ruído fora da copa
-    const img = ctx.getImageData(0, 0, 32, 34);
-    for (let y = 0; y < 34; y++) for (let x = 0; x < 32; x++) {
-      const inside = blobs.some(([bx, by, r]) => (x - bx) ** 2 + (y - by) ** 2 <= r * r);
-      if (!inside && y < 32) img.data[(y * 32 + x) * 4 + 3] = 0;
-    }
-    ctx.putImageData(img, 0, 0);
-  } else {
+  if (variant === 1) {
     for (let i = 0; i < 34; i++) {
       const tier = i % 11;
       const w = Math.max(2, Math.floor((i / 34) * 26) - tier + 4);
       const shade = tier < 3 ? '#3f7d4c' : tier < 8 ? '#2a5e36' : '#1d4428';
       px(ctx, shade, 16 - Math.ceil(w / 2), 2 + i, w, 1);
     }
+    return;
   }
-  return c;
+  const blobs: Array<[number, number, number]> = [[16, 18, 13], [9, 22, 8], [23, 22, 8], [12, 11, 8], [21, 11, 8], [16, 7, 7]];
+  for (const [bx, by, r] of blobs) {
+    for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) {
+      if (x * x + y * y > r * r) continue;
+      const shade = y < -r / 3 ? '#5aa344' : y > r / 3 ? '#2a5c22' : '#3f7f31';
+      px(ctx, shade, bx + x, by + y);
+    }
+  }
+  speckle(ctx, 3, 1, 26, 32, seed, [[0.05, '#77bf55'], [0.1, '#234d1c']]);
+  // recorta o ruído fora da copa
+  const img = ctx.getImageData(0, 0, 32, 34);
+  for (let y = 0; y < 34; y++) for (let x = 0; x < 32; x++) {
+    const inside = blobs.some(([bx, by, r]) => (x - bx) ** 2 + (y - by) ** 2 <= r * r);
+    if (!inside && y < 32) img.data[(y * 32 + x) * 4 + 3] = 0;
+  }
+  ctx.putImageData(img, 0, 0);
 }
 
 /** Placa pendurada da Taverna (caneca). */
@@ -591,11 +691,11 @@ export function hdBanner(color: string, emblem = '#f2d27a'): HTMLCanvasElement {
  */
 export function hdCave(): HTMLCanvasElement {
   const w = 64;
-  const h = 58;
+  const h = 64;
   const [c, ctx] = canvas(w, h);
   live(() => {
     ctx.clearRect(0, 0, w, h);
-    const img = art('masmorra');
+    const img = art('masmorra_boca') ?? art('masmorra');
     if (img) {
       ctx.drawImage(img, 0, 0, w, h);
       return;
@@ -606,9 +706,29 @@ export function hdCave(): HTMLCanvasElement {
   return c;
 }
 
+/** Pedra solta de pé: o pedregulho grande ou o punhado de pedrinhas, ambos desenhados pelo time (T140). */
+export function hdBoulder(qual: 'pedregulho' | 'pedrinhas'): HTMLCanvasElement {
+  const [c, ctx] = canvas(48, 48);
+  live(() => {
+    ctx.clearRect(0, 0, 48, 48);
+    const img = art(qual);
+    if (img) ctx.drawImage(img, 0, 0, 48, 48);
+  });
+  return c;
+}
+
 export function hdRock(): HTMLCanvasElement {
   const [c, ctx] = canvas(HD, HD);
-  px(ctx, '#6e6a62', 0, 0, HD, HD);
-  speckle(ctx, 0, 0, HD, HD, 9, [[0.12, '#4f4b45'], [0.24, '#8c877d'], [0.28, '#5a6b4a']]);
+  live(() => {
+    ctx.clearRect(0, 0, HD, HD);
+    const img = art('rochedo');
+    if (img) {
+      ctx.drawImage(img, 0, 0, HD, HD);
+      return;
+    }
+    // Reserva enquanto a pedra do time não chega: cinza manchado, que é o que havia até a T140.
+    px(ctx, '#6e6a62', 0, 0, HD, HD);
+    speckle(ctx, 0, 0, HD, HD, 9, [[0.12, '#4f4b45'], [0.24, '#8c877d'], [0.28, '#5a6b4a']]);
+  });
   return c;
 }
