@@ -8,6 +8,8 @@ e acrescenta uma linha aqui. `major` só quando o Mestre combinar (mudança gran
 Níveis da Masmorra: na entrada dos Campos de Caça o herói escolhe o nível (1 a 5 de início), e cada nível deixa
 os monstros com mais vida, mais dano, mais rápidos para andar e atacar e em maior número, pagando mais moedas e
 material. O Mestre ajusta tudo e cria novos níveis no Console → Masmorra (T147).
+Correção: os pontos de atributo gastos não somem mais ao sair e voltar (o gasto salva na hora, o save pendente
+sai mesmo com a página fechando, e os pontos da caça seguem o número do servidor).
 
 ## 1.2.0 — 2026-12-13
 Refino do Ferreiro: equipamentos e armas sobem de +0 a +5 gastando o material do tipo da peça e moedas, e o Mestre

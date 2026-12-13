@@ -82,13 +82,16 @@ export async function buildState(q: Q, a: Actor) {
       telemetry: t.telemetry ?? { pastes: [], pasteBlocked: 0, copies: 0, leaves: 0, awayMs: 0, perQuestionMs: [], totalMs: 0 },
       at: t.created_at.toISOString(), ...(t.reviewed_at ? { reviewedAt: t.reviewed_at.toISOString() } : {}), ...(t.note ? { note: t.note } : {}) }));
   const save = me ? (await q.query<{ data: Record<string, unknown> }>('select data from saves where character_id = $1', [me])).rows[0]?.data ?? null : null;
+  // Pontos de atributo que a caça e a raid já deram (o servidor é quem conta): o navegador usa este número, e não o
+  // que somou sozinho, senão mostra pontos que o save depois corta ("gastei e sumiu").
+  const attrTotal = me ? Number((await q.query<{ attr_total: number }>('select attr_total from progress where character_id = $1', [me])).rows[0]?.attr_total ?? 0) : 0;
   const refine = await refineSettings(q);
   const dungeon = await dungeonSettings(q);
 
   return {
     me: { userId: a.userId, email: a.email, isMaster: gm, characterId: me },
     characters: characters.map(publicCharacter), levels,
-    quests: [...quests, ...tickets], ledger, checklists, pdiPlans, pdiMilestones, monthGrants, exams, examAttempts, save,
+    quests: [...quests, ...tickets], ledger, checklists, pdiPlans, pdiMilestones, monthGrants, exams, examAttempts, save, attrTotal,
     refineTable: refine.table, ...(refine.meta ? { refineMeta: refine.meta } : {}),
     dungeonTable: dungeon.table, ...(dungeon.meta ? { dungeonMeta: dungeon.meta } : {}),
   };
