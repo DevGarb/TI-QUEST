@@ -8,6 +8,8 @@ e acrescenta uma linha aqui. `major` só quando o Mestre combinar (mudança gran
 Menu da vila em três grupos (Herói, Vila, Jogo), com aviso em número nos botões que têm algo esperando
 (pontos de atributo, de habilidade e da árvore; chamados para coletar e missões com ajuste pedido), a tecla de atalho
 no canto do ícone e quatro botões por linha no celular (T148).
+Ferreiro: as melhorias de missão que não servem para nenhuma arma (já Rara ou Épica) viram uma linha só, com o motivo,
+e cada botão diz o que acontece ("Arco Longo → Rara" ou "Besta · já é Rara").
 
 ## 1.3.0 — 2026-12-13
 Níveis da Masmorra: na entrada dos Campos de Caça o herói escolhe o nível (1 a 5 de início), e cada nível deixa

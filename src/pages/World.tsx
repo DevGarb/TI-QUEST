@@ -46,7 +46,7 @@ import InventoryPanel from './InventoryPanel';
 import SoundToggle from '../components/SoundToggle';
 import TouchPad from '../components/TouchPad';
 import { sound } from '../game/audio';
-import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponStats } from '../domain/weapons';
+import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, sortWeaponRewards, weaponStats } from '../domain/weapons';
 import { PlayerQuestActions, lastGmNote } from '../components/quests';
 import MonsterFace, { type FaceId } from '../components/MonsterFace';
 import type { Appearance } from '../domain/appearance';
@@ -284,11 +284,11 @@ function WorldScreen() {
   // Avisos do menu: pontos para gastar e missões que dependem da pessoa
   const badges = useMemo<Partial<Record<PanelId, number>>>(() => {
     const pr = progressOf(progressMap, active.id);
-    const canUpgrade = powersOf(active.classId).some((p) => isUnlocked(p, progress.level) && pr.skillPoints >= skillCost((pr.skillLevels[p.id] ?? 1) + 1));
+    const sobePoder = powersOf(active.classId).some((p) => isUnlocked(p, progress.level) && pr.skillPoints >= skillCost((pr.skillLevels[p.id] ?? 1) + 1));
     const ajustes = quests.filter((q) => q.status === 'NEEDS_CHANGES' && q.assignedCharacterIds.includes(active.id)).length;
     return {
       atributos: villageState.attrPoints,
-      skills: canUpgrade ? pr.skillPoints : 0,
+      skills: sobePoder ? pr.skillPoints : 0,
       arvore: availableSkillPoints(active, progress.level),
       missoes: villageState.prontos + ajustes,
     };
@@ -885,6 +885,7 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
   const armory = stored ?? armoryOf({}, characterId);
   const equipped = equippedWeapon(character.classId, character.weapon);
   const rewards = pendingWeaponRewards(quests, characterId, armory.claimed);
+  const sorted = sortWeaponRewards(rewards, armory.rarity, CLASS_WEAPONS[character.classId]);
   const [msg, setMsg] = useState<string | null>(null);
   const kinds = CLASS_WEAPONS[character.classId];
   const [aba, setAba] = useState<'loja' | 'refinar'>('loja');
@@ -962,27 +963,29 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
       <GearSection characterId={characterId} onInventory={onInventory} />
       <section>
         <h3 className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">Melhorias de missões validadas</h3>
-        {rewards.length === 0 ? (
-          <p className="mt-2 text-sm text-parchment/65">Nenhuma melhoria disponível. Missões médias e difíceis dão Rara; chefes e projetos difíceis dão Épica, quando o Mestre valida.</p>
-        ) : (
+        <p className="mt-1 text-sm text-parchment/65">
+          Cada missão ou chamado aprovado com 3 pontos ou mais vira uma melhoria de uso único: a arma escolhida passa a ser Rara (3 a 7 pontos) ou Épica (8 ou mais, ou chefe). Melhoria não soma: só vale numa arma que ainda é de raridade menor.
+        </p>
+        {rewards.length === 0 && <p className="mt-2 text-sm text-parchment/65">Nenhuma melhoria por enquanto.</p>}
+        {sorted.usable.length > 0 && (
           <ul className="mt-2 space-y-2">
-            {rewards.map((rw) => (
+            {sorted.usable.map((rw) => (
               <li key={rw.questId} className="px-card p-1">
                 <p className="text-sm">
                   <b style={{ color: RARITY_COLOR[rw.tier] }}>Melhoria {RARITY_LABEL[rw.tier]}</b> · <span className="text-parchment/75">{rw.title}</span>
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {kinds.map((wid) => {
-                    const ok = canUpgrade(armory.rarity[wid] ?? 'comum', rw.tier);
+                    const cur = armory.rarity[wid] ?? 'comum';
+                    const ok = canUpgrade(cur, rw.tier);
                     return (
                       <button
                         key={wid}
                         disabled={!ok}
                         onClick={() => setMsg(applyWeaponReward(characterId, rw.questId, wid) ? `${WEAPON_TYPES[wid].type} agora é ${RARITY_LABEL[rw.tier]}!` : 'Não foi possível aplicar.')}
-                        className="flex items-center gap-1.5 rounded border border-gilt/50 px-2 py-1 text-xs text-parchment hover:bg-white/10 disabled:opacity-35 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt"
-                        title={ok ? '' : 'Essa arma já é desta raridade ou melhor'}
+                        className="flex items-center gap-1.5 rounded border border-gilt/50 px-2 py-1 text-xs text-parchment hover:bg-white/10 disabled:opacity-45 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt"
                       >
-                        <WeaponIcon weapon={wid} size={20} /> {WEAPON_TYPES[wid].type}
+                        <WeaponIcon weapon={wid} size={20} /> {ok ? `${WEAPON_TYPES[wid].type} → ${RARITY_LABEL[rw.tier]}` : `${WEAPON_TYPES[wid].type} · já é ${RARITY_LABEL[cur]}`}
                       </button>
                     );
                   })}
@@ -991,6 +994,24 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
             ))}
           </ul>
         )}
+        {(['rara', 'epica'] as const).filter((t) => sorted.unused[t].length > 0).map((t) => {
+          const n = sorted.unused[t].length;
+          return (
+            <details key={t} className="px-card mt-2 p-1">
+              <summary className="cursor-pointer text-sm">
+                <b style={{ color: RARITY_COLOR[t] }}>{n} {n === 1 ? `melhoria ${RARITY_LABEL[t]}` : `melhorias ${t === 'rara' ? 'Raras' : 'Épicas'}`} sem uso</b>
+                <span className="block text-xs text-parchment/70">
+                  {t === 'rara'
+                    ? `Suas armas (${kinds.map((w) => WEAPON_TYPES[w].type).join(', ')}) já são Raras ou melhores. Só uma melhoria Épica ainda sobe elas.`
+                    : 'Suas armas já são Épicas: não há mais raridade para subir.'}
+                </span>
+              </summary>
+              <ul className="mt-1 space-y-0.5 pl-3 text-xs text-parchment/65">
+                {sorted.unused[t].map((rw) => <li key={rw.questId}>• {rw.title}</li>)}
+              </ul>
+            </details>
+          );
+        })}
       </section>
       <RespecSection characterId={characterId} />
       {msg && <p className="text-sm text-[#8affc1]" aria-live="polite">{msg}</p>}
