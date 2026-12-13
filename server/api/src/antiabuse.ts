@@ -19,6 +19,8 @@ export type SaveCtx = {
   next: Rec;
   elapsedMin: number;
   valueCredit: number | null;
+  /** Valor já ganho hoje (T148): o crédito não passa do teto diário. */
+  dayGain?: number;
   materialCredit: number | null;
   /** Pontos de atributo realmente ganhos (mês + marcos + nível + caça/raid). Os 40 do começo entram se começou do zero. */
   attrEarned: number;
@@ -38,7 +40,7 @@ export type SaveCtx = {
   rewardMult?: number;
 };
 
-export type SaveResult = { data: Rec; valueCredit: number; materialCredit: number; skillBaseline: number; flags: { kind: string; detail: Rec }[] };
+export type SaveResult = { data: Rec; valueCredit: number; materialCredit: number; skillBaseline: number; flags: { kind: string; detail: Rec }[]; /** Valor aceito neste save (soma no teto do dia). */ gained: number };
 
 const STARTER = { gold: 50, items: { pocao_vida: 3, pocao_mana: 3, elixir: 0 } };
 const POTION_IDS = Object.keys(ITEMS) as (keyof typeof ITEMS)[];
@@ -115,7 +117,11 @@ export function sanitizeSave(c: SaveCtx): SaveResult {
   // ───── carteira: valor ganho cabe no crédito de tempo; materiais idem
   const prevWallet = prevOwn('wallets') !== undefined ? walletOf(prevOwn('wallets'), null) : walletOf(undefined, null);
   const rm = Math.max(1, Math.min(5, c.rewardMult ?? 1));
-  let credit = Math.min(LIMITS.value.cap * rm, (c.valueCredit ?? LIMITS.value.cap * rm) + c.elapsedMin * LIMITS.value.perMin * rm);
+  const minuteCredit = Math.min(LIMITS.value.cap * rm, (c.valueCredit ?? LIMITS.value.cap * rm) + c.elapsedMin * LIMITS.value.perMin * rm);
+  const dayLeft = Math.max(0, LIMITS.value.perDay * rm - (c.dayGain ?? 0));
+  let credit = Math.min(minuteCredit, dayLeft);
+  let valueGained = 0;
+  let valueCut = false;
   let mcredit = Math.min(LIMITS.materials.cap * rm, (c.materialCredit ?? LIMITS.materials.cap * rm) + c.elapsedMin * LIMITS.materials.perMin * rm);
   const sentWallet = own(c.next.wallets) !== undefined;
   if (sentWallet || isRec(g) || isRec(a)) {
@@ -149,29 +155,41 @@ export function sanitizeSave(c: SaveCtx): SaveResult {
     let excess = valueNow() - valueBefore - credit;
     const attempted = excess + credit;
     if (excess > 0) {
-      // 1) tira o ouro; 2) poções acima do que tinha; 3) peças novas, das mais caras; 4) refino que subiu
+      // 1) tira o ouro; 2) poções acima do que tinha; 3) peças novas, das mais caras; 4) refino que subiu.
+      // T148: o aviso guarda o que foi cortado (antes e depois), para a investigação ter rastro.
+      const goldSent = wallet.gold;
       const cut = Math.min(wallet.gold, excess);
       wallet.gold -= cut; excess -= cut;
+      const potionsCut: Record<string, number> = {};
       for (const k of POTION_IDS) {
         if (excess <= 0) break;
         const extra = Math.max(0, (wallet.items[k] ?? 0) - (prevWallet.items[k] ?? 0));
         const n = Math.min(extra, Math.ceil(excess / ITEMS[k].price));
-        if (n > 0) { wallet.items[k] = (wallet.items[k] ?? 0) - n; excess -= n * ITEMS[k].price; }
+        if (n > 0) { wallet.items[k] = (wallet.items[k] ?? 0) - n; excess -= n * ITEMS[k].price; potionsCut[k] = n; }
       }
+      const gearCut: string[] = [];
       for (const id of owned.filter((x) => !prevOwned.includes(x)).sort((a, b) => gearPrice(b) - gearPrice(a))) {
         if (excess <= 0) break;
         owned = owned.filter((x) => x !== id);
         for (const slot of Object.keys(equipped)) if (equipped[slot] === id) delete equipped[slot];
         delete gearR[id];
         excess -= gearPrice(id);
+        gearCut.push(id);
       }
       if (excess > 0 && undoRefine(() => valueNow() - valueBefore - credit <= 0)) {
         flags.push({ kind: 'refino_sem_pagar', detail: { moeda: true } });
       }
-      flags.push({ kind: 'valor_acima_do_tempo', detail: { ganhoTentado: Math.round(attempted), credito: Math.round(credit) } });
+      flags.push({ kind: 'valor_acima_do_tempo', detail: {
+        ganhoTentado: Math.round(attempted), credito: Math.round(credit), ...(credit >= dayLeft - 0.5 ? { tetoDoDia: true } : {}),
+        moedasAntes: prevWallet.gold, moedasEnviadas: goldSent, moedasGravadas: wallet.gold,
+        ...(Object.keys(potionsCut).length ? { pocoesCortadas: potionsCut } : {}), ...(gearCut.length ? { pecasRemovidas: gearCut } : {}),
+      } });
+      valueGained = Math.max(0, valueNow() - valueBefore);
+      valueCut = true;
       credit = 0;
     } else {
-      credit = Math.max(0, credit - Math.max(0, valueNow() - valueBefore));
+      valueGained = Math.max(0, valueNow() - valueBefore);
+      credit = Math.max(0, credit - valueGained);
     }
     const hadItems = isRec(own(c.next.wallets)) && isRec((own(c.next.wallets) as Rec).items);
     if (sentWallet) out.wallets = { [c.cid]: hadItems ? wallet : { gold: wallet.gold } };
@@ -256,7 +274,9 @@ export function sanitizeSave(c: SaveCtx): SaveResult {
     if (ranks(kept) < ranks(tree)) flags.push({ kind: 'arvore_acima_do_nivel', detail: { tentado: ranks(tree), aceito: ranks(kept) } });
     out.skillTree = { [c.cid]: kept };
   }
-  return { data: out, valueCredit: credit, materialCredit: mcredit, skillBaseline, flags };
+  // Crédito por minuto que sobra (o teto do dia é conferido à parte, pelo valor ganho hoje).
+  const valueCredit = valueCut ? 0 : Math.max(0, minuteCredit - valueGained);
+  return { data: out, valueCredit, materialCredit: mcredit, skillBaseline, flags, gained: valueGained };
 }
 
 export const attrEarnedOf = (months: number, milestones: number, level: number) =>
