@@ -292,6 +292,20 @@ describe('jogo ligado ao servidor (T91): estado e comandos com as regras do dom�
     expect((await call('GET', '/api/state', 'tok_fel')).json().pdiMilestones).toHaveLength(0);
   });
 
+  it('refino do Ferreiro: só o Mestre ajusta a tabela, valor fora do limite é recusado e todos recebem a nova', async () => {
+    const put = (token: string, table: unknown) => app.inject({ method: 'PUT', url: '/api/gm/refine', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, payload: JSON.stringify({ table }) });
+    const before = (await call('GET', '/api/state', 'tok_fel')).json();
+    expect(before.refineTable).toHaveLength(5);
+    expect(before.refineMeta).toBeUndefined();
+    const table = before.refineTable.map((s: { gold: number }) => ({ ...s, gold: s.gold * 2 }));
+    expect((await put('tok_fel', table)).statusCode).toBe(403);
+    expect((await put('tok_gm', table.map((s: object, i: number) => (i === 0 ? { ...s, gold: 10000 } : s)))).statusCode).toBe(400);
+    expect((await put('tok_gm', table)).statusCode).toBe(200);
+    const after = (await call('GET', '/api/state', 'tok_fel')).json();
+    expect(after.refineTable[0].gold).toBe(before.refineTable[0].gold * 2);
+    expect(after.refineMeta.at).toBeTruthy();
+  });
+
   it('save recreativo: guarda só as chaves conhecidas e volta no estado', async () => {
     expect((await call('POST', '/api/actions/naoexiste', 'tok_isa', { args: [] })).statusCode).toBe(404);
     const r = await app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_isa', 'content-type': 'application/json' }, payload: JSON.stringify({ wallets: { char_isabelle: { gold: 77 } }, ledger: [{ hack: true }] }) });

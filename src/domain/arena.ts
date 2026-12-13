@@ -567,6 +567,8 @@ export function createArena(opts: {
   character: Character; level: number; monster: Monster; items?: Inventory; seed?: number; practice?: boolean;
   /** Raridade de cada arma do herói (o que não estiver aqui é comum). */
   weaponRarity?: Partial<Record<WeaponId, Rarity>>;
+  /** Dano a mais do refino de cada arma (fração; 0.12 = +12%). */
+  weaponRefine?: Partial<Record<WeaponId, number>>;
   /** Pontos distribuídos nos atributos de combate (somados à base da classe, se ainda não começou do zero). */
   allocated?: Partial<CombatAttrs>;
   /** T105: começou do zero (sem a base da classe). */
@@ -612,7 +614,7 @@ export function createArena(opts: {
       name: character.employeeDisplayName,
       classId: character.classId,
       level,
-      weapon: weaponStats(character.classId, wid, opts.weaponRarity?.[wid] ?? 'comum'),
+      weapon: weaponStats(character.classId, wid, opts.weaponRarity?.[wid] ?? 'comum', opts.weaponRefine?.[wid] ?? 0),
       x: ARENA.w * 0.22,
       y: ARENA.h / 2,
       hp: maxHp,

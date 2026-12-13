@@ -8,6 +8,7 @@ import { CREATURE_VOICE, creatureOfEnemy } from '../game/lpcMonsters';
 import SoundToggle from '../components/SoundToggle';
 import InventoryPanel from './InventoryPanel';
 import { gearExtra } from '../domain/gear';
+import { refineLevel, refineWeaponPct } from '../domain/refine';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK, type Appearance } from '../domain/appearance';
 import { lookOf } from '../store/lookOf';
@@ -139,13 +140,20 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
   const examAttempts = useGame((s) => s.examAttempts);
   const customExams = useGame((s) => s.customExams);
   const equippedGear = useGame((s) => s.gear?.[character.id]?.equipped);
-  // Insígnias + equipamentos (elmo, armadura, amuleto, anel) somam no herói.
+  const gearRefine = useGame((s) => s.gear?.[character.id]?.refine);
+  const refineTable = useGame((s) => s.refineTable);
+  // Insígnias + equipamentos (elmo, armadura, amuleto, anel) somam no herói, com o refino do Ferreiro de cada peça.
   const extra = useMemo(
-    () => mergeExtra(insigniaBonus(examAttempts, allExams(customExams), character.id), gearExtra(equippedGear ?? {})),
-    [examAttempts, customExams, character.id, equippedGear],
+    () => mergeExtra(insigniaBonus(examAttempts, allExams(customExams), character.id), gearExtra(equippedGear ?? {}, gearRefine, refineTable)),
+    [examAttempts, customExams, character.id, equippedGear, gearRefine, refineTable],
   );
   const weaponId = equippedWeapon(character.classId, character.weapon);
-  const weapon = weaponStats(character.classId, weaponId, armory?.rarity[weaponId] ?? 'comum');
+  // Dano a mais do refino de cada arma (fração), pela tabela atual do Mestre
+  const weaponRefine = useMemo(
+    () => Object.fromEntries(Object.keys(armory?.refine ?? {}).map((w) => [w, refineWeaponPct(refineTable, refineLevel(armory?.refine, w))])) as Partial<Record<WeaponId, number>>,
+    [armory?.refine, refineTable],
+  );
+  const weapon = weaponStats(character.classId, weaponId, armory?.rarity[weaponId] ?? 'comum', weaponRefine[weaponId] ?? 0);
   const equippedGearLook = useGame((s) => s.gear?.[character.id]?.equipped);
   // Os equipamentos vestidos aparecem no herói (camadas LPC por cima da roupa).
   const appearance = useMemo(() => ({ ...(character.appearance ?? CLASS_LOOK[character.classId]), gear: equippedGearLook ?? {} }), [character.appearance, character.classId, equippedGearLook]);
@@ -311,7 +319,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
     raidLeader.current = raid ? raid.leader ?? raid.host : null;
     fxOut.current = { fx: [], last: 0, t: 0 };
     setResult(null);
-    const common = { character, level, items: practice ? { pocao_vida: 5, pocao_mana: 5, elixir: 1 } : wallet.items, seed: (Date.now() ^ (round * 7919)) >>> 0, practice, weaponRarity: armory?.rarity, allocated: progress?.allocated, attrV2: !!progress?.attrV2 || !progress, skillLevels: progress?.skillLevels, extra };
+    const common = { character, level, items: practice ? { pocao_vida: 5, pocao_mana: 5, elixir: 1 } : wallet.items, seed: (Date.now() ^ (round * 7919)) >>> 0, practice, weaponRarity: armory?.rarity, weaponRefine, allocated: progress?.allocated, attrV2: !!progress?.attrV2 || !progress, skillLevels: progress?.skillLevels, extra };
     const day = today();
     const huntToday = progress?.huntDay.date === day ? progress.huntDay.points : 0;
     const s = monster

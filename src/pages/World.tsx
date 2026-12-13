@@ -38,6 +38,7 @@ import { signOut } from '../server/auth';
 import type { LiveHero } from '../game/bus';
 import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
+import RefineSection from './RefinePanel';
 import GearSection from './GearPanel';
 import InventoryPanel from './InventoryPanel';
 import SoundToggle from '../components/SoundToggle';
@@ -783,6 +784,7 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
   const rewards = pendingWeaponRewards(quests, characterId, armory.claimed);
   const [msg, setMsg] = useState<string | null>(null);
   const kinds = CLASS_WEAPONS[character.classId];
+  const [aba, setAba] = useState<'loja' | 'refinar'>('loja');
 
   return (
     <div className="space-y-5">
@@ -792,6 +794,15 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
         </p>
         <button type="button" onClick={onInventory} className="px-btn shrink-0 px-3 py-1 text-sm">Abrir Inventário (I)</button>
       </div>
+      {/* Loja (comprar e melhorias de missão) ou Refinar (materiais + moedas) */}
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Seções do Ferreiro">
+        {([['loja', 'Loja'], ['refinar', 'Refinar']] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={aba === id} aria-pressed={aba === id} onClick={() => { setAba(id); sound.play('ui', { vol: 0.3 }); }} className="px-btn px-4 py-1 text-sm">
+            {label}
+          </button>
+        ))}
+      </div>
+      {aba === 'refinar' ? <RefineSection characterId={characterId} /> : (<>
       <section>
         <h3 className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">Suas armas</h3>
         {/* Penduradas no suporte, como na parede de ferramentas que a forja desenha atrás: a lista de placas
@@ -880,6 +891,7 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
       </section>
       <RespecSection characterId={characterId} />
       {msg && <p className="text-sm text-[#8affc1]" aria-live="polite">{msg}</p>}
+      </>)}
     </div>
   );
 }

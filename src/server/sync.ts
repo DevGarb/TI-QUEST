@@ -46,6 +46,8 @@ export async function loadState(): Promise<ServerMe> {
     characters: withSkillTree(st.characters as Character[], st.me.characterId, st.save), publicLevels: st.levels, quests: st.quests, ledger: st.ledger, checklists: st.checklists,
     pdiPlans: st.pdiPlans, pdiMilestones: st.pdiMilestones, monthGrants: st.monthGrants, customExams: st.exams,
     examAttempts: st.examAttempts,
+    // Tabela do refino do Ferreiro (a do Mestre, ou a inicial do jogo)
+    ...(st.refineTable ? { refineTable: st.refineTable, refineMeta: st.refineMeta } : {}),
   };
   // O save recreativo só entra na primeira carga: depois, quem manda nele é o navegador (que grava de volta).
   if (!saveLoaded) {
@@ -139,6 +141,13 @@ function installMirrors() {
   const loginGm = st.loginAsGameMaster as () => void;
   patch.loginAsGameMaster = () => { if (me?.isMaster) loginGm(); };
   patch.resetDemo = () => {};
+  // Tabela do refino: o Mestre grava no servidor, que avisa todo mundo (a próxima carga traz a tabela nova)
+  const setRefine = st.setRefineTable as (t: unknown) => string | null;
+  patch.setRefineTable = (t: unknown) => {
+    const err = setRefine(t);
+    if (err === null) void api('/api/gm/refine', { method: 'PUT', body: { table: t } }).then(() => scheduleReload(), (e) => { report(e); scheduleReload(0); });
+    return err;
+  };
   useGame.setState(patch as never);
 }
 

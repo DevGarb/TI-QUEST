@@ -6,7 +6,8 @@ import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
 import { CLASS_LOOK } from '../domain/appearance';
 import { CLASSES } from '../domain/classes';
-import { describeBonus, GEAR, GEAR_SLOT_LABEL, gearBonus, type GearId, type GearSlot } from '../domain/gear';
+import { describeBonus, GEAR, GEAR_SLOT_LABEL, gearBonus, pieceBonus, type GearId, type GearSlot } from '../domain/gear';
+import { refinedName, refineLevel, refineWeaponPct } from '../domain/refine';
 import { ITEM_LIST, ITEMS, type ItemId } from '../domain/items';
 import { MATERIAL_LIST, MATERIALS, type MaterialId } from '../domain/materials';
 import { CLASS_WEAPONS, equippedWeapon, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, weaponStats } from '../domain/weapons';
@@ -68,7 +69,15 @@ export default function InventoryPanel({ characterId, inFight = false }: { chara
   const shown = usable.filter((e) => cat === 'tudo' || e.cat === cat);
   const cells = Math.max(24, Math.ceil(shown.length / 8) * 8);
   const sel = usable.find((e) => keyOf(e) === selected) ?? null;
-  const bonus = describeBonus(gearBonus(set.equipped));
+  const refineTable = useGame((s) => s.refineTable);
+  const bonus = describeBonus(gearBonus(set.equipped, set.refine, refineTable));
+  // Nome com o refino do Ferreiro: "Elmo-Headset +2"
+  const gearName = (id: GearId) => refinedName(GEAR[id].name, refineLevel(set.refine, id));
+  const weaponOf = (id: WeaponId) => {
+    const lv = refineLevel(armory.refine, id);
+    const w = weaponStats(character.classId, id, armory.rarity[id] ?? 'comum', refineWeaponPct(refineTable, lv));
+    return { ...w, name: refinedName(w.name, lv) };
+  };
 
   const equip = (e: Entry) => {
     if (e.kind === 'weapon') {
@@ -87,7 +96,7 @@ export default function InventoryPanel({ characterId, inFight = false }: { chara
       <button
         type="button"
         onClick={() => id && equip({ kind: 'gear', id })}
-        title={id ? `${GEAR[id].name} (clique para tirar)` : `${GEAR_SLOT_LABEL[slot]}: vazio`}
+        title={id ? `${gearName(id)} (clique para tirar)` : `${GEAR_SLOT_LABEL[slot]}: vazio`}
         className="px-slot grid h-16 w-16 place-items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt"
       >
         {id ? <GearIcon gear={id} size={42} /> : <img src={ui(`sil_${slot}`)} alt="" className="px-icon h-8 w-8 object-contain opacity-60" />}
@@ -111,7 +120,7 @@ export default function InventoryPanel({ characterId, inFight = false }: { chara
             <HeroPreview appearance={appearance} weapon={weapon} rarity={rarity} size={240} />
           </div>
           <div className="flex flex-col gap-2">
-            <button type="button" title={`${weaponStats(character.classId, weapon, rarity).name} (arma equipada${inFight ? '; troque na vila' : ''})`} className="px-slot grid h-16 w-16 place-items-center">
+            <button type="button" title={`${weaponOf(weapon).name} (arma equipada${inFight ? '; troque na vila' : ''})`} className="px-slot grid h-16 w-16 place-items-center">
               <WeaponIcon weapon={weapon} rarity={rarity} size={42} />
             </button>
             <Slot slot="capa" />
@@ -154,7 +163,7 @@ export default function InventoryPanel({ characterId, inFight = false }: { chara
                 onClick={() => setSelected(k)}
                 onDoubleClick={() => equip(e)}
                 className={`px-slot relative grid aspect-square place-items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt ${selected === k ? 'px-slot-sel' : ''}`}
-                title={e.kind === 'weapon' ? weaponStats(character.classId, e.id, armory.rarity[e.id] ?? 'comum').name : e.kind === 'gear' ? GEAR[e.id].name : e.kind === 'material' ? MATERIALS[e.id].name : ITEMS[e.id].name}
+                title={e.kind === 'weapon' ? weaponOf(e.id).name : e.kind === 'gear' ? gearName(e.id) : e.kind === 'material' ? MATERIALS[e.id].name : ITEMS[e.id].name}
                 style={r && r !== 'comum' ? { boxShadow: `inset 0 0 10px ${RARITY_COLOR[r]}88` } : undefined}
               >
                 {e.kind === 'weapon' && <WeaponIcon weapon={e.id} rarity={armory.rarity[e.id] ?? 'comum'} size={36} />}
@@ -174,7 +183,7 @@ export default function InventoryPanel({ characterId, inFight = false }: { chara
             <p className="text-sm text-parchment/70">Escolha um item da mochila (clique duas vezes para equipar).</p>
           ) : sel.kind === 'weapon' ? (
             (() => {
-              const w = weaponStats(character.classId, sel.id, armory.rarity[sel.id] ?? 'comum');
+              const w = weaponOf(sel.id);
               return (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -188,8 +197,8 @@ export default function InventoryPanel({ characterId, inFight = false }: { chara
           ) : sel.kind === 'gear' ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="font-tome text-sm font-bold" style={{ color: RARITY_COLOR[GEAR[sel.id].rarity] }}>{GEAR[sel.id].name} <span className="text-xs text-parchment/60">· {GEAR_SLOT_LABEL[GEAR[sel.id].slot]} {RARITY_LABEL[GEAR[sel.id].rarity]}</span></p>
-                <p className="text-sm text-parchment/80">{describeBonus(GEAR[sel.id].bonus).join(' · ')}</p>
+                <p className="font-tome text-sm font-bold" style={{ color: RARITY_COLOR[GEAR[sel.id].rarity] }}>{gearName(sel.id)} <span className="text-xs text-parchment/60">· {GEAR_SLOT_LABEL[GEAR[sel.id].slot]} {RARITY_LABEL[GEAR[sel.id].rarity]}</span></p>
+                <p className="text-sm text-parchment/80">{describeBonus(pieceBonus(sel.id, set.refine, refineTable)).join(' · ')}</p>
                 <p className="text-xs text-parchment/60">{GEAR[sel.id].lore}</p>
               </div>
               <button type="button" onClick={() => equip(sel)} className="px-btn px-3 py-1 text-xs">{set.equipped[GEAR[sel.id].slot] === sel.id ? 'Tirar' : 'Equipar'}</button>
@@ -197,7 +206,7 @@ export default function InventoryPanel({ characterId, inFight = false }: { chara
           ) : sel.kind === 'material' ? (
             <div>
               <p className="font-tome text-sm font-bold" style={{ color: MATERIALS[sel.id].color }}>{MATERIALS[sel.id].name} <span className="text-xs text-parchment/60">· {sel.count} na mochila</span></p>
-              <p className="text-sm text-parchment/80">Material de refino. {MATERIALS[sel.id].lore} O refino do Ferreiro chega em breve. Cai de elites e chefes.</p>
+              <p className="text-sm text-parchment/80">Material de refino. {MATERIALS[sel.id].lore} Use no Ferreiro, na aba Refinar. Cai de elites e chefes.</p>
             </div>
           ) : (
             <div>

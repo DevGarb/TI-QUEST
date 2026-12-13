@@ -4,6 +4,8 @@
  * como moedas e itens, são recreativos e nunca viram XP nem avaliação (D06).
  */
 import type { Rarity } from './weapons';
+import type { MaterialId } from './materials';
+import { REFINE_MATERIAL, refinedBonus, refineLevel, type RefineTable } from './refine';
 
 export type GearSlot = 'elmo' | 'armadura' | 'luvas' | 'botas' | 'capa' | 'amuleto' | 'anel';
 export const GEAR_SLOTS: GearSlot[] = ['elmo', 'armadura', 'luvas', 'botas', 'capa', 'amuleto', 'anel'];
@@ -222,24 +224,34 @@ export function gearOfSlot(slot: GearSlot): GearDef[] {
   return GEAR_LIST.filter((g) => g.slot === slot);
 }
 
-/** O que o herói tem e o que está usando em cada espaço. */
-export type GearSet = { owned: GearId[]; equipped: Partial<Record<GearSlot, GearId>> };
+/** O que o herói tem, o que está usando em cada espaço e o refino de cada peça (+0 a +5; campo opcional). */
+export type GearSet = { owned: GearId[]; equipped: Partial<Record<GearSlot, GearId>>; refine?: Partial<Record<GearId, number>> };
+
+/** Material que o refino da peça pede (o do espaço dela). */
+export const gearMaterial = (id: GearId): MaterialId => REFINE_MATERIAL[GEAR[id].slot];
+
+/** Bônus de uma peça já com o refino dela. */
+export function pieceBonus(id: GearId, refine?: Partial<Record<GearId, number>>, table?: RefineTable): GearBonus {
+  const def = GEAR[id];
+  return table ? refinedBonus(def.bonus, table, refineLevel(refine, id)) : def.bonus;
+}
 export const EMPTY_GEAR: GearSet = { owned: [], equipped: {} };
 
-/** Soma os bônus das peças equipadas (ignora ids desconhecidos e peças em espaço errado). */
-export function gearBonus(equipped: Partial<Record<GearSlot, GearId>>): Required<GearBonus> {
+/** Soma os bônus das peças equipadas, com o refino de cada uma (ignora ids desconhecidos e peças em espaço errado). */
+export function gearBonus(equipped: Partial<Record<GearSlot, GearId>>, refine?: Partial<Record<GearId, number>>, table?: RefineTable): Required<GearBonus> {
   const out: Required<GearBonus> = { hp: 0, mana: 0, manaRegen: 0, armor: 0, crit: 0, attackSpeed: 0, speed: 0, power: 0 };
   for (const slot of GEAR_SLOTS) {
     const def = GEAR[equipped[slot] as GearId];
     if (!def || def.slot !== slot) continue;
-    for (const k of Object.keys(out) as (keyof GearBonus)[]) out[k] += def.bonus[k] ?? 0;
+    const b = pieceBonus(def.id, refine, table);
+    for (const k of Object.keys(out) as (keyof GearBonus)[]) out[k] += b[k] ?? 0;
   }
   return out;
 }
 
 /** Bônus no formato que o motor da arena recebe (`extra` de createArena/createHunt). */
-export function gearExtra(equipped: Partial<Record<GearSlot, GearId>>) {
-  const b = gearBonus(equipped);
+export function gearExtra(equipped: Partial<Record<GearSlot, GearId>>, refine?: Partial<Record<GearId, number>>, table?: RefineTable) {
+  const b = gearBonus(equipped, refine, table);
   return { hp: b.hp, mana: b.mana, manaRegen: b.manaRegen, damageReduction: b.armor, critBonus: b.crit, attackSpeed: b.attackSpeed, speed: b.speed, power: b.power };
 }
 
@@ -262,7 +274,7 @@ export function describeBonus(b: GearBonus): string[] {
 export function buyGear(set: GearSet, gold: number, id: GearId): { set: GearSet; cost: number } | null {
   const def = GEAR[id];
   if (!def || set.owned.includes(id) || gold < def.price) return null;
-  return { set: { owned: [...set.owned, id], equipped: { ...set.equipped } }, cost: def.price };
+  return { set: { ...set, owned: [...set.owned, id], equipped: { ...set.equipped } }, cost: def.price };
 }
 
 /** Equipa uma peça que o herói tem (no espaço dela) ou esvazia um espaço (id null). */
@@ -270,9 +282,9 @@ export function equipGear(set: GearSet, slot: GearSlot, id: GearId | null): Gear
   if (id === null) {
     const equipped = { ...set.equipped };
     delete equipped[slot];
-    return { owned: set.owned, equipped };
+    return { ...set, equipped };
   }
   const def = GEAR[id];
   if (!def || def.slot !== slot || !set.owned.includes(id)) return null;
-  return { owned: set.owned, equipped: { ...set.equipped, [slot]: id } };
+  return { ...set, equipped: { ...set.equipped, [slot]: id } };
 }
