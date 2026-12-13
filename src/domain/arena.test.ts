@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { raidKillReward, applyRaidHp, addGhosts, heroShotsSince, applyRemoteAttack, applyRemoteMobs, raidMobsOf, ARENA, canCast, canRoll, COMBO, createArena, createHunt, FIELD_RULES, type ArenaEvent, IDLE_INPUT, inShape, mergeExtra, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
+import { raidKillReward, applyExtra, applyRaidHp, addGhosts, heroShotsSince, applyRemoteAttack, applyRemoteMobs, raidMobsOf, ARENA, canCast, canRoll, COMBO, createArena, createHunt, FIELD_RULES, type ArenaEvent, IDLE_INPUT, inShape, mergeExtra, nearestEnemy, RULES, step, drinkItem, type ArenaInput, type ArenaState, type Shape } from './arena';
 import { CLASS_LIST, CLASSES } from './classes';
 import { CLASS_WEAPONS } from './weapons';
 import { monsterFromQuest } from './monsters';
@@ -161,6 +161,25 @@ describe('arena em tempo real', () => {
     expect(geared.hero.attackSpeedMult).toBeCloseTo(base.hero.attackSpeedMult * 1.1);
     expect(geared.hero.powerMult).toBeCloseTo(base.hero.powerMult * 1.05);
     expect(geared.hero.critBonus).toBeCloseTo(base.hero.critBonus + 0.02);
+  });
+
+  it('trocar equipamento no meio da luta vale na hora, sem curar e sem somar duas vezes', () => {
+    const s = start('guardiao_firewall');
+    const base = { maxHp: s.hero.maxHp, maxMana: s.hero.maxMana, powerMult: s.hero.powerMult };
+    s.hero.hp = 10;
+    const gear = mergeExtra({ hp: 20, mana: 15, power: 0.1, speed: 0.05 });
+    applyExtra(s, gear);
+    applyExtra(s, gear);                                                // aplicar de novo não acumula
+    expect(s.hero.maxHp).toBe(base.maxHp + 20);
+    expect(s.hero.maxMana).toBe(base.maxMana + 15);
+    expect(s.hero.powerMult).toBeCloseTo(base.powerMult * 1.1);
+    expect(s.hero.speedMult).toBeCloseTo(1.05);
+    expect(s.hero.hp).toBe(10);                                         // vestir não cura
+    s.hero.hp = s.hero.maxHp;
+    applyExtra(s, mergeExtra());                                        // tirou tudo
+    expect(s.hero.maxHp).toBe(base.maxHp);
+    expect(s.hero.hp).toBe(base.maxHp);                                 // vida desce junto com o máximo
+    expect(s.hero.powerMult).toBeCloseTo(base.powerMult);
   });
 
   it('sem mana não ataca e avisa', () => {

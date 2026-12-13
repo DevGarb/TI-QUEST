@@ -1,6 +1,6 @@
 import {
   ATTR_POINTS_PER_LEVEL, COMBAT_ATTRS, GEAR, ITEMS, LIMITS, MATERIAL_IDS, PDI_MILESTONE_POINTS, RARITY_ORDER, SKILL_MAX,
-  ATTR_HUNT_RULES, START_ATTR_POINTS, attrSpent, legacySkillCost,
+  ATTR_HUNT_RULES, START_ATTR_POINTS, attrSpent, legacySkillCost, validSkillTree, type ClassId,
 } from './domain.js';
 
 /**
@@ -28,6 +28,9 @@ export type SaveCtx = {
   /** Pontos de habilidade da caça aceitos pelo servidor desde sempre, e a base de quem já tinha antes. */
   huntTotal: number;
   skillBaseline: number | null;
+  /** Classe e nível do herói: a Árvore de Skills do save só guarda o que eles permitem. Sem classe, a árvore não é salva. */
+  classId?: string;
+  level?: number;
 };
 
 export type SaveResult = { data: Rec; valueCredit: number; materialCredit: number; skillBaseline: number; flags: { kind: string; detail: Rec }[] };
@@ -180,6 +183,15 @@ export function sanitizeSave(c: SaveCtx): SaveResult {
   if (isRec(c.next.rewardDays)) out.rewardDays = Object.fromEntries(Object.entries(c.next.rewardDays).filter(([k, v]) => (k === c.cid || k.startsWith(`${c.cid}:`)) && typeof v === 'string'));
   if (Array.isArray(c.next.battles)) out.battles = c.next.battles.filter((b) => isRec(b) && b.characterId === c.cid).slice(-200);
   if (c.next.grimoireRead !== undefined) out.grimoireRead = c.next.grimoireRead;
+
+  // ───── Árvore de Skills: refeita pelas regras (classe, nível, pré-requisitos, pontos); o excesso cai fora
+  const tree = own(c.next.skillTree);
+  if (tree !== undefined && c.classId) {
+    const kept = validSkillTree(c.classId as ClassId, tree, c.level ?? 1);
+    const ranks = (t: unknown) => (isRec(t) ? Object.values(t).reduce<number>((n, v) => n + int(v, 0, 100), 0) : 0);
+    if (ranks(kept) < ranks(tree)) flags.push({ kind: 'arvore_acima_do_nivel', detail: { tentado: ranks(tree), aceito: ranks(kept) } });
+    out.skillTree = { [c.cid]: kept };
+  }
   return { data: out, valueCredit: credit, materialCredit: mcredit, skillBaseline, flags };
 }
 

@@ -416,6 +416,29 @@ export function learnSkill(character: Pick<Character, 'classId' | 'skillPoints' 
   return { ok: true, unlockedSkills: { ...character.unlockedSkills, [nodeId]: check.nextRank }, rank: check.nextRank };
 }
 
+/**
+ * Árvore que veio de fora (save do servidor ou do navegador), refeita rank a rank pelas mesmas regras de
+ * `learnSkill`: só fica o que a classe, o nível, os pré-requisitos e os pontos permitem. Nó de outra classe,
+ * rank acima do máximo ou valor estranho caem fora. Os nós saem na ordem da trilha (raiz primeiro), então
+ * uma árvore válida volta inteira.
+ */
+export function validSkillTree(classId: ClassId, tree: unknown, level: number, bonusPoints = 0): Record<string, number> {
+  const nodes = SKILL_TREES[classId] ?? [];
+  if (!tree || typeof tree !== 'object' || Array.isArray(tree)) return {};
+  const want = tree as Record<string, unknown>;
+  let character = { classId, skillPoints: bonusPoints, unlockedSkills: {} as Record<string, number> };
+  for (const n of nodes) {
+    const raw = want[n.id];
+    const target = typeof raw === 'number' && Number.isFinite(raw) ? Math.min(Math.floor(raw), n.maxRank) : 0;
+    for (let r = 0; r < target; r++) {
+      const res = learnSkill(character, n.id, level);
+      if (!res.ok) break;
+      character = { ...character, unlockedSkills: res.unlockedSkills };
+    }
+  }
+  return character.unlockedSkills;
+}
+
 /** Bônus de atributo vindo das skills da classe atual. */
 export function skillAttributeBonus(character: Pick<Character, 'classId' | 'unlockedSkills'>): Partial<Record<AttributeId, number>> {
   const out: Partial<Record<AttributeId, number>> = {};

@@ -143,7 +143,8 @@ export async function buildApp(deps: Deps) {
   });
 
   // Estado recreativo do herói (bolsa, arsenal, equipamentos, atributos, batalhas). Nunca vira XP.
-  const SAVE_KEYS = ['wallets', 'rewardDays', 'armory', 'gear', 'progress', 'battles', 'grimoireRead'] as const;
+  // `skillTree` é a Árvore de Skills (tecla V): ranks aprendidos, conferidos pelas regras no `sanitizeSave`.
+  const SAVE_KEYS = ['wallets', 'rewardDays', 'armory', 'gear', 'progress', 'battles', 'grimoireRead', 'skillTree'] as const;
   app.put('/api/save', async (req) => {
     const a = needUser(req);
     const body = parse(z.record(z.unknown()), req.body);
@@ -164,7 +165,9 @@ export async function buildApp(deps: Deps) {
       const approved = (await c.query<{ data: Quest }>(`select data from quests where $1 = any(assigned) and data->>'status' = 'APPROVED'`, [me])).rows.map((r) => r.data);
       const closed = (await c.query<TicketRow>(`select ticket_id, character_id, title_short, category, status, points from tickets where character_id = $1 and status = 'CLOSED'`, [me])).rows.map(ticketQuest);
       const weaponTier = Math.max(0, ...[...approved, ...closed].map((q) => { const t = weaponRewardOf(q); return t ? RARITY_ORDER.indexOf(t) : 0; }));
+      const classId = (await c.query<{ class_id: string }>('select class_id from characters where id = $1', [me])).rows[0]?.class_id;
       const r = sanitizeSave({
+        classId, level: levelFromXp(xp),
         cid: me, prev: s.data as Record<string, unknown>, next, elapsedMin: s.secs === null ? 1e6 : Number(s.secs) / 60,
         valueCredit: s.value_credit === null ? null : Number(s.value_credit), materialCredit: s.material_credit === null ? null : Number(s.material_credit),
         attrEarned: attrEarnedOf(months, marcos, levelFromXp(xp)) + p.attr_total, attrHunt: p.attr_total, weaponTier, huntTotal: p.hunt_total, skillBaseline: p.skill_baseline,

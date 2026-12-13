@@ -12,7 +12,29 @@ import {
   skillById,
   skillTreeOf,
   spentSkillPoints,
+  validSkillTree,
 } from './skillTree';
+
+describe('árvore que volta do save (validSkillTree)', () => {
+  it('árvore válida volta inteira', () => {
+    const tree = { cav_diagnostico: 2, cav_manutencao: 1 };
+    expect(validSkillTree('cavaleiro_hardware', tree, 4)).toEqual(tree);
+  });
+
+  it('corta o que o nível, os pré-requisitos e os pontos não permitem', () => {
+    // Nível 3 = 2 pontos: o Diagnóstico pede 3 ranks, só cabem 2; Prevenção pede nível 6; Manutenção ficou sem ponto.
+    expect(validSkillTree('cavaleiro_hardware', { cav_diagnostico: 3, cav_manutencao: 1, cav_prevencao: 1 }, 3)).toEqual({ cav_diagnostico: 2 });
+    // Sem a raiz, nada abaixo dela vale.
+    expect(validSkillTree('cavaleiro_hardware', { cav_manutencao: 1 }, 9)).toEqual({});
+  });
+
+  it('ignora outra classe, rank acima do máximo e valor estranho', () => {
+    expect(validSkillTree('cavaleiro_hardware', { arq_rotina: 3, cav_diagnostico: 99 }, 9)).toEqual({ cav_diagnostico: 3 });
+    expect(validSkillTree('cavaleiro_hardware', { cav_diagnostico: 'x' }, 9)).toEqual({});
+    expect(validSkillTree('cavaleiro_hardware', null, 9)).toEqual({});
+    expect(validSkillTree('cavaleiro_hardware', [1, 2], 9)).toEqual({});
+  });
+});
 
 function hero(classId: ClassId, unlockedSkills: Record<string, number> = {}, skillPoints = 1): Character {
   return {

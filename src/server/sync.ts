@@ -5,6 +5,8 @@ import { useLive } from './live';
 import { api, ApiError } from './api';
 import { accessToken } from './auth';
 import { API_BASE } from './config';
+import { skillById } from '../domain/skillTree';
+import type { Character } from '../domain/types';
 
 /**
  * Sincronização do jogo com o servidor (T91).
@@ -41,7 +43,7 @@ export async function loadState(): Promise<ServerMe> {
   me = st.me;
   const patch: Record<string, unknown> = {
     session: st.me.isMaster ? { role: 'GAME_MASTER', characterId: null } : { role: 'PLAYER', characterId: st.me.characterId },
-    characters: st.characters, publicLevels: st.levels, quests: st.quests, ledger: st.ledger, checklists: st.checklists,
+    characters: withSkillTree(st.characters as Character[], st.me.characterId, st.save), publicLevels: st.levels, quests: st.quests, ledger: st.ledger, checklists: st.checklists,
     pdiPlans: st.pdiPlans, pdiMilestones: st.pdiMilestones, monthGrants: st.monthGrants, customExams: st.exams,
     examAttempts: st.examAttempts,
   };
@@ -56,6 +58,31 @@ export async function loadState(): Promise<ServerMe> {
   if (started && !es && (st.me.characterId || st.me.isMaster)) void openStream();
   return st.me;
 }
+
+/**
+ * Árvore de Skills (tecla V) do próprio herói. O servidor manda os heróis sempre com a árvore vazia; os ranks
+ * aprendidos moram no save. Na primeira carga eles vêm do save; depois quem manda é o navegador (como no resto
+ * do save), senão cada recarga do estado apagava o que acabou de ser aprendido. Nó de outra classe sai fora
+ * (o Mestre pode ter trocado a classe).
+ */
+function withSkillTree(characters: Character[], myId: string | null, save: Record<string, unknown> | null): Character[] {
+  if (!myId) return characters;
+  const local = useGame.getState().characters.find((c) => c.id === myId)?.unlockedSkills;
+  const saved = (save?.skillTree as Record<string, Record<string, number>> | undefined)?.[myId];
+  const tree = saveLoaded ? local : saved;
+  if (!tree) return characters;
+  return characters.map((c) => {
+    if (c.id !== myId) return c;
+    const kept = Object.entries(tree).filter(([id]) => skillById(id)?.classId === c.classId);
+    // Mesmo objeto quando nada mudou: assim recarregar o estado não dispara um save à toa.
+    return { ...c, unlockedSkills: kept.length === Object.keys(tree).length ? tree : Object.fromEntries(kept) };
+  });
+}
+
+const myTree = (s: unknown) => {
+  const id = me?.characterId;
+  return id ? (s as { characters?: Character[] }).characters?.find((c) => c.id === id)?.unlockedSkills : undefined;
+};
 
 let reloadTimer: ReturnType<typeof setTimeout> | null = null;
 /** Recarrega o estado daqui a pouco (junta vários avisos seguidos numa carga só). */
@@ -123,7 +150,8 @@ function watchSave() {
     if (saving || !saveLoaded || !me?.characterId) return;
     const sr = s as unknown as Record<string, unknown>;
     const pr = prev as unknown as Record<string, unknown>;
-    if (!SAVE_KEYS.some((k) => sr[k] !== pr[k])) return;
+    const treeChanged = sr.characters !== pr.characters && JSON.stringify(myTree(s) ?? {}) !== JSON.stringify(myTree(prev) ?? {});
+    if (!treeChanged && !SAVE_KEYS.some((k) => sr[k] !== pr[k])) return;
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => void pushSave().catch(report), 1500);
   });
@@ -149,6 +177,7 @@ async function pushSave() {
     body: {
       wallets: mine(s.wallets), rewardDays: mine(s.rewardDays), armory: mine(s.armory), gear: mine(s.gear), progress: mine(s.progress),
       battles: ((s.battles as { characterId: string }[]) ?? []).filter((b) => b.characterId === id).slice(-200),
+      skillTree: { [id]: myTree(s) ?? {} },
     },
   });
 }

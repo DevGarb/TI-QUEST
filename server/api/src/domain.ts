@@ -20,3 +20,5 @@ export { legacySkillCost, SKILL_MAX } from '../../../src/domain/skills';
 export { ATTR_HUNT_RULES, ATTR_POINTS_PER_LEVEL, COMBAT_ATTRS, PDI_MILESTONE_POINTS, START_ATTR_POINTS, attrSpent } from '../../../src/domain/attributes';
 export { RARITY_ORDER, weaponRewardOf } from '../../../src/domain/weapons';
 export { LIMITS } from '../../../src/domain/limits';
+export { validSkillTree } from '../../../src/domain/skillTree';
+export type { ClassId } from '../../../src/domain/types';

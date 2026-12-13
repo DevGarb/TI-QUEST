@@ -609,6 +609,17 @@ describe('atributos do zero e ponto de atributo na caça (T105)', () => {
     p = (await call('GET', '/api/state', 'tok_fel')).json().save.progress.char_felipe;
     expect(p.allocated.des + p.allocated.int).toBeLessThan(150);
   });
+
+  it('Árvore de Skills fica no save e volta na próxima carga, só com o que o nível permite', async () => {
+    const put = (body: unknown) => app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_fel', 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+    await put({ skillTree: { char_felipe: { cav_diagnostico: 1, arq_rotina: 3, cav_prevencao: 1 } } });
+    const st = (await call('GET', '/api/state', 'tok_fel')).json();
+    const tree = st.save.skillTree.char_felipe as Record<string, number>;
+    expect(tree.arq_rotina).toBeUndefined();                                  // nó de outra classe
+    if (st.levels.char_felipe >= 2) expect(tree.cav_diagnostico).toBe(1);     // 1 ponto por nível acima do 1
+    if (st.levels.char_felipe < 6) expect(tree.cav_prevencao).toBeUndefined(); // supremo: nível 6 e pré-requisitos
+    expect(Object.values(tree).reduce((n, r) => n + r, 0)).toBeLessThanOrEqual(Math.max(0, st.levels.char_felipe - 1));
+  });
 });
 
 describe('um herói, um computador e sumir da vila no painel (T106)', () => {

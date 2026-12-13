@@ -36,8 +36,12 @@ const keyOf = (e: Entry) => `${e.kind}:${e.id}`;
 /** Espaços que entram na aba Armaduras; capa, amuleto e anel ficam em Acessórios. */
 const ARMOR_SLOTS = new Set<GearSlot>(['elmo', 'armadura', 'luvas', 'botas']);
 
-/** Inventário: o herói ao vivo com o que veste, espaços de equipamento em volta e a mochila por categoria. */
-export default function InventoryPanel({ characterId }: { characterId: string }) {
+/**
+ * Inventário: o herói ao vivo com o que veste, espaços de equipamento em volta e a mochila por categoria.
+ * `inFight`: aberto na pausa da masmorra. Só veste e tira peças (elmo, armadura, luvas, botas, capa, amuleto,
+ * anel); a arma se troca na vila, e poções e materiais ficam de fora porque a contagem da luta só fecha no fim.
+ */
+export default function InventoryPanel({ characterId, inFight = false }: { characterId: string; inFight?: boolean }) {
   const character = useGame((s) => s.characters.find((c) => c.id === characterId))!;
   const armoryState = useGame((s) => s.armory);
   const gearState = useGame((s) => s.gear);
@@ -59,13 +63,18 @@ export default function InventoryPanel({ characterId }: { characterId: string })
     ...ITEM_LIST.filter((it) => wallet.items[it.id] > 0).map((it) => ({ kind: 'potion' as const, id: it.id, count: wallet.items[it.id], cat: 'pocoes' as const })),
     ...MATERIAL_LIST.filter((m) => (wallet.items[m.id] ?? 0) > 0).map((m) => ({ kind: 'material' as const, id: m.id, count: wallet.items[m.id] ?? 0, cat: 'materiais' as const })),
   ];
-  const shown = entries.filter((e) => cat === 'tudo' || e.cat === cat);
+  const usable = inFight ? entries.filter((e) => e.kind === 'gear') : entries;
+  const categories = inFight ? CATEGORIES.filter((c) => c.id === 'tudo' || c.id === 'armaduras' || c.id === 'acessorios') : CATEGORIES;
+  const shown = usable.filter((e) => cat === 'tudo' || e.cat === cat);
   const cells = Math.max(24, Math.ceil(shown.length / 8) * 8);
-  const sel = entries.find((e) => keyOf(e) === selected) ?? null;
+  const sel = usable.find((e) => keyOf(e) === selected) ?? null;
   const bonus = describeBonus(gearBonus(set.equipped));
 
   const equip = (e: Entry) => {
-    if (e.kind === 'weapon') updateCharacter(characterId, { weapon: e.id });
+    if (e.kind === 'weapon') {
+      if (inFight) return;                                               // arma: só na vila
+      updateCharacter(characterId, { weapon: e.id });
+    }
     else if (e.kind === 'gear') equipGear(characterId, GEAR[e.id].slot, set.equipped[GEAR[e.id].slot] === e.id ? null : e.id);
     else return;
     sound.play('equip', { vol: 0.6 });
@@ -102,7 +111,7 @@ export default function InventoryPanel({ characterId }: { characterId: string })
             <HeroPreview appearance={appearance} weapon={weapon} rarity={rarity} size={240} />
           </div>
           <div className="flex flex-col gap-2">
-            <button type="button" title={`${weaponStats(character.classId, weapon, rarity).name} (arma equipada)`} className="px-slot grid h-16 w-16 place-items-center">
+            <button type="button" title={`${weaponStats(character.classId, weapon, rarity).name} (arma equipada${inFight ? '; troque na vila' : ''})`} className="px-slot grid h-16 w-16 place-items-center">
               <WeaponIcon weapon={weapon} rarity={rarity} size={42} />
             </button>
             <Slot slot="capa" />
@@ -117,11 +126,15 @@ export default function InventoryPanel({ characterId }: { characterId: string })
 
       {/* Mochila por categoria */}
       <section aria-label="Mochila" className="min-w-0">
-        <p className="mb-2 flex items-center gap-1.5 font-tome text-sm text-[#ffd36b]" title="Moedas">
-          <img src={ui('icon_moeda')} alt="" className="px-icon h-5 w-5" /> {wallet.gold} moedas
-        </p>
+        {inFight ? (
+          <p className="mb-2 text-sm text-parchment/80">Vista ou tire peças sem sair da masmorra: vale na hora. A arma se troca na vila.</p>
+        ) : (
+          <p className="mb-2 flex items-center gap-1.5 font-tome text-sm text-[#ffd36b]" title="Moedas">
+            <img src={ui('icon_moeda')} alt="" className="px-icon h-5 w-5" /> {wallet.gold} moedas
+          </p>
+        )}
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Categorias">
-          {CATEGORIES.map((c) => (
+          {categories.map((c) => (
             <button key={c.id} type="button" role="tab" aria-selected={cat === c.id} aria-pressed={cat === c.id} onClick={() => { setCat(c.id); sound.play('ui', { vol: 0.3 }); }} className="px-btn px-3 py-1 text-xs">
               {c.label}
             </button>
@@ -193,7 +206,7 @@ export default function InventoryPanel({ characterId }: { characterId: string })
             </div>
           )}
         </div>
-        <p className="mt-2 text-xs text-parchment/55">Novas peças: Ferreiro (F). Poções: Botica (B). Itens são do jogo: não viram XP.</p>
+        {!inFight && <p className="mt-2 text-xs text-parchment/55">Novas peças: Ferreiro (F). Poções: Botica (B). Itens são do jogo: não viram XP.</p>}
       </section>
     </div>
   );
