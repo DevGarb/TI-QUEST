@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bestReward, canEnterDungeon, DEFAULT_DUNGEON, describeDungeon, dungeonLevel, dungeonTableError, highestDungeon, validDungeonTable, type DungeonLevel,
+  bestReward, canEnterDungeon, DEFAULT_DUNGEON, describeDungeon, dungeonCost, dungeonLevel, dungeonTableError, highestDungeon, validDungeonTable, type DungeonLevel,
 } from './dungeon';
 import { createHunt, IDLE_INPUT, step, type ArenaState } from './arena';
 import { SEED_CHARACTERS } from './seed';
@@ -37,7 +37,7 @@ describe('tabela dos níveis da Masmorra', () => {
   });
 
   it('o Mestre pode criar níveis além do 5', () => {
-    const seis: DungeonLevel = { hp: 6, damage: 3, move: 1.5, attackSpeed: 1.7, count: 2.4, minLevel: 20, reward: 4 };
+    const seis: DungeonLevel = { hp: 6, damage: 3, move: 1.5, attackSpeed: 1.7, count: 2.4, minLevel: 20, reward: 4, cost: 600 };
     const t = validDungeonTable([...DEFAULT_DUNGEON, seis]);
     expect(t).toHaveLength(6);
     expect(dungeonLevel(t!, 6)).toEqual(seis);
@@ -51,6 +51,25 @@ describe('tabela dos níveis da Masmorra', () => {
     expect(highestDungeon(DEFAULT_DUNGEON, 10)).toBe(4);
     expect(bestReward(DEFAULT_DUNGEON, 1)).toBe(1);
     expect(bestReward(DEFAULT_DUNGEON, 15)).toBe(3);
+  });
+
+  it('entrada: 100 moedas por nível na tabela inicial e na tabela gravada antes do preço existir', () => {
+    expect(DEFAULT_DUNGEON.map((l) => l.cost)).toEqual([100, 200, 300, 400, 500]);
+    const antiga = DEFAULT_DUNGEON.map((l) => Object.fromEntries(Object.entries(l).filter(([k]) => k !== 'cost')));
+    expect(dungeonTableError(antiga)).toBeNull();
+    expect(validDungeonTable(antiga)!.map((l) => l.cost)).toEqual([100, 200, 300, 400, 500]);
+    expect(dungeonCost(antiga as never, 3)).toBe(300);
+  });
+
+  it('entrada recusa valor negativo, quebrado ou acima do teto', () => {
+    for (const cost of [-1, 10.5, 100_000]) {
+      const t = structuredClone(DEFAULT_DUNGEON);
+      t[1]!.cost = cost;
+      expect(dungeonTableError(t)).toMatch(/Entrada do nível 2/);
+    }
+    const gratis = structuredClone(DEFAULT_DUNGEON);
+    gratis[0]!.cost = 0;
+    expect(dungeonTableError(gratis)).toBeNull();
   });
 
   it('o resumo da entrada diz o que muda', () => {

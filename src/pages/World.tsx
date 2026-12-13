@@ -40,7 +40,7 @@ import type { LiveHero } from '../game/bus';
 import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
 import RefineSection from './RefinePanel';
-import { canEnterDungeon, describeDungeon, dungeonLevel } from '../domain/dungeon';
+import { canEnterDungeon, describeDungeon, dungeonCost, dungeonLevel } from '../domain/dungeon';
 import GearSection from './GearPanel';
 import InventoryPanel from './InventoryPanel';
 import SoundToggle from '../components/SoundToggle';
@@ -826,6 +826,17 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: (dept
     return canEnterDungeon(table, saved, hero) ? saved : 1;
   });
   const chosen = dungeonLevel(table, depth);
+  const gold = useGame((s) => walletOf(s.wallets, characterId).gold);
+  const payDungeonEntry = useGame((s) => s.payDungeonEntry);
+  const [err, setErr] = useState<string | null>(null);
+  const cost = dungeonCost(table, depth);
+  const short = Math.max(0, cost - gold);
+  const enter = () => {
+    const e = payDungeonEntry(characterId, depth);
+    if (e) { setErr(e); return; }
+    if (cost > 0) sound.play('coin', { vol: 0.5 });
+    onHunt(depth);
+  };
   const today = new Date().toISOString().slice(0, 10);
   const used = progress?.huntDay.date === today ? progress.huntDay.points : 0;
   return (
@@ -854,7 +865,7 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: (dept
                 aria-checked={depth === n}
                 aria-pressed={depth === n}
                 disabled={!open}
-                onClick={() => { setDepth(n); localStorage.setItem(DEPTH_KEY, String(n)); sound.play('ui', { vol: 0.3 }); }}
+                onClick={() => { setDepth(n); setErr(null); localStorage.setItem(DEPTH_KEY, String(n)); sound.play('ui', { vol: 0.3 }); }}
                 className="px-btn flex items-center gap-1 px-3 py-1 text-sm"
                 title={open ? describeDungeon(l) : `Abre no nível ${l.minLevel} do herói`}
               >
@@ -866,10 +877,22 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: (dept
           })}
         </div>
         <p className="mt-1.5 text-sm text-parchment/80"><span className="font-tome text-gilt">Nível {depth}:</span> {describeDungeon(chosen)}.</p>
+        <p className="mt-1 flex items-center gap-1.5 text-sm text-parchment/80">
+          <PxIcon name="moeda" className="h-4 w-4" />
+          {cost > 0 ? <>Entrada: <span className="font-tome text-gilt">{cost.toLocaleString('pt-BR')} moedas</span> · você tem {gold.toLocaleString('pt-BR')}</> : 'Entrada de graça'}
+        </p>
       </section>
-      <button onClick={() => onHunt(depth)} className="flex items-center gap-2 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
-        <PxIcon name="lutar" className="h-5 w-5" /> Entrar no nível {depth}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          onClick={enter}
+          disabled={short > 0}
+          className="flex items-center gap-2 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
+        >
+          <PxIcon name="lutar" className="h-5 w-5" /> Entrar no nível {depth}{cost > 0 ? ` · ${cost.toLocaleString('pt-BR')} moedas` : ''}
+        </button>
+        {short > 0 && <p className="text-sm text-[#ff9f43]">Faltam {short.toLocaleString('pt-BR')} moedas. {table.some((_, i) => canEnterDungeon(table, i + 1, hero) && dungeonCost(table, i + 1) <= gold) ? 'Escolha um nível mais barato.' : 'Os monstros dos seus chamados na Torre também dão moedas.'}</p>}
+        {err && short === 0 && <p role="alert" className="text-sm text-[#ff9f43]">{err}</p>}
+      </div>
       <p className="text-xs text-parchment/55">A caça dá pontos de habilidade, não XP. XP vem dos seus chamados (Torre) e das missões validadas.</p>
     </div>
   );

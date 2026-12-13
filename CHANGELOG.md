@@ -10,6 +10,8 @@ Menu da vila em três grupos (Herói, Vila, Jogo), com aviso em número nos bot�
 no canto do ícone e quatro botões por linha no celular (T148).
 Ferreiro: as melhorias de missão que não servem para nenhuma arma (já Rara ou Épica) viram uma linha só, com o motivo,
 e cada botão diz o que acontece ("Arco Longo → Rara" ou "Besta · já é Rara").
+Masmorra com preço de entrada por nível (100, 200, 300, 400 e 500 moedas de início), ajustado pelo Mestre na coluna
+"Entrada" do Console → Masmorra (T149).
 
 ## 1.3.0 — 2026-12-13
 Níveis da Masmorra: na entrada dos Campos de Caça o herói escolhe o nível (1 a 5 de início), e cada nível deixa
