@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ClipboardCheck, Crown, GraduationCap, Hammer, Hourglass, PlusCircle, ShieldAlert } from 'lucide-react';
+import { Castle, ClipboardCheck, Crown, GraduationCap, Hammer, Hourglass, PlusCircle, ShieldAlert } from 'lucide-react';
 import { api } from '../server/api';
 import { useGame } from '../store/gameStore';
 import { XP_BY_DIFFICULTY, describeQuestError } from '../domain/missions';
@@ -10,18 +10,19 @@ import { DIFFICULTY_LABEL, QUEST_TYPE_LABEL, QuestDetail } from '../components/q
 import WeeklyChecklistPanel from '../components/WeeklyChecklistPanel';
 import PdiAdmin from '../components/PdiAdmin';
 import RefineAdmin from '../components/RefineAdmin';
+import DungeonAdmin from '../components/DungeonAdmin';
 import { milestonesOf, stepWhen, type PdiMilestone } from '../domain/pdi';
 import { isTicketQuest } from '../domain/tickets';
 
 /** Precisa da decisão do GM: entrega para validar. Chamado não passa por aqui: o GRTI valida (T45). */
 const needsGm = (q: Quest) => !isTicketQuest(q) && q.status === 'AWAITING_VALIDATION';
 
-type Tab = 'validacao' | 'nova' | 'pdi' | 'checklist' | 'ferreiro' | 'suspeitas';
+type Tab = 'validacao' | 'nova' | 'pdi' | 'checklist' | 'ferreiro' | 'masmorra' | 'suspeitas';
 
 export default function GmConsole() {
   const [params, setParams] = useSearchParams();
   const aba = params.get('aba');
-  const tab: Tab = aba === 'nova' || aba === 'pdi' || aba === 'checklist' || aba === 'ferreiro' || aba === 'suspeitas' ? aba : 'validacao';
+  const tab: Tab = aba === 'nova' || aba === 'pdi' || aba === 'checklist' || aba === 'ferreiro' || aba === 'masmorra' || aba === 'suspeitas' ? aba : 'validacao';
   const awaiting = useGame((s) => s.quests.filter(needsGm).length);
 
   const TABS: Array<{ id: Tab; label: string; icon: typeof Crown; badge?: number }> = [
@@ -30,6 +31,7 @@ export default function GmConsole() {
     { id: 'pdi', label: 'PDI', icon: GraduationCap },
     { id: 'checklist', label: 'Checklist semanal', icon: ClipboardCheck },
     { id: 'ferreiro', label: 'Ferreiro', icon: Hammer },
+    { id: 'masmorra', label: 'Masmorra', icon: Castle },
     { id: 'suspeitas', label: 'Suspeitas', icon: ShieldAlert },
   ];
 
@@ -39,7 +41,7 @@ export default function GmConsole() {
         <Crown className="h-7 w-7 text-neon-amber" />
         <div>
           <h1 className="font-display text-2xl font-extrabold text-white">Console do Game Master</h1>
-          <p className="text-sm text-slate-400">Validar entregas, distribuir missões, cuidar do PDI de cada pessoa, registrar o checklist da semana e ajustar o refino do Ferreiro.</p>
+          <p className="text-sm text-slate-400">Validar entregas, distribuir missões, cuidar do PDI de cada pessoa, registrar o checklist da semana e ajustar o refino do Ferreiro e os níveis da Masmorra.</p>
         </div>
       </div>
 
@@ -64,6 +66,7 @@ export default function GmConsole() {
         {tab === 'pdi' && <PdiAdmin />}
         {tab === 'checklist' && <WeeklyChecklistPanel />}
         {tab === 'ferreiro' && <RefineAdmin />}
+        {tab === 'masmorra' && <DungeonAdmin />}
         {tab === 'suspeitas' && <SuspectsPanel />}
       </div>
     </div>

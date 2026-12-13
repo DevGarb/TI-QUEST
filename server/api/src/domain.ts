@@ -22,4 +22,5 @@ export { RARITY_ORDER, WEAPON_TYPES, weaponRewardOf } from '../../../src/domain/
 export { LIMITS } from '../../../src/domain/limits';
 export { validSkillTree } from '../../../src/domain/skillTree';
 export { DEFAULT_REFINE, REFINE_MATERIAL, REFINE_MAX, refineInvested, refineTableError, validRefineTable, type RefineTable } from '../../../src/domain/refine';
+export { DEFAULT_DUNGEON, bestReward, dungeonTableError, validDungeonTable, type DungeonTable } from '../../../src/domain/dungeon';
 export type { ClassId } from '../../../src/domain/types';

@@ -48,6 +48,8 @@ export async function loadState(): Promise<ServerMe> {
     examAttempts: st.examAttempts,
     // Tabela do refino do Ferreiro (a do Mestre, ou a inicial do jogo)
     ...(st.refineTable ? { refineTable: st.refineTable, refineMeta: st.refineMeta } : {}),
+    // Níveis da Masmorra (os do Mestre, ou os iniciais)
+    ...(st.dungeonTable ? { dungeonTable: st.dungeonTable, dungeonMeta: st.dungeonMeta } : {}),
   };
   // O save recreativo só entra na primeira carga: depois, quem manda nele é o navegador (que grava de volta).
   if (!saveLoaded) {
@@ -146,6 +148,12 @@ function installMirrors() {
   patch.setRefineTable = (t: unknown) => {
     const err = setRefine(t);
     if (err === null) void api('/api/gm/refine', { method: 'PUT', body: { table: t } }).then(() => scheduleReload(), (e) => { report(e); scheduleReload(0); });
+    return err;
+  };
+  const setDungeon = st.setDungeonTable as (t: unknown) => string | null;
+  patch.setDungeonTable = (t: unknown) => {
+    const err = setDungeon(t);
+    if (err === null) void api('/api/gm/dungeon', { method: 'PUT', body: { table: t } }).then(() => scheduleReload(), (e) => { report(e); scheduleReload(0); });
     return err;
   };
   useGame.setState(patch as never);

@@ -39,6 +39,7 @@ import type { LiveHero } from '../game/bus';
 import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
 import RefineSection from './RefinePanel';
+import { canEnterDungeon, describeDungeon, dungeonLevel } from '../domain/dungeon';
 import GearSection from './GearPanel';
 import InventoryPanel from './InventoryPanel';
 import SoundToggle from '../components/SoundToggle';
@@ -64,7 +65,7 @@ type Dialog = { speaker: string; lines: string[]; actions?: Array<{ label: strin
    */
   art?: string; look?: Appearance; face?: FaceId };
 /** hunt = mapa aberto; field = Campo dos Chamados (os chamados prontos do herói, todos juntos). */
-type BattleSetup = { questId: string; practice: boolean; hunt?: boolean; field?: boolean; raid?: RaidInfo };
+type BattleSetup = { questId: string; practice: boolean; hunt?: boolean; field?: boolean; raid?: RaidInfo; depth?: number };
 
 const DIFFICULTY: Record<Quest['difficulty'], string> = { EASY: 'Fraco', MEDIUM: 'Comum', HARD: 'Perigoso', BOSS: 'Chefe' };
 const STATUS: Partial<Record<Quest['status'], string>> = {
@@ -472,7 +473,7 @@ function WorldScreen() {
       })()}
       {panel && (
         <PanelWindow title={PANEL_TITLES[panel]} panel={panel} onClose={() => setPanel(null)} wide={panel === 'grimorio' || panel === 'ficha' || panel === 'academia' || panel === 'inventario' || panel === 'arvore'}>
-          <PanelContent id={panel} characterId={active.id} mobs={mobs} onOpen={(id) => setPanel(id)} onFight={(id) => startBattle(id, false)} onExam={(id) => { setPanel(null); setExam(id); }} onHunt={() => { setPanel(null); setBattle({ questId: '', practice: false, hunt: true }); }} onField={openField} />
+          <PanelContent id={panel} characterId={active.id} mobs={mobs} onOpen={(id) => setPanel(id)} onFight={(id) => startBattle(id, false)} onExam={(id) => { setPanel(null); setExam(id); }} onHunt={(depth) => { setPanel(null); setBattle({ questId: '', practice: false, hunt: true, depth }); }} onField={openField} />
         </PanelWindow>
       )}
       {SERVER_MODE && !battle && <RaidLayer meId={active.id} onStart={(r) => { setPanel(null); setDialog(null); setBattle({ questId: '', practice: false, hunt: true, field: true, raid: r }); }} />}
@@ -483,6 +484,7 @@ function WorldScreen() {
             tickets={battle.field ? fieldQuests : []}
             field={!!battle.field}
             raid={battle.raid ?? null}
+            depth={battle.depth ?? 1}
             character={active}
             level={progress.level}
             practice={false}
@@ -579,7 +581,7 @@ function PanelWindow({ title, panel, onClose, wide, children }: { title: string;
   );
 }
 
-function PanelContent({ id, characterId, mobs, onOpen, onFight, onExam, onHunt, onField }: { id: PanelId; characterId: string; mobs: Quest[]; onOpen: (id: PanelId) => void; onFight: (questId: string) => void; onExam: (examId: string) => void; onHunt: () => void; onField: () => void }) {
+function PanelContent({ id, characterId, mobs, onOpen, onFight, onExam, onHunt, onField }: { id: PanelId; characterId: string; mobs: Quest[]; onOpen: (id: PanelId) => void; onFight: (questId: string) => void; onExam: (examId: string) => void; onHunt: (depth: number) => void; onField: () => void }) {
   switch (id) {
     case 'ficha':
       return <div className="font-sans"><CharacterProfile id={characterId} embedded /></div>;
@@ -749,8 +751,20 @@ function CreditsPanel() {
   );
 }
 
-function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: () => void }) {
+/** Último nível da Masmorra escolhido neste navegador (a entrada já abre nele). */
+const DEPTH_KEY = 'ti-quest:masmorra';
+
+function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: (depth: number) => void }) {
   const progress = useGame((s) => s.progress[characterId]);
+  const ledger = useGame((s) => s.ledger);
+  const publicLevels = useGame((s) => s.publicLevels);
+  const table = useGame((s) => s.dungeonTable);
+  const hero = heroLevel(ledger, publicLevels, characterId);
+  const [depth, setDepth] = useState(() => {
+    const saved = Number(localStorage.getItem(DEPTH_KEY) ?? 1);
+    return canEnterDungeon(table, saved, hero) ? saved : 1;
+  });
+  const chosen = dungeonLevel(table, depth);
   const today = new Date().toISOString().slice(0, 10);
   const used = progress?.huntDay.date === today ? progress.huntDay.points : 0;
   return (
@@ -764,8 +778,36 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: () =>
         <li>• Limite diário: {HUNT_RULES.dailyCap} pontos. Depois disso a caça vale moedas e itens.</li>
       </ul>
       <p className="font-tome text-sm text-gilt">Hoje: {used}/{HUNT_RULES.dailyCap} pontos</p>
-      <button onClick={onHunt} className="flex items-center gap-2 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
-        <PxIcon name="lutar" className="h-5 w-5" /> Entrar na caça
+      {/* Nível da Masmorra: cada um deixa os monstros mais fortes, rápidos e numerosos, e paga mais */}
+      <section aria-labelledby="depth-title">
+        <h3 id="depth-title" className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">Nível da Masmorra</h3>
+        <div className="mt-1.5 flex flex-wrap gap-1.5" role="radiogroup" aria-labelledby="depth-title">
+          {table.map((l, i) => {
+            const n = i + 1;
+            const open = hero >= l.minLevel;
+            return (
+              <button
+                key={n}
+                type="button"
+                role="radio"
+                aria-checked={depth === n}
+                aria-pressed={depth === n}
+                disabled={!open}
+                onClick={() => { setDepth(n); localStorage.setItem(DEPTH_KEY, String(n)); sound.play('ui', { vol: 0.3 }); }}
+                className="px-btn flex items-center gap-1 px-3 py-1 text-sm"
+                title={open ? describeDungeon(l) : `Abre no nível ${l.minLevel} do herói`}
+              >
+                {!open && <PxIcon name="cadeado" className="h-4 w-4" />}
+                Nível {n}
+                {!open && <span className="text-xs opacity-75">· herói {l.minLevel}</span>}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-1.5 text-sm text-parchment/80"><span className="font-tome text-gilt">Nível {depth}:</span> {describeDungeon(chosen)}.</p>
+      </section>
+      <button onClick={() => onHunt(depth)} className="flex items-center gap-2 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
+        <PxIcon name="lutar" className="h-5 w-5" /> Entrar no nível {depth}
       </button>
       <p className="text-xs text-parchment/55">A caça dá pontos de habilidade, não XP. XP vem dos seus chamados (Torre) e das missões validadas.</p>
     </div>

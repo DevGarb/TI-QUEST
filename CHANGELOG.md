@@ -4,6 +4,11 @@ A versão aparece no canto inferior esquerdo da vila e na tela de entrada (`v1.0
 (`release`). Cada PR sobe a versão no `package.json` com `npm run versao -- patch` (correção) ou `-- minor` (novidade)
 e acrescenta uma linha aqui. `major` só quando o Mestre combinar (mudança grande de regra ou de temporada).
 
+## 1.3.0 — 2026-12-13
+Níveis da Masmorra: na entrada dos Campos de Caça o herói escolhe o nível (1 a 5 de início), e cada nível deixa
+os monstros com mais vida, mais dano, mais rápidos para andar e atacar e em maior número, pagando mais moedas e
+material. O Mestre ajusta tudo e cria novos níveis no Console → Masmorra (T147).
+
 ## 1.2.0 — 2026-12-13
 Refino do Ferreiro: equipamentos e armas sobem de +0 a +5 gastando o material do tipo da peça e moedas, e o Mestre
 ajusta o preço e o benefício de cada nível no Console → Ferreiro (T146). Inventário dentro da masmorra (tecla I) para

@@ -15,6 +15,7 @@ import { scaleEffect, skillCooldownMult, skillManaMult } from './skills';
 import { isUnlocked, powerById, powersOf, type Power, type PowerEffect } from './powers';
 import { DROPS } from './drops';
 import { isMaterial, MATERIAL_LIST, type MaterialId } from './materials';
+import type { DungeonLevel } from './dungeon';
 import { ITEMS, STARTER_WALLET, type Inventory, type ItemId, type Loot } from './items';
 import { HUNT_RULES } from './skills';
 import { ARCHETYPES } from './monsters';
@@ -409,6 +410,8 @@ export type HuntState = {
   field?: { total: number };
   respawnT: number;
   eliteT: number;
+  /** Nível da Masmorra escolhido na entrada (sem ele, nível 1). */
+  dungeon?: DungeonLevel & { depth: number };
 };
 
 /** Cenário desenhado embaixo da luta (só visual: a regra do combate é o `mode`). */
@@ -831,16 +834,18 @@ function killEnemy(s: ArenaState, e: EnemyState) {
   s.events.push({ t: 'death', x: e.x, y: e.y, boss: e.kind === 'boss' || e.kind === 'elite' });
   s.kills += 1;
   if (s.hunt) huntReward(s, e);
+  // Nível da Masmorra: mais moedas e mais chance de material
+  const pay = s.hunt?.dungeon?.reward ?? 1;
   if (e.kind === 'elite') {
     const d = DROPS.elite;
-    drop(s, e.x, e.y, 'gold', d.goldMin + Math.floor(rand(s) * (d.goldMax - d.goldMin + 1)));
+    drop(s, e.x, e.y, 'gold', Math.round((d.goldMin + Math.floor(rand(s) * (d.goldMax - d.goldMin + 1))) * pay));
     if (rand(s) < d.potion + s.hero.lootLuck) drop(s, e.x + 0.4, e.y, rand(s) < 0.5 ? 'pocao_vida' : 'pocao_mana', 1);
     if (rand(s) < d.elixir + s.hero.lootLuck) drop(s, e.x - 0.4, e.y, 'elixir', 1);
-    if (rand(s) < d.material) drop(s, e.x, e.y + 0.4, MATERIAL_LIST[Math.floor(rand(s) * MATERIAL_LIST.length)]!.id, 1);
+    if (rand(s) < Math.min(1, d.material * pay)) drop(s, e.x, e.y + 0.4, MATERIAL_LIST[Math.floor(rand(s) * MATERIAL_LIST.length)]!.id, 1);
   }
   if (e.kind === 'minion' || e.kind === 'common') {
     const d = DROPS.common;
-    drop(s, e.x, e.y, 'gold', d.goldMin + Math.floor(rand(s) * (d.goldMax - d.goldMin + 1)));
+    drop(s, e.x, e.y, 'gold', Math.round((d.goldMin + Math.floor(rand(s) * (d.goldMax - d.goldMin + 1))) * pay));
     const r = rand(s);
     const luck = s.hero.lootLuck;
     if (r < d.vida + luck) drop(s, e.x + 0.3, e.y, 'pocao_vida', 1);
@@ -1553,6 +1558,8 @@ export function createHunt(opts: Parameters<typeof createArena>[0] extends infer
   field?: boolean;
   /** Cenário desenhado embaixo (só visual). A raid passa 'raid'; o resto usa o campo. */
   scene?: ArenaScene;
+  /** Nível da Masmorra (Campos de Caça): monstros mais fortes, rápidos e numerosos, e recompensa maior. */
+  dungeon?: DungeonLevel & { depth: number };
 } : never): ArenaState {
   const base = createArena({ ...opts, monster: { questId: '', title: '', difficulty: 'EASY', archetype: HUNT_COMMONS[0]!, maxHp: 1, damage: 1 } });
   const s: ArenaState = {
@@ -1575,18 +1582,19 @@ export function createHunt(opts: Parameters<typeof createArena>[0] extends infer
       rewardable: [...(opts.rewardable ?? [])],
       ...(opts.field ? { field: { total: opts.tickets?.length ?? 0 } } : {}),
       respawnT: 0,
-      eliteT: opts.field ? Number.POSITIVE_INFINITY : HUNT_RULES_ENGINE.eliteFirst,
+      eliteT: opts.field ? Number.POSITIVE_INFINITY : HUNT_RULES_ENGINE.eliteFirst / (opts.dungeon?.count ?? 1),
+      ...(opts.dungeon && !opts.field ? { dungeon: { ...opts.dungeon } } : {}),
     },
   };
   s.hero.x = HUNT_MAP.w / 2;
   s.hero.y = HUNT_MAP.h / 2;
   const lvl = s.hero.level;
   // Comuns iniciais espalhados longe do herói
-  for (let i = 0; i < (opts.field ? FIELD_RULES.startCommons : 10); i++) {
+  for (let i = 0; i < (opts.field ? FIELD_RULES.startCommons : Math.round(10 * (s.hunt!.dungeon?.count ?? 1))); i++) {
     const p = farSpot(s, 5);
     const a = HUNT_COMMONS[Math.floor(rand(s) * HUNT_COMMONS.length)]!;
     const st = commonStats(lvl);
-    s.enemies.push(makeEnemy('common', a, p.x, p.y, st.hp, st.damage, `c${id(s)}`));
+    s.enemies.push(huntMob(s, 'common', a, p.x, p.y, st.hp, st.damage, `c${id(s)}`));
   }
   // Chamados da pessoa: elites com o tipo do chamado
   for (const t of opts.tickets ?? []) {
@@ -1600,13 +1608,28 @@ export function createHunt(opts: Parameters<typeof createArena>[0] extends infer
       e.label = `${t.difficulty === 'BOSS' ? 'CHEFE ' : ''}+${e.xp} XP`;
     } else {
       const st = eliteStats(lvl);
-      e = makeEnemy('elite', t.archetype, p.x, p.y, Math.round(st.hp * 1.3), st.damage, `t${id(s)}`);
+      e = huntMob(s, 'elite', t.archetype, p.x, p.y, Math.round(st.hp * 1.3), st.damage, `t${id(s)}`);
     }
     e.questId = t.questId;
     e.criticalT = 10 + rand(s) * 8;
     s.enemies.push(e);
   }
   return s;
+}
+
+/**
+ * Monstro da caçada já com o nível da Masmorra: vida e dano multiplicados, anda e ataca mais rápido
+ * (`pace` menor = golpes mais seguidos). Sem nível escolhido, é o monstro de sempre.
+ */
+function huntMob(s: ArenaState, kind: EnemyState['kind'], arch: MonsterArchetype, x: number, y: number, hp: number, damage: number, mobId: string): EnemyState {
+  const d = s.hunt?.dungeon;
+  const e = makeEnemy(kind, arch, x, y, d ? Math.round(hp * d.hp) : hp, d ? Math.round(damage * d.damage) : damage, mobId);
+  if (d) {
+    e.speed *= d.move;
+    e.pace = 1 / d.attackSpeed;
+    e.attackCd *= e.pace;
+  }
+  return e;
 }
 
 function farSpot(s: ArenaState, minDist: number): Vec {
@@ -1705,20 +1728,21 @@ function huntSpawns(s: ArenaState, dt: number) {
   const lvl = s.hero.level;
   hu.respawnT -= dt;
   const commons = s.enemies.filter((e) => e.kind === 'common').length + s.spawns.length;
-  if (hu.respawnT <= 0 && commons < (hu.field ? FIELD_RULES.commonsAlive : HUNT_RULES_ENGINE.commonsAlive)) {
-    hu.respawnT = HUNT_RULES_ENGINE.respawnEvery;
+  const more = hu.dungeon?.count ?? 1;
+  if (hu.respawnT <= 0 && commons < (hu.field ? FIELD_RULES.commonsAlive : Math.round(HUNT_RULES_ENGINE.commonsAlive * more))) {
+    hu.respawnT = HUNT_RULES_ENGINE.respawnEvery / more;
     const p = farSpot(s, 6);
     s.spawns.push({ x: p.x, y: p.y, at: s.t + RULES.spawnWarn });
     s.events.push({ t: 'spawnWarn', x: p.x, y: p.y });
   }
   hu.eliteT -= dt;
   if (hu.eliteT <= 0) {
-    hu.eliteT = HUNT_RULES_ENGINE.eliteEvery;
+    hu.eliteT = HUNT_RULES_ENGINE.eliteEvery / more;
     if (!s.enemies.some((e) => e.kind === 'elite' && !e.questId)) {
       const p = farSpot(s, 8);
       const arch = Object.values(ARCHETYPES)[Math.floor(rand(s) * Object.keys(ARCHETYPES).length)]!;
       const st = eliteStats(lvl);
-      const e = makeEnemy('elite', arch, p.x, p.y, st.hp, st.damage, `e${id(s)}`);
+      const e = huntMob(s, 'elite', arch, p.x, p.y, st.hp, st.damage, `e${id(s)}`);
       e.criticalT = 12;
       s.enemies.push(e);
       s.events.push({ t: 'warn', text: `Um monstro elite apareceu: ${arch.name}!` });
@@ -1728,8 +1752,8 @@ function huntSpawns(s: ArenaState, dt: number) {
     if (sp.at > s.t) continue;
     const a = HUNT_COMMONS[Math.floor(rand(s) * HUNT_COMMONS.length)]!;
     const st = commonStats(lvl);
-    const m = makeEnemy('common', a, sp.x, sp.y, st.hp, st.damage, `c${id(s)}`);
-    m.attackCd = 0.6;
+    const m = huntMob(s, 'common', a, sp.x, sp.y, st.hp, st.damage, `c${id(s)}`);
+    m.attackCd = 0.6 * m.pace;
     s.enemies.push(m);
     s.events.push({ t: 'spawn', x: m.x, y: m.y });
   }
