@@ -1,5 +1,5 @@
 import { accessToken } from './auth';
-import { API_BASE } from './config';
+import { API_BASE, CLIENT_KIND } from './config';
 import { markKicked, SESSION_ID } from './session';
 
 export class ApiError extends Error {
@@ -13,7 +13,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   const body = init.body !== undefined ? JSON.stringify(init.body) : undefined;
   const r = await fetch(`${API_BASE}${path}`, {
     method: init.method ?? (init.body !== undefined ? 'POST' : 'GET'),
-    headers: { Authorization: `Bearer ${token}`, 'X-TIQuest-Session': SESSION_ID, ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Authorization: `Bearer ${token}`, 'X-TIQuest-Session': SESSION_ID, 'X-TIQuest-Client': CLIENT_KIND, ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body,
     // keepalive: o pedido segue mesmo com a página fechando (o navegador só aceita até 64 KB nesse modo)
     ...(init.keepalive && (body?.length ?? 0) < 60_000 ? { keepalive: true } : {}),

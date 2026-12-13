@@ -4,6 +4,13 @@ A versão aparece no canto inferior esquerdo da vila e na tela de entrada (`v1.0
 (`release`). Cada PR sobe a versão no `package.json` com `npm run versao -- patch` (correção) ou `-- minor` (novidade)
 e acrescenta uma linha aqui. `major` só quando o Mestre combinar (mudança grande de regra ou de temporada).
 
+## 1.4.0 — 2026-12-13
+Teste nunca grava na produção (T148): o build recusa juntar modo de teste e servidor; o jogo diz à API se é de
+produção, e o servidor de produção recusa gravar (e recusa a vila ao vivo) o que vier de teste ou de desenvolvimento;
+`localhost` sai da lista de origens. Trava antiabuso ganha teto de valor por dia (10.000 × a recompensa da Masmorra) e
+cada corte fica registrado com as moedas antes, enviadas e gravadas, as poções e peças tiradas. Pontos da caça seguem
+o número do servidor logo depois de cada caçada.
+
 ## 1.3.0 — 2026-12-13
 Níveis da Masmorra: na entrada dos Campos de Caça o herói escolhe o nível (1 a 5 de início), e cada nível deixa
 os monstros com mais vida, mais dano, mais rápidos para andar e atacar e em maior número, pagando mais moedas e

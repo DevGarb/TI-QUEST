@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { gameBus, type LiveSpot } from '../game/bus';
 import { accessToken } from './auth';
-import { API_BASE } from './config';
+import { API_BASE, CLIENT_KIND } from './config';
 import { forceUpdate, scheduleUpdate } from './update';
 import { isKicked, markKicked, onKicked, SESSION_ID } from './session';
 import type { EnemyAttack, GhostShot, GhostZone } from '../domain/arena';
@@ -133,7 +133,7 @@ async function connect() {
   ws.onopen = () => {
     retry = 1000;
     useLive.setState({ connected: true });
-    send({ t: 'hello', token, session: SESSION_ID, away: !inVillage, ...(last ? { pos: last } : {}) });
+    send({ t: 'hello', token, client: CLIENT_KIND, session: SESSION_ID, away: !inVillage, ...(last ? { pos: last } : {}) });
   };
   ws.onmessage = (ev) => {
     let m: Record<string, unknown> & { t: string };

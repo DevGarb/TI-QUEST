@@ -22,7 +22,8 @@ await db.query('update tiquest.settings set organization_id = $1, go_live_at = c
 const hub = new RealtimeHub();
 await hub.start(config.DATABASE_URL);
 const auth = new GrtiAuth(config.GRTI_SUPABASE_URL, config.GRTI_SUPABASE_ANON_KEY, config.GRTI_ORG_ID);
-const live = new LiveHub(db, auth, config.BUILD_ID);
+const prodOnly = (config.PROD_CLIENTS_ONLY ?? (config.NODE_ENV === 'production' ? 'true' : 'false')) === 'true';
+const live = new LiveHub(db, auth, config.BUILD_ID, { prodOnly });
 // Versão do jogo (T109): o Dockerfile copia o package.json da raiz para cá.
 const release = (() => { try { return String(JSON.parse(readFileSync(join(here, '..', 'tiquest.package.json'), 'utf8')).version); } catch { return 'dev'; } })();
 const app = await buildApp({ db, auth, config, hub, live, release, deployToken: config.DEPLOY_TOKEN, publicDir: process.env.PUBLIC_DIR ?? join(here, '..', 'public') });
