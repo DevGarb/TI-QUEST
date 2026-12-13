@@ -24,7 +24,8 @@ import { LEGACY_CLASS } from '../domain/classes';
 import { MATERIAL_IDS } from '../domain/materials';
 import { addLoot, ITEMS, STARTER_WALLET, type ItemId, type Loot, type Wallet } from '../domain/items';
 import { CLASS_WEAPONS, canUpgrade, pendingWeaponRewards, type Rarity } from '../domain/weapons';
-import { buyGear as buyGearRule, EMPTY_GEAR, equipGear as equipGearRule, type GearId, type GearSet, type GearSlot } from '../domain/gear';
+import { buyGear as buyGearRule, EMPTY_GEAR, equipGear as equipGearRule, gearMaterial, type GearId, type GearSet, type GearSlot } from '../domain/gear';
+import { DEFAULT_REFINE, payRefine, refineLevel, validRefineTable, weaponMaterial, type RefineTable } from '../domain/refine';
 import type { WeaponId } from '../domain/types';
 
 import { ATTR_HUNT_RULES, ATTR_POINTS_PER_LEVEL, START_ATTR_POINTS, COMBAT_ATTRS, PDI_MILESTONE_POINTS, attrSpent, monthPoints, respecCost, sumAttrs, type CombatAttrs } from '../domain/attributes';
@@ -124,8 +125,8 @@ export function canTakeExam(st: { customExams: Exam[]; examAttempts: Attempt[] }
 /** Pacote do check-in mensal. */
 export const CHECKIN_PACK = { pocao_vida: 3, pocao_mana: 3, elixir: 1 } as const;
 
-/** Arsenal do herói: raridade de cada tipo de arma e missões cuja melhoria já foi usada. */
-export type Armory = { rarity: Partial<Record<WeaponId, Rarity>>; claimed: string[] };
+/** Arsenal do herói: raridade de cada tipo de arma, missões cuja melhoria já foi usada e refino de cada arma (+0 a +5; opcional). */
+export type Armory = { rarity: Partial<Record<WeaponId, Rarity>>; claimed: string[]; refine?: Partial<Record<WeaponId, number>> };
 const EMPTY_ARMORY: Armory = { rarity: {}, claimed: [] };
 
 export const STORAGE_KEY = 'ti-quest:state';
@@ -192,6 +193,10 @@ type GameState = {
   /** PDI de cada pessoa: a meta e os passos. Editado só pelo GM. */
   pdiPlans: PdiPlan[];
   pdiMilestones: PdiMilestone[];
+  /** Tabela do refino do Ferreiro (preço e benefício de cada nível). Ajustada pelo Mestre; no servidor vem de tiquest.settings. */
+  refineTable: RefineTable;
+  /** Quem mudou a tabela por último e quando (falta = tabela inicial). */
+  refineMeta?: { by: string; at: string };
 
   loginAsPlayer: (characterId: string) => void;
   loginAsGameMaster: () => void;
@@ -244,6 +249,12 @@ type GameState = {
   buyGear: (characterId: string, gearId: GearId) => boolean;
   /** Equipa uma peça que o herói tem, ou esvazia o espaço (null). */
   equipGear: (characterId: string, slot: GearSlot, gearId: GearId | null) => boolean;
+  /** Refina uma peça que o herói tem (+1), pagando o material dela e moedas. Devolve o erro, ou null se deu certo. */
+  refineGear: (characterId: string, gearId: GearId) => string | null;
+  /** Refina uma arma da classe (+1) com Lingote de Silício e moedas. Devolve o erro, ou null se deu certo. */
+  refineWeapon: (characterId: string, weaponId: WeaponId) => string | null;
+  /** Somente GM: grava a tabela do refino (preço e benefício). Devolve o erro, ou null se gravou. */
+  setRefineTable: (table: RefineTable) => string | null;
 
   /** Somente o próprio jogador aprende skills na sua árvore. */
   learnSkill: (characterId: string, nodeId: string) => LearnResult;
@@ -292,6 +303,8 @@ const initialData = () => ({
   grtiProcessed: [] as string[],
   pdiPlans: SERVER_MODE ? [] : structuredClone(SEED_PDI_PLANS),
   pdiMilestones: SERVER_MODE ? [] : structuredClone(SEED_PDI_MILESTONES),
+  refineTable: structuredClone(DEFAULT_REFINE),
+  refineMeta: undefined as { by: string; at: string } | undefined,
 });
 
 /** Início da integração por webhook (T47): o jogo começa "daqui pra frente". No servidor vem de tiquest.settings. */
@@ -585,6 +598,41 @@ export const useGame = create<GameState>()(
         return true;
       },
 
+      refineGear: (characterId, gearId) => {
+        const st = get();
+        const set0 = gearOf(st.gear, characterId);
+        if (!set0.owned.includes(gearId)) return 'Essa peça não está na sua mochila.';
+        const r = payRefine(st.refineTable, walletOf(st.wallets, characterId), gearMaterial(gearId), refineLevel(set0.refine, gearId));
+        if (!r.ok) return r.error;
+        set((s) => ({
+          gear: { ...s.gear, [characterId]: { ...set0, refine: { ...set0.refine, [gearId]: r.level } } },
+          wallets: { ...s.wallets, [characterId]: { ...walletOf(s.wallets, characterId), ...(r.wallet as Wallet) } },
+        }));
+        return null;
+      },
+
+      refineWeapon: (characterId, weaponId) => {
+        const st = get();
+        const c = st.characters.find((x) => x.id === characterId);
+        if (!c || !CLASS_WEAPONS[c.classId].includes(weaponId)) return 'Essa arma não é da sua classe.';
+        const arm = armoryOf(st.armory, characterId);
+        const r = payRefine(st.refineTable, walletOf(st.wallets, characterId), weaponMaterial(), refineLevel(arm.refine, weaponId));
+        if (!r.ok) return r.error;
+        set((s) => ({
+          armory: { ...s.armory, [characterId]: { ...arm, refine: { ...arm.refine, [weaponId]: r.level } } },
+          wallets: { ...s.wallets, [characterId]: { ...walletOf(s.wallets, characterId), ...(r.wallet as Wallet) } },
+        }));
+        return null;
+      },
+
+      setRefineTable: (table) => {
+        if (get().session.role !== 'GAME_MASTER') return 'Só o Mestre ajusta o refino.';
+        const ok = validRefineTable(table);
+        if (!ok) return 'Tabela inválida.';
+        set({ refineTable: ok, refineMeta: { by: GM_USER.displayName, at: new Date().toISOString() } });
+        return null;
+      },
+
       closeMonth: (month, entries) => {
         if (get().session.role !== 'GAME_MASTER' || !/^\d{4}-\d{2}$/.test(month)) return 0;
         let n = 0;
@@ -749,7 +797,7 @@ export const useGame = create<GameState>()(
         battles: s.battles, wallets: s.wallets, rewardDays: s.rewardDays, armory: s.armory, gear: s.gear,
         progress: s.progress, monthGrants: s.monthGrants, customExams: s.customExams, examAttempts: s.examAttempts,
         grtiProcessed: s.grtiProcessed, checklists: s.checklists,
-        pdiPlans: s.pdiPlans, pdiMilestones: s.pdiMilestones,
+        pdiPlans: s.pdiPlans, pdiMilestones: s.pdiMilestones, refineTable: s.refineTable, refineMeta: s.refineMeta,
       }),
       // Migrações em cadeia: v4/v5 → v6 (classes novas, bolsas; batalhas por turno descartadas) → … → v9.
       migrate: (persisted, version) => {

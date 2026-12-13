@@ -4,6 +4,12 @@ A versão aparece no canto inferior esquerdo da vila e na tela de entrada (`v1.0
 (`release`). Cada PR sobe a versão no `package.json` com `npm run versao -- patch` (correção) ou `-- minor` (novidade)
 e acrescenta uma linha aqui. `major` só quando o Mestre combinar (mudança grande de regra ou de temporada).
 
+## 1.2.0 — 2026-12-13
+Refino do Ferreiro: equipamentos e armas sobem de +0 a +5 gastando o material do tipo da peça e moedas, e o Mestre
+ajusta o preço e o benefício de cada nível no Console → Ferreiro (T146). Inventário dentro da masmorra (tecla I) para
+vestir e tirar peças no meio da luta; Árvore de Skills salva no servidor (não some mais ao sair e voltar); câmera da
+caça que não esconde o herói atrás dos painéis.
+
 ## 1.1.0 — 2026-12-10
 Vila e arena mais legíveis: entrada da masmorra aberta (o rochedo fica translúcido quando o herói chega perto e a
 boca não some mais por cima do herói nem do Gorm, que saiu da trilha), poste fora do meio da rua, quatro variantes

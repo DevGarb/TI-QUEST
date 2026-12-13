@@ -1,6 +1,7 @@
 import {
   ATTR_POINTS_PER_LEVEL, COMBAT_ATTRS, GEAR, ITEMS, LIMITS, MATERIAL_IDS, PDI_MILESTONE_POINTS, RARITY_ORDER, SKILL_MAX,
-  ATTR_HUNT_RULES, START_ATTR_POINTS, attrSpent, legacySkillCost,
+  ATTR_HUNT_RULES, START_ATTR_POINTS, attrSpent, legacySkillCost, validSkillTree, type ClassId,
+  DEFAULT_REFINE, REFINE_MATERIAL, REFINE_MAX, WEAPON_TYPES, refineInvested, type RefineTable,
 } from './domain.js';
 
 /**
@@ -28,6 +29,11 @@ export type SaveCtx = {
   /** Pontos de habilidade da caça aceitos pelo servidor desde sempre, e a base de quem já tinha antes. */
   huntTotal: number;
   skillBaseline: number | null;
+  /** Classe e nível do herói: a Árvore de Skills do save só guarda o que eles permitem. Sem classe, a árvore não é salva. */
+  classId?: string;
+  level?: number;
+  /** Tabela do refino do Ferreiro (a do Mestre). Sem ela, vale a tabela inicial do jogo. */
+  refineTable?: RefineTable;
 };
 
 export type SaveResult = { data: Rec; valueCredit: number; materialCredit: number; skillBaseline: number; flags: { kind: string; detail: Rec }[] };
@@ -65,18 +71,82 @@ export function sanitizeSave(c: SaveCtx): SaveResult {
     if (isRec(g.equipped)) for (const [slot, id] of Object.entries(g.equipped)) if (typeof id === 'string' && owned.includes(id) && GEAR[id as keyof typeof GEAR].slot === slot) equipped[slot] = id;
   }
 
+  // ───── refino do Ferreiro: nível de cada peça e arma (0 a +5). Moedas e materiais gastos ficam "dentro" da
+  // peça: entram na conta do valor e dos materiais, então refino que não pagou estoura o crédito e é desfeito.
+  const table = c.refineTable ?? DEFAULT_REFINE;
+  const a = own(c.next.armory);
+  const prevArm = prevOwn('armory');
+  const levels = (m: unknown, keep: (id: string) => boolean) => {
+    const out: Record<string, number> = {};
+    if (isRec(m)) for (const [id, n] of Object.entries(m)) { const l = int(n, 0, REFINE_MAX); if (l > 0 && keep(id)) out[id] = l; }
+    return out;
+  };
+  const isWeapon = (id: string) => id in WEAPON_TYPES;
+  const prevGR = levels(isRec(prevGear) ? prevGear.refine : undefined, (id) => prevOwned.includes(id));
+  const prevWR = levels(isRec(prevArm) ? prevArm.refine : undefined, isWeapon);
+  // Navegador antigo, sem o campo: mantém o que já estava salvo
+  const gearR = isRec(g) && g.refine !== undefined ? levels(g.refine, (id) => owned.includes(id)) : levels(prevGR, (id) => !isRec(g) || owned.includes(id));
+  const weaponR = isRec(a) && a.refine !== undefined ? levels(a.refine, isWeapon) : { ...prevWR };
+  const matOf = (kind: 'g' | 'w', id: string) => (kind === 'w' ? REFINE_MATERIAL.arma : REFINE_MATERIAL[GEAR[id as keyof typeof GEAR].slot]);
+  const refGold = (gr: Record<string, number>, wr: Record<string, number>) =>
+    [...Object.values(gr), ...Object.values(wr)].reduce((n, l) => n + refineInvested(table, l).gold, 0);
+  const refMats = (gr: Record<string, number>, wr: Record<string, number>) => {
+    const out: Record<string, number> = {};
+    for (const [kind, m] of [['g', gr], ['w', wr]] as const) for (const [id, l] of Object.entries(m)) out[matOf(kind, id)] = (out[matOf(kind, id)] ?? 0) + refineInvested(table, l).materials;
+    return out;
+  };
+  /** Desfaz o refino que subiu neste save, do nível mais alto para baixo, até `enough()` dizer que basta. */
+  const undoRefine = (enough: () => boolean, only?: string) => {
+    let undone = false;
+    for (const [kind, m, before] of [['g', gearR, prevGR], ['w', weaponR, prevWR]] as const) {
+      for (const id of Object.keys(m).sort((x, y) => (m[y] ?? 0) - (m[x] ?? 0))) {
+        while (!enough() && (m[id] ?? 0) > (before[id] ?? 0) && (!only || matOf(kind, id) === only)) {
+          m[id] = (m[id] ?? 0) - 1;
+          if (!m[id]) delete m[id];
+          undone = true;
+        }
+      }
+    }
+    return undone;
+  };
+
   // ───── carteira: valor ganho cabe no crédito de tempo; materiais idem
   const prevWallet = prevOwn('wallets') !== undefined ? walletOf(prevOwn('wallets'), null) : walletOf(undefined, null);
   let credit = Math.min(LIMITS.value.cap, (c.valueCredit ?? LIMITS.value.cap) + c.elapsedMin * LIMITS.value.perMin);
   let mcredit = Math.min(LIMITS.materials.cap, (c.materialCredit ?? LIMITS.materials.cap) + c.elapsedMin * LIMITS.materials.perMin);
   const sentWallet = own(c.next.wallets) !== undefined;
-  if (sentWallet || isRec(g)) {
+  if (sentWallet || isRec(g) || isRec(a)) {
     const wallet: Wallet = sentWallet ? walletOf(own(c.next.wallets), prevWallet) : { gold: prevWallet.gold, items: { ...prevWallet.items } };
-    const value = (w: Wallet, gear: string[]) => w.gold + potionValue(w.items) + gear.reduce((n, id) => n + gearPrice(id), 0);
-    let excess = value(wallet, owned) - value(prevWallet, prevOwned) - credit;
+    // Materiais: o que ganhou de cada tipo (na bolsa + dentro das peças refinadas). Gastar um tipo não paga outro.
+    const before = refMats(prevGR, prevWR);
+    const gainOf = (k: string) => (wallet.items[k] ?? 0) + (refMats(gearR, weaponR)[k] ?? 0) - (prevWallet.items[k] ?? 0) - (before[k] ?? 0);
+    const gained = () => MATERIAL_IDS.reduce((n, k) => n + Math.max(0, gainOf(k)), 0);
+    let excessM = gained() - mcredit;
+    if (excessM > 0) {
+      flags.push({ kind: 'materiais_acima_do_tempo', detail: { ganhoTentado: Math.round(excessM + mcredit), credito: Math.round(mcredit) } });
+      // 1) refino que subiu sem gastar o material dele; 2) materiais acima do que tinha
+      let undone = false;
+      for (const k of MATERIAL_IDS) if (gainOf(k) > 0) undone = undoRefine(() => gainOf(k) <= 0 || gained() <= mcredit, k) || undone;
+      if (undone) flags.push({ kind: 'refino_sem_pagar', detail: { material: true } });
+      excessM = gained() - mcredit;
+      for (const k of MATERIAL_IDS) {
+        if (excessM <= 0) break;
+        const extra = Math.max(0, Math.min(gainOf(k), wallet.items[k] ?? 0));
+        const n = Math.min(extra, Math.ceil(excessM));
+        if (n > 0) { wallet.items[k] = (wallet.items[k] ?? 0) - n; excessM -= n; }
+      }
+      mcredit = 0;
+    } else {
+      mcredit = Math.max(0, mcredit - gained());
+    }
+    const value = (w: Wallet, gear: string[], gr: Record<string, number>, wr: Record<string, number>) =>
+      w.gold + potionValue(w.items) + gear.reduce((n, id) => n + gearPrice(id), 0) + refGold(gr, wr);
+    const valueNow = () => value(wallet, owned, gearR, weaponR);
+    const valueBefore = value(prevWallet, prevOwned, prevGR, prevWR);
+    let excess = valueNow() - valueBefore - credit;
     const attempted = excess + credit;
     if (excess > 0) {
-      // 1) tira o ouro; 2) poções acima do que tinha; 3) peças novas, das mais caras
+      // 1) tira o ouro; 2) poções acima do que tinha; 3) peças novas, das mais caras; 4) refino que subiu
       const cut = Math.min(wallet.gold, excess);
       wallet.gold -= cut; excess -= cut;
       for (const k of POTION_IDS) {
@@ -89,33 +159,24 @@ export function sanitizeSave(c: SaveCtx): SaveResult {
         if (excess <= 0) break;
         owned = owned.filter((x) => x !== id);
         for (const slot of Object.keys(equipped)) if (equipped[slot] === id) delete equipped[slot];
+        delete gearR[id];
         excess -= gearPrice(id);
+      }
+      if (excess > 0 && undoRefine(() => valueNow() - valueBefore - credit <= 0)) {
+        flags.push({ kind: 'refino_sem_pagar', detail: { moeda: true } });
       }
       flags.push({ kind: 'valor_acima_do_tempo', detail: { ganhoTentado: Math.round(attempted), credito: Math.round(credit) } });
       credit = 0;
     } else {
-      credit = Math.max(0, credit - Math.max(0, value(wallet, owned) - value(prevWallet, prevOwned)));
-    }
-    let excessM = matCount(wallet.items) - matCount(prevWallet.items) - mcredit;
-    if (excessM > 0) {
-      flags.push({ kind: 'materiais_acima_do_tempo', detail: { ganhoTentado: Math.round(excessM + mcredit), credito: Math.round(mcredit) } });
-      for (const k of MATERIAL_IDS) {
-        if (excessM <= 0) break;
-        const extra = Math.max(0, (wallet.items[k] ?? 0) - (prevWallet.items[k] ?? 0));
-        const n = Math.min(extra, Math.ceil(excessM));
-        if (n > 0) { wallet.items[k] = (wallet.items[k] ?? 0) - n; excessM -= n; }
-      }
-      mcredit = 0;
-    } else {
-      mcredit = Math.max(0, mcredit - Math.max(0, matCount(wallet.items) - matCount(prevWallet.items)));
+      credit = Math.max(0, credit - Math.max(0, valueNow() - valueBefore));
     }
     const hadItems = isRec(own(c.next.wallets)) && isRec((own(c.next.wallets) as Rec).items);
     if (sentWallet) out.wallets = { [c.cid]: hadItems ? wallet : { gold: wallet.gold } };
   }
-  if (isRec(g)) out.gear = { [c.cid]: { owned, equipped } };
+  const gearOut = Object.fromEntries(Object.entries(gearR).filter(([id]) => owned.includes(id)));
+  if (isRec(g)) out.gear = { [c.cid]: { owned, equipped, ...(Object.keys(gearOut).length ? { refine: gearOut } : {}) } };
 
   // ───── arsenal: raridade só até a melhor melhoria ganha em missão aprovada
-  const a = own(c.next.armory);
   if (isRec(a)) {
     const rarity: Record<string, string> = {};
     let clipped = false;
@@ -127,7 +188,10 @@ export function sanitizeSave(c: SaveCtx): SaveResult {
       }
     }
     if (clipped) flags.push({ kind: 'arma_sem_melhoria', detail: { maxima: RARITY_ORDER[c.weaponTier] ?? 'comum' } });
-    out.armory = { [c.cid]: { rarity, claimed: Array.isArray(a.claimed) ? a.claimed.filter((x): x is string => typeof x === 'string').slice(0, 500) : [] } };
+    out.armory = { [c.cid]: {
+      rarity, claimed: Array.isArray(a.claimed) ? a.claimed.filter((x): x is string => typeof x === 'string').slice(0, 500) : [],
+      ...(Object.keys(weaponR).length ? { refine: weaponR } : {}),
+    } };
   }
 
   // ───── progresso: atributos pelo que foi ganho; pontos de habilidade pelo que a caça deu
@@ -180,6 +244,15 @@ export function sanitizeSave(c: SaveCtx): SaveResult {
   if (isRec(c.next.rewardDays)) out.rewardDays = Object.fromEntries(Object.entries(c.next.rewardDays).filter(([k, v]) => (k === c.cid || k.startsWith(`${c.cid}:`)) && typeof v === 'string'));
   if (Array.isArray(c.next.battles)) out.battles = c.next.battles.filter((b) => isRec(b) && b.characterId === c.cid).slice(-200);
   if (c.next.grimoireRead !== undefined) out.grimoireRead = c.next.grimoireRead;
+
+  // ───── Árvore de Skills: refeita pelas regras (classe, nível, pré-requisitos, pontos); o excesso cai fora
+  const tree = own(c.next.skillTree);
+  if (tree !== undefined && c.classId) {
+    const kept = validSkillTree(c.classId as ClassId, tree, c.level ?? 1);
+    const ranks = (t: unknown) => (isRec(t) ? Object.values(t).reduce<number>((n, v) => n + int(v, 0, 100), 0) : 0);
+    if (ranks(kept) < ranks(tree)) flags.push({ kind: 'arvore_acima_do_nivel', detail: { tentado: ranks(tree), aceito: ranks(kept) } });
+    out.skillTree = { [c.cid]: kept };
+  }
   return { data: out, valueCredit: credit, materialCredit: mcredit, skillBaseline, flags };
 }
 

@@ -185,7 +185,37 @@ export type HeroState = {
   lootLuck: number;
   /** Mana recuperada por segundo (regra base + equipamentos). */
   manaRegen: number;
+  /** Os mesmos números antes dos bônus extras: trocar equipamento no meio da luta recalcula a partir daqui. */
+  extraBase: ExtraBase;
 };
+
+/** Números do herói que os bônus extras (insígnias e equipamentos) mexem, antes desses bônus. */
+export type ExtraBase = { maxHp: number; maxMana: number; powerMult: number; critBonus: number; attackSpeedMult: number; damageReduction: number; manaRegen: number };
+
+function withExtra(b: ExtraBase, ex: ExtraBonus) {
+  return {
+    maxHp: b.maxHp + Math.round(ex.hp ?? 0),
+    maxMana: b.maxMana + Math.round(ex.mana ?? 0),
+    powerMult: b.powerMult * (1 + (ex.power ?? 0)),
+    critBonus: b.critBonus + (ex.critBonus ?? 0),
+    attackSpeedMult: b.attackSpeedMult * (1 + (ex.attackSpeed ?? 0)),
+    damageReduction: Math.min(0.6, b.damageReduction + (ex.damageReduction ?? 0)),
+    speedMult: 1 + (ex.speed ?? 0),
+    lootLuck: ex.lootLuck ?? 0,
+    manaRegen: b.manaRegen + (ex.manaRegen ?? 0),
+  };
+}
+
+/**
+ * Troca de equipamento no meio da luta (Inventário na pausa): refaz os bônus a partir da base, sem reiniciar.
+ * Vestir não cura: vida e mana ficam onde estavam (só descem se o máximo ficar menor).
+ */
+export function applyExtra(s: ArenaState, ex: ExtraBonus): void {
+  const h = s.hero;
+  Object.assign(h, withExtra(h.extraBase, ex));
+  h.hp = Math.min(h.hp, h.maxHp);
+  h.mana = Math.min(h.mana, h.maxMana);
+}
 
 export type EnemyState = {
   id: string;
@@ -537,6 +567,8 @@ export function createArena(opts: {
   character: Character; level: number; monster: Monster; items?: Inventory; seed?: number; practice?: boolean;
   /** Raridade de cada arma do herói (o que não estiver aqui é comum). */
   weaponRarity?: Partial<Record<WeaponId, Rarity>>;
+  /** Dano a mais do refino de cada arma (fração; 0.12 = +12%). */
+  weaponRefine?: Partial<Record<WeaponId, number>>;
   /** Pontos distribuídos nos atributos de combate (somados à base da classe, se ainda não começou do zero). */
   allocated?: Partial<CombatAttrs>;
   /** T105: começou do zero (sem a base da classe). */
@@ -552,8 +584,17 @@ export function createArena(opts: {
   const cs = combatStats(totalAttrs(character.classId, opts.allocated, !opts.attrV2), wid);
   const lvlMult = 1 + (Math.max(1, level) - 1) * 0.05;
   const ex = opts.extra ?? {};
-  const maxHp = heroMaxHp(level) + cs.bonusHp + Math.round(ex.hp ?? 0);
-  const maxMana = heroMaxMana(level) + cs.bonusMana + Math.round(ex.mana ?? 0);
+  const extraBase: ExtraBase = {
+    maxHp: heroMaxHp(level) + cs.bonusHp,
+    maxMana: heroMaxMana(level) + cs.bonusMana,
+    powerMult: cs.powerMult * lvlMult,
+    critBonus: cs.critBonus,
+    attackSpeedMult: cs.attackSpeed,
+    damageReduction: cs.damageReduction,
+    manaRegen: RULES.manaRegen,
+  };
+  const withEx = withExtra(extraBase, ex);
+  const { maxHp, maxMana } = withEx;
   void cls;
   const boss = makeEnemy('boss', monster.archetype, ARENA.w * 0.75, ARENA.h / 2, monster.maxHp, monster.damage, 'boss');
   boss.pace = monster.pace ?? 1;
@@ -573,7 +614,7 @@ export function createArena(opts: {
       name: character.employeeDisplayName,
       classId: character.classId,
       level,
-      weapon: weaponStats(character.classId, wid, opts.weaponRarity?.[wid] ?? 'comum'),
+      weapon: weaponStats(character.classId, wid, opts.weaponRarity?.[wid] ?? 'comum', opts.weaponRefine?.[wid] ?? 0),
       x: ARENA.w * 0.22,
       y: ARENA.h / 2,
       hp: maxHp,
@@ -613,15 +654,16 @@ export function createArena(opts: {
       powerIds: powersOf(character.classId).filter((p) => practice || isUnlocked(p, level)).map((p) => p.id),
       items: { ...(opts.items ?? STARTER_WALLET.items) },
       basicMult: cs.basicMult * lvlMult,
-      powerMult: cs.powerMult * lvlMult * (1 + (ex.power ?? 0)),
-      critBonus: cs.critBonus + (ex.critBonus ?? 0),
-      attackSpeedMult: cs.attackSpeed * (1 + (ex.attackSpeed ?? 0)),
+      powerMult: withEx.powerMult,
+      critBonus: withEx.critBonus,
+      attackSpeedMult: withEx.attackSpeedMult,
       rollCdMult: cs.rollCooldownMult,
-      damageReduction: Math.min(0.6, cs.damageReduction + (ex.damageReduction ?? 0)),
+      damageReduction: withEx.damageReduction,
       skillLevels: { ...(opts.skillLevels ?? {}) },
-      speedMult: 1 + (ex.speed ?? 0),
-      lootLuck: ex.lootLuck ?? 0,
-      manaRegen: RULES.manaRegen + (ex.manaRegen ?? 0),
+      speedMult: withEx.speedMult,
+      lootLuck: withEx.lootLuck,
+      manaRegen: withEx.manaRegen,
+      extraBase,
     },
     enemies: [boss],
     projectiles: [],

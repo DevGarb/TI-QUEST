@@ -1,8 +1,15 @@
 import type pg from 'pg';
 import type { Actor } from './auth.js';
-import { difficultyFromPoints, levelFromXp, visibleChecklists, xpFromPoints, type PdiMilestone, type PdiPlan, type Quest, type QuestActor, type WeeklyChecklist, type XpLedgerEntry } from './domain.js';
+import { DEFAULT_REFINE, difficultyFromPoints, levelFromXp, validRefineTable, visibleChecklists, xpFromPoints, type PdiMilestone, type PdiPlan, type Quest, type QuestActor, type RefineTable, type WeeklyChecklist, type XpLedgerEntry } from './domain.js';
 
 type Q = pg.Pool | pg.PoolClient;
+
+/** Tabela do refino do Ferreiro: a do Mestre, ou a inicial do jogo se ele nunca gravou (ou se o dado não passa na conferência). */
+export async function refineSettings(q: Q): Promise<{ table: RefineTable; meta?: { by: string; at: string } }> {
+  const { rows: [s] } = await q.query<{ refine_table: unknown; refine_by: string | null; refine_at: Date | null }>('select refine_table, refine_by, refine_at from settings');
+  const table = validRefineTable(s?.refine_table) ?? DEFAULT_REFINE;
+  return { table, ...(s?.refine_at ? { meta: { by: s.refine_by ?? 'Mestre', at: s.refine_at.toISOString() } } : {}) };
+}
 
 /** Quem age, no formato das regras do domínio. */
 export function questActor(a: Actor, characterId: string | null): QuestActor | null {
@@ -68,11 +75,13 @@ export async function buildState(q: Q, a: Actor) {
       telemetry: t.telemetry ?? { pastes: [], pasteBlocked: 0, copies: 0, leaves: 0, awayMs: 0, perQuestionMs: [], totalMs: 0 },
       at: t.created_at.toISOString(), ...(t.reviewed_at ? { reviewedAt: t.reviewed_at.toISOString() } : {}), ...(t.note ? { note: t.note } : {}) }));
   const save = me ? (await q.query<{ data: Record<string, unknown> }>('select data from saves where character_id = $1', [me])).rows[0]?.data ?? null : null;
+  const refine = await refineSettings(q);
 
   return {
     me: { userId: a.userId, email: a.email, isMaster: gm, characterId: me },
     characters: characters.map(publicCharacter), levels,
     quests: [...quests, ...tickets], ledger, checklists, pdiPlans, pdiMilestones, monthGrants, exams, examAttempts, save,
+    refineTable: refine.table, ...(refine.meta ? { refineMeta: refine.meta } : {}),
   };
 }
 

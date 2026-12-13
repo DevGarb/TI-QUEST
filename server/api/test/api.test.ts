@@ -292,6 +292,20 @@ describe('jogo ligado ao servidor (T91): estado e comandos com as regras do dom�
     expect((await call('GET', '/api/state', 'tok_fel')).json().pdiMilestones).toHaveLength(0);
   });
 
+  it('refino do Ferreiro: só o Mestre ajusta a tabela, valor fora do limite é recusado e todos recebem a nova', async () => {
+    const put = (token: string, table: unknown) => app.inject({ method: 'PUT', url: '/api/gm/refine', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, payload: JSON.stringify({ table }) });
+    const before = (await call('GET', '/api/state', 'tok_fel')).json();
+    expect(before.refineTable).toHaveLength(5);
+    expect(before.refineMeta).toBeUndefined();
+    const table = before.refineTable.map((s: { gold: number }) => ({ ...s, gold: s.gold * 2 }));
+    expect((await put('tok_fel', table)).statusCode).toBe(403);
+    expect((await put('tok_gm', table.map((s: object, i: number) => (i === 0 ? { ...s, gold: 10000 } : s)))).statusCode).toBe(400);
+    expect((await put('tok_gm', table)).statusCode).toBe(200);
+    const after = (await call('GET', '/api/state', 'tok_fel')).json();
+    expect(after.refineTable[0].gold).toBe(before.refineTable[0].gold * 2);
+    expect(after.refineMeta.at).toBeTruthy();
+  });
+
   it('save recreativo: guarda só as chaves conhecidas e volta no estado', async () => {
     expect((await call('POST', '/api/actions/naoexiste', 'tok_isa', { args: [] })).statusCode).toBe(404);
     const r = await app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_isa', 'content-type': 'application/json' }, payload: JSON.stringify({ wallets: { char_isabelle: { gold: 77 } }, ledger: [{ hack: true }] }) });
@@ -608,6 +622,17 @@ describe('atributos do zero e ponto de atributo na caça (T105)', () => {
     await put(prog({ des: 200, int: 14 }));                                   // muito além
     p = (await call('GET', '/api/state', 'tok_fel')).json().save.progress.char_felipe;
     expect(p.allocated.des + p.allocated.int).toBeLessThan(150);
+  });
+
+  it('Árvore de Skills fica no save e volta na próxima carga, só com o que o nível permite', async () => {
+    const put = (body: unknown) => app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_fel', 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+    await put({ skillTree: { char_felipe: { cav_diagnostico: 1, arq_rotina: 3, cav_prevencao: 1 } } });
+    const st = (await call('GET', '/api/state', 'tok_fel')).json();
+    const tree = st.save.skillTree.char_felipe as Record<string, number>;
+    expect(tree.arq_rotina).toBeUndefined();                                  // nó de outra classe
+    if (st.levels.char_felipe >= 2) expect(tree.cav_diagnostico).toBe(1);     // 1 ponto por nível acima do 1
+    if (st.levels.char_felipe < 6) expect(tree.cav_prevencao).toBeUndefined(); // supremo: nível 6 e pré-requisitos
+    expect(Object.values(tree).reduce((n, r) => n + r, 0)).toBeLessThanOrEqual(Math.max(0, st.levels.char_felipe - 1));
   });
 });
 

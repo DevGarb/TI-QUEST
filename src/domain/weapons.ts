@@ -97,8 +97,8 @@ export function equippedWeapon(classId: ClassId, chosen?: WeaponId): WeaponId {
   return chosen && CLASS_WEAPONS[classId].includes(chosen) ? chosen : favoriteWeapon(classId);
 }
 
-/** Estatísticas finais do ataque básico: tipo + raridade + afinidade da classe. */
-export function weaponStats(classId: ClassId, id: WeaponId, rarity: Rarity = 'comum'): Weapon & { rarity: Rarity; favorite: boolean; epic: boolean } {
+/** Estatísticas finais do ataque básico: tipo + raridade + afinidade da classe + refino (`refinePct`: 0.12 = +12% de dano). */
+export function weaponStats(classId: ClassId, id: WeaponId, rarity: Rarity = 'comum', refinePct = 0): Weapon & { rarity: Rarity; favorite: boolean; epic: boolean } {
   const base = WEAPON_TYPES[id];
   const favorite = favoriteWeapon(classId) === id;
   const b = RARITY_BONUS[rarity];
@@ -112,7 +112,7 @@ export function weaponStats(classId: ClassId, id: WeaponId, rarity: Rarity = 'co
     reach: base.reach + (epic && id === 'lanca' ? 0.5 : 0),
     interval: base.interval / b.speed,
     windup: base.windup / b.speed,
-    damage: Math.round(base.damage * b.damage * (favorite ? FAVORITE_BONUS : 1) * 10) / 10,
+    damage: Math.round(base.damage * b.damage * (favorite ? FAVORITE_BONUS : 1) * (1 + refinePct) * 10) / 10,
     rarity,
     favorite,
     epic,

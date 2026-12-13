@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { snapshot, withLerp, type Snapshot } from '../game/interp';
 import PxIcon, { type PxIconName } from '../components/PxIcon';
-import { addGhosts, applyRaidHp, raidKillReward, applyRemoteAttack, applyRemoteMobs, heroShotsSince, canCast, canRoll, createArena, createHunt, mergeExtra, nearestEnemy, raidMobsOf, RULES, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
+import { addGhosts, applyExtra, applyRaidHp, raidKillReward, applyRemoteAttack, applyRemoteMobs, heroShotsSince, canCast, canRoll, createArena, createHunt, mergeExtra, nearestEnemy, raidMobsOf, RULES, step, type ArenaEvent, type ArenaInput, type ArenaState } from '../domain/arena';
 import { sound } from '../game/audio';
 import { IS_TOUCH } from '../game/pointerMode';
 import { CREATURE_VOICE, creatureOfEnemy } from '../game/lpcMonsters';
 import SoundToggle from '../components/SoundToggle';
+import InventoryPanel from './InventoryPanel';
 import { gearExtra } from '../domain/gear';
+import { refineLevel, refineWeaponPct } from '../domain/refine';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK, type Appearance } from '../domain/appearance';
 import { lookOf } from '../store/lookOf';
@@ -138,13 +140,20 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
   const examAttempts = useGame((s) => s.examAttempts);
   const customExams = useGame((s) => s.customExams);
   const equippedGear = useGame((s) => s.gear?.[character.id]?.equipped);
-  // Insígnias + equipamentos (elmo, armadura, amuleto, anel) somam no herói.
+  const gearRefine = useGame((s) => s.gear?.[character.id]?.refine);
+  const refineTable = useGame((s) => s.refineTable);
+  // Insígnias + equipamentos (elmo, armadura, amuleto, anel) somam no herói, com o refino do Ferreiro de cada peça.
   const extra = useMemo(
-    () => mergeExtra(insigniaBonus(examAttempts, allExams(customExams), character.id), gearExtra(equippedGear ?? {})),
-    [examAttempts, customExams, character.id, equippedGear],
+    () => mergeExtra(insigniaBonus(examAttempts, allExams(customExams), character.id), gearExtra(equippedGear ?? {}, gearRefine, refineTable)),
+    [examAttempts, customExams, character.id, equippedGear, gearRefine, refineTable],
   );
   const weaponId = equippedWeapon(character.classId, character.weapon);
-  const weapon = weaponStats(character.classId, weaponId, armory?.rarity[weaponId] ?? 'comum');
+  // Dano a mais do refino de cada arma (fração), pela tabela atual do Mestre
+  const weaponRefine = useMemo(
+    () => Object.fromEntries(Object.keys(armory?.refine ?? {}).map((w) => [w, refineWeaponPct(refineTable, refineLevel(armory?.refine, w))])) as Partial<Record<WeaponId, number>>,
+    [armory?.refine, refineTable],
+  );
+  const weapon = weaponStats(character.classId, weaponId, armory?.rarity[weaponId] ?? 'comum', weaponRefine[weaponId] ?? 0);
   const equippedGearLook = useGame((s) => s.gear?.[character.id]?.equipped);
   // Os equipamentos vestidos aparecem no herói (camadas LPC por cima da roupa).
   const appearance = useMemo(() => ({ ...(character.appearance ?? CLASS_LOOK[character.classId]), gear: equippedGearLook ?? {} }), [character.appearance, character.classId, equippedGearLook]);
@@ -157,6 +166,11 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
   const [warn, setWarn] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ text: string; color: string } | null>(null);
   const [paused, setPaused] = useState(false);
+  /** Inventário aberto na pausa: dá para vestir e tirar equipamento sem sair da masmorra. */
+  const [bag, setBag] = useState(false);
+  const bagRef = useRef(false);
+  bagRef.current = bag;
+  const rendererRef = useRef<ArenaRenderer | null>(null);
   // Som de fundo da arena (masmorra e tochas); ao sair volta o da vila.
   useEffect(() => {
     sound.ambient('arena');
@@ -305,7 +319,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
     raidLeader.current = raid ? raid.leader ?? raid.host : null;
     fxOut.current = { fx: [], last: 0, t: 0 };
     setResult(null);
-    const common = { character, level, items: practice ? { pocao_vida: 5, pocao_mana: 5, elixir: 1 } : wallet.items, seed: (Date.now() ^ (round * 7919)) >>> 0, practice, weaponRarity: armory?.rarity, allocated: progress?.allocated, attrV2: !!progress?.attrV2 || !progress, skillLevels: progress?.skillLevels, extra };
+    const common = { character, level, items: practice ? { pocao_vida: 5, pocao_mana: 5, elixir: 1 } : wallet.items, seed: (Date.now() ^ (round * 7919)) >>> 0, practice, weaponRarity: armory?.rarity, weaponRefine, allocated: progress?.allocated, attrV2: !!progress?.attrV2 || !progress, skillLevels: progress?.skillLevels, extra };
     const day = today();
     const huntToday = progress?.huntDay.date === day ? progress.huntDay.points : 0;
     const s = monster
@@ -423,6 +437,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
     if (import.meta.env.DEV || import.meta.env.VITE_MODO_TESTE === '1') (window as unknown as { __tiquestArena?: ArenaState }).__tiquestArena = s;
     setHud(hudOf(s));
     const renderer = new ArenaRenderer(canvas, appearance);
+    rendererRef.current = renderer;
     const fx = new BattleVfx(fxCanvas, (p) => {
       trauma.current = Math.min(1, trauma.current + p / 16);
     });
@@ -439,10 +454,23 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
     let hudT = 0;
     // Posições antes do último passo: o desenho fica entre elas e as atuais (movimento liso em telas de 120/144 Hz)
     let prev: Snapshot | null = null;
+    // Quanto da tela os painéis cobrem em cima e embaixo (a câmera desce/sobe além da borda para o herói aparecer).
+    // Medido de tempos em tempos: os painéis mudam de tamanho com a tela e com o placar.
+    let insetT = -1e9;
+    const measureHud = () => {
+      const root = canvas.closest('[role="dialog"]');
+      const box = canvas.getBoundingClientRect();
+      let top = 0;
+      let bottom = 0;
+      root?.querySelectorAll<HTMLElement>('[data-hud="top"]').forEach((el) => { top = Math.max(top, el.getBoundingClientRect().bottom - box.top); });
+      root?.querySelectorAll<HTMLElement>('[data-hud="bottom"]').forEach((el) => { bottom = Math.max(bottom, box.bottom - el.getBoundingClientRect().top); });
+      renderer.hudInset = { top: Math.max(0, top), bottom: Math.max(0, bottom) };
+    };
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
       const frame = Math.min(0.1, (now - last) / 1000);
       last = now;
+      if (now - insetT > 500) { insetT = now; measureHud(); }
       if (!pausedRef.current && s.phase === 'fight') {
         const ts = now < timeScale.current.until ? timeScale.current.scale : 1;
         acc += frame * ts;
@@ -506,10 +534,23 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       window.removeEventListener('resize', onResize);
       fx.destroy();
       offRaid();
+      if (rendererRef.current === renderer) rendererRef.current = null;
     };
     // A arena é recriada só ao abrir ou em "lutar de novo".
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [round]);
+
+  // Equipamento trocado no Inventário da pausa: os bônus valem na hora e o herói aparece com a peça nova,
+  // sem reiniciar a luta.
+  useEffect(() => {
+    const s = stateRef.current;
+    if (!s) return;
+    applyExtra(s, extra);
+    setHud(hudOf(s));
+  }, [extra]);
+  useEffect(() => {
+    rendererRef.current?.setAppearance(appearance);
+  }, [appearance]);
 
   function buildInput(renderer: ArenaRenderer): ArenaInput {
     const k = keys.current;
@@ -851,7 +892,13 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       if ((e.target as HTMLElement).closest('input, textarea, select')) return;
       const k = e.key.toLowerCase();
       if (k === 'escape') {
-        setPaused((p) => !p);
+        if (bagRef.current) setBag(false);                              // fecha o Inventário e fica na pausa
+        else setPaused((p) => !p);
+        return;
+      }
+      if (k === 'i' && !e.repeat) {
+        if (ended.current) return;
+        if (bagRef.current) { setBag(false); setPaused(false); } else { setPaused(true); setBag(true); }
         return;
       }
       if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
@@ -962,7 +1009,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       {/* Chefe (Torre) ou placar da caça */}
       {hunting && hud?.hunt && (
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2 sm:pl-[calc(min(46vw,260px)+1.5rem)] sm:pr-[5.5rem]" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
-          <div className="px-plate px-plate--caca w-full max-w-xl px-3 py-1.5">
+          <div data-hud="top" className="px-plate px-plate--caca w-full max-w-xl px-3 py-1.5">
             <div className="flex items-baseline justify-between gap-2">
               <p className="truncate font-tome text-sm font-bold">{raid ? `Raid em grupo · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : field ? `Campo dos Chamados · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : 'Campos de Caça'}</p>
               <span className="shrink-0 font-tome text-xs text-gilt">+{hud.hunt.earned} pontos · restam hoje {hud.hunt.capLeft}</span>
@@ -983,7 +1030,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       )}
       {monster && quest && (
       <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2 sm:pl-[calc(min(46vw,260px)+1.5rem)] sm:pr-[5.5rem]" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
-        <div className="px-plate px-plate--chefe flex w-full max-w-xl items-center gap-2 px-3 py-1.5">
+        <div data-hud="top" className="px-plate px-plate--chefe flex w-full max-w-xl items-center gap-2 px-3 py-1.5">
           <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
             <p className="truncate font-tome text-sm font-bold">{monster.archetype.name}</p>
@@ -1004,7 +1051,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
 
       {/* Herói */}
       <div className="pointer-events-none absolute left-2 top-[78px] w-[min(46vw,260px)] sm:left-4 sm:top-4">
-        <div className="px-plate px-plate--heroi px-2.5 py-2">
+        <div data-hud="top" className="px-plate px-plate--heroi px-2.5 py-2">
           <div className="flex items-center gap-2">
             <WeaponIcon weapon={weaponId} rarity={weapon.rarity} size={28} />
             <div className="min-w-0">
@@ -1055,7 +1102,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
       {/* Barra de poderes + ataque */}
       <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-2 sm:justify-center sm:p-4" style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}>
         {!TOUCH && <p className="pointer-events-none absolute bottom-[86px] left-4 hidden text-xs text-parchment/60 [text-shadow:0_1px_2px_#000] lg:block">WASD anda · mouse mira · segure o clique (ou J) para o combo · Espaço, Shift ou botão direito esquiva · 1–4 poderes · Q/E/R poções · Esc pausa</p>}
-        <div className={`flex gap-1.5 ${TOUCH ? 'ml-auto flex-wrap justify-end' : ''}`} style={TOUCH ? { maxWidth: 200 } : undefined}>
+        <div data-hud="bottom" className={`flex gap-1.5 ${TOUCH ? 'ml-auto flex-wrap justify-end' : ''}`} style={TOUCH ? { maxWidth: 200 } : undefined}>
           {powers.map((p, i) => (
             <SkillButton key={p.id} power={p} index={i} level={level} practice={practice} hud={hud} state={s} onCast={() => castPower(p.id)} />
           ))}
@@ -1100,13 +1147,33 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
         <p className="pointer-events-none absolute bottom-28 left-4 max-w-[45%] text-xs text-parchment/70 [text-shadow:0_1px_2px_#000]">Arraste na metade esquerda para andar. Segure o botão da arma para o combo; o botão de vento esquiva.</p>
       )}
 
-      {paused && !result && (
+      {paused && bag && !result && (
+        <div className="absolute inset-0 z-40 grid place-items-center overflow-y-auto bg-black/70 p-2 sm:p-4">
+          <div className="hud-frame w-full max-w-4xl px-3 py-3 sm:px-5 sm:py-4" role="dialog" aria-label="Inventário">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <p className="px-title text-xl">Inventário</p>
+              <div className="flex gap-2">
+                <button onClick={() => setBag(false)} className="px-btn px-3 py-1 text-sm">Voltar à pausa</button>
+                <button onClick={() => { setBag(false); setPaused(false); }} autoFocus className="px-btn px-3 py-1 text-sm">
+                  <PxIcon name="play" className="mr-1 inline h-4 w-4" />Continuar
+                </button>
+              </div>
+            </div>
+            <InventoryPanel characterId={character.id} inFight />
+          </div>
+        </div>
+      )}
+
+      {paused && !bag && !result && (
         <Overlay>
           <p className="font-tome text-2xl font-bold text-gilt">Pausa</p>
           <p className="mt-2 text-sm text-parchment/75">{hunting ? 'Voltar guarda os pontos, moedas e itens desta caçada.' : 'Fugir não tira nada; o monstro continua rondando a Torre.'}</p>
-          <div className="mt-4 flex justify-center gap-2">
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
             <button onClick={flee} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10">
               <PxIcon name="esquiva" className="h-4 w-4" /> {hunting ? 'Voltar à vila' : 'Fugir'}
+            </button>
+            <button onClick={() => setBag(true)} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10" title="Vestir e tirar equipamento (tecla I)">
+              Inventário (I)
             </button>
             <button onClick={() => setPaused(false)} autoFocus className="flex items-center gap-1 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
               <PxIcon name="play" className="h-4 w-4" /> Continuar

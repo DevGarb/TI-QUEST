@@ -5,12 +5,12 @@ import { z } from 'zod';
 import type { Actor, AuthVerifier } from './auth.js';
 import type { Config } from './config.js';
 import type { Db } from './db.js';
-import { ATTR_HUNT_RULES, autoScore, CLASSES, HUNT_RULES, LIMITS, levelFromXp, monthPoints, PASS_SCORE, RARITY_ORDER, weaponRewardOf, xpFromPoints, type Exam, type Question, type Quest } from './domain.js';
+import { ATTR_HUNT_RULES, autoScore, CLASSES, HUNT_RULES, LIMITS, levelFromXp, monthPoints, PASS_SCORE, RARITY_ORDER, refineTableError, validRefineTable, weaponRewardOf, xpFromPoints, type Exam, type Question, type Quest } from './domain.js';
 import { attrEarnedOf, sanitizeSave } from './antiabuse.js';
 import { GrtiEvent, ingestGrtiEvent, verifySignature } from './grti.js';
 import type { RealtimeHub } from './realtime.js';
 import { CommandError, runCommand } from './commands.js';
-import { buildState, characterOf, ticketQuest, type TicketRow } from './state.js';
+import { buildState, characterOf, refineSettings, ticketQuest, type TicketRow } from './state.js';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
@@ -143,7 +143,8 @@ export async function buildApp(deps: Deps) {
   });
 
   // Estado recreativo do herói (bolsa, arsenal, equipamentos, atributos, batalhas). Nunca vira XP.
-  const SAVE_KEYS = ['wallets', 'rewardDays', 'armory', 'gear', 'progress', 'battles', 'grimoireRead'] as const;
+  // `skillTree` é a Árvore de Skills (tecla V): ranks aprendidos, conferidos pelas regras no `sanitizeSave`.
+  const SAVE_KEYS = ['wallets', 'rewardDays', 'armory', 'gear', 'progress', 'battles', 'grimoireRead', 'skillTree'] as const;
   app.put('/api/save', async (req) => {
     const a = needUser(req);
     const body = parse(z.record(z.unknown()), req.body);
@@ -164,7 +165,10 @@ export async function buildApp(deps: Deps) {
       const approved = (await c.query<{ data: Quest }>(`select data from quests where $1 = any(assigned) and data->>'status' = 'APPROVED'`, [me])).rows.map((r) => r.data);
       const closed = (await c.query<TicketRow>(`select ticket_id, character_id, title_short, category, status, points from tickets where character_id = $1 and status = 'CLOSED'`, [me])).rows.map(ticketQuest);
       const weaponTier = Math.max(0, ...[...approved, ...closed].map((q) => { const t = weaponRewardOf(q); return t ? RARITY_ORDER.indexOf(t) : 0; }));
+      const classId = (await c.query<{ class_id: string }>('select class_id from characters where id = $1', [me])).rows[0]?.class_id;
+      const refine = await refineSettings(c);
       const r = sanitizeSave({
+        classId, level: levelFromXp(xp), refineTable: refine.table,
         cid: me, prev: s.data as Record<string, unknown>, next, elapsedMin: s.secs === null ? 1e6 : Number(s.secs) / 60,
         valueCredit: s.value_credit === null ? null : Number(s.value_credit), materialCredit: s.material_credit === null ? null : Number(s.material_credit),
         attrEarned: attrEarnedOf(months, marcos, levelFromXp(xp)) + p.attr_total, attrHunt: p.attr_total, weaponTier, huntTotal: p.hunt_total, skillBaseline: p.skill_baseline,
@@ -181,6 +185,19 @@ export async function buildApp(deps: Deps) {
       if (before !== after) deps.live?.broadcast({ t: 'look', id: me, gear: JSON.parse(after) }, me);
       return { ok: true };
     });
+  });
+
+  // ───────────── refino do Ferreiro: tabela do Mestre ─────────────
+  // Preço vale para o próximo refino; benefício vale na hora para as peças já refinadas (o combate lê a tabela atual).
+  app.put('/api/gm/refine', async (req) => {
+    const a = needMaster(req);
+    const { table } = parse(z.object({ table: z.unknown() }), req.body);
+    const err = refineTableError(table);
+    if (err) throw bad(err);
+    const ok = validRefineTable(table)!;
+    await db.query('update settings set refine_table = $1, refine_by = $2, refine_at = now()', [JSON.stringify(ok), a.email ?? 'Mestre']);
+    hub?.broadcastAll('changed', { refine: true });
+    return { ok: true, table: ok };
   });
 
   /** Sinal para o Mestre revisar; no máximo um do mesmo tipo por hora e herói. */

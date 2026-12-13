@@ -72,6 +72,13 @@ export class ArenaRenderer {
     this.resize();
   }
 
+  /** Trocou o equipamento no meio da luta (Inventário na pausa): monta a folha nova e troca quando ficar pronta. */
+  setAppearance(appearance: Appearance) {
+    if (JSON.stringify(appearance) === JSON.stringify(this.appearance)) return;
+    this.appearance = appearance;
+    composeSheet(appearance).then((s) => { if (this.appearance === appearance) this.heroSheet = s; }).catch(() => undefined);
+  }
+
   resize() {
     const r = this.canvas.getBoundingClientRect();
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -81,6 +88,13 @@ export class ArenaRenderer {
     this.canvas.height = Math.max(1, Math.round(r.height * this.dpr));
     this.floor = null;
   }
+
+  /**
+   * Faixas da tela cobertas pelos painéis (px): em cima a ficha do herói e o placar, embaixo a barra de poderes.
+   * Com a câmera seguindo o herói, ela anda além da borda do mapa por essa altura, para o herói nunca ficar
+   * escondido atrás de um painel quando encosta no muro de cima ou na borda de baixo.
+   */
+  hudInset = { top: 0, bottom: 0 };
 
   /** Celular em pé: câmera segue o herói com zoom; senão a arena inteira cabe na tela. */
   private updateCamera(s: ArenaState) {
@@ -98,9 +112,11 @@ export class ArenaRenderer {
       const halfW = this.w / scale / 2;
       const halfH = this.h / scale / 2;
       cx = Math.max(halfW - 0.3, Math.min(s.w - halfW + 0.3, s.hero.x));
-      cy = Math.max(halfH - 1.7, Math.min(s.h - halfH + 0.6, s.hero.y));
+      const padTop = 1.7 + this.hudInset.top / scale;
+      const padBottom = 0.6 + this.hudInset.bottom / scale;
+      cy = Math.max(halfH - padTop, Math.min(s.h - halfH + padBottom, s.hero.y));
       if (halfW * 2 > s.w + 0.6) cx = s.w / 2;
-      if (halfH * 2 > s.h + 1.2) cy = s.h / 2;
+      if (halfH * 2 > s.h + padTop + padBottom) cy = (s.h + padBottom - padTop) / 2;
     }
     if (Math.abs(scale - this.cam.scale) > 0.01) this.floor = null;
     this.cam = { scale, ox: this.w / 2 - cx * scale, oy: this.h / 2 - cy * scale + (follow ? 0 : scale * 0.5) };
