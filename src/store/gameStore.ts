@@ -26,6 +26,7 @@ import { addLoot, ITEMS, STARTER_WALLET, type ItemId, type Loot, type Wallet } f
 import { CLASS_WEAPONS, canUpgrade, pendingWeaponRewards, type Rarity } from '../domain/weapons';
 import { buyGear as buyGearRule, EMPTY_GEAR, equipGear as equipGearRule, gearMaterial, type GearId, type GearSet, type GearSlot } from '../domain/gear';
 import { DEFAULT_REFINE, payRefine, refineLevel, validRefineTable, weaponMaterial, type RefineTable } from '../domain/refine';
+import { DEFAULT_DUNGEON, validDungeonTable, type DungeonTable } from '../domain/dungeon';
 import type { WeaponId } from '../domain/types';
 
 import { ATTR_HUNT_RULES, ATTR_POINTS_PER_LEVEL, START_ATTR_POINTS, COMBAT_ATTRS, PDI_MILESTONE_POINTS, attrSpent, monthPoints, respecCost, sumAttrs, type CombatAttrs } from '../domain/attributes';
@@ -197,6 +198,9 @@ type GameState = {
   refineTable: RefineTable;
   /** Quem mudou a tabela por último e quando (falta = tabela inicial). */
   refineMeta?: { by: string; at: string };
+  /** Níveis da Masmorra (força dos monstros e recompensa de cada um). Ajustados pelo Mestre; no servidor vêm de tiquest.settings. */
+  dungeonTable: DungeonTable;
+  dungeonMeta?: { by: string; at: string };
 
   loginAsPlayer: (characterId: string) => void;
   loginAsGameMaster: () => void;
@@ -255,6 +259,8 @@ type GameState = {
   refineWeapon: (characterId: string, weaponId: WeaponId) => string | null;
   /** Somente GM: grava a tabela do refino (preço e benefício). Devolve o erro, ou null se gravou. */
   setRefineTable: (table: RefineTable) => string | null;
+  /** Somente GM: grava os níveis da Masmorra. Devolve o erro, ou null se gravou. */
+  setDungeonTable: (table: DungeonTable) => string | null;
 
   /** Somente o próprio jogador aprende skills na sua árvore. */
   learnSkill: (characterId: string, nodeId: string) => LearnResult;
@@ -305,6 +311,8 @@ const initialData = () => ({
   pdiMilestones: SERVER_MODE ? [] : structuredClone(SEED_PDI_MILESTONES),
   refineTable: structuredClone(DEFAULT_REFINE),
   refineMeta: undefined as { by: string; at: string } | undefined,
+  dungeonTable: structuredClone(DEFAULT_DUNGEON),
+  dungeonMeta: undefined as { by: string; at: string } | undefined,
 });
 
 /** Início da integração por webhook (T47): o jogo começa "daqui pra frente". No servidor vem de tiquest.settings. */
@@ -633,6 +641,14 @@ export const useGame = create<GameState>()(
         return null;
       },
 
+      setDungeonTable: (table) => {
+        if (get().session.role !== 'GAME_MASTER') return 'Só o Mestre ajusta a Masmorra.';
+        const ok = validDungeonTable(table);
+        if (!ok) return 'Tabela inválida.';
+        set({ dungeonTable: ok, dungeonMeta: { by: GM_USER.displayName, at: new Date().toISOString() } });
+        return null;
+      },
+
       closeMonth: (month, entries) => {
         if (get().session.role !== 'GAME_MASTER' || !/^\d{4}-\d{2}$/.test(month)) return 0;
         let n = 0;
@@ -797,7 +813,7 @@ export const useGame = create<GameState>()(
         battles: s.battles, wallets: s.wallets, rewardDays: s.rewardDays, armory: s.armory, gear: s.gear,
         progress: s.progress, monthGrants: s.monthGrants, customExams: s.customExams, examAttempts: s.examAttempts,
         grtiProcessed: s.grtiProcessed, checklists: s.checklists,
-        pdiPlans: s.pdiPlans, pdiMilestones: s.pdiMilestones, refineTable: s.refineTable, refineMeta: s.refineMeta,
+        pdiPlans: s.pdiPlans, pdiMilestones: s.pdiMilestones, refineTable: s.refineTable, refineMeta: s.refineMeta, dungeonTable: s.dungeonTable, dungeonMeta: s.dungeonMeta,
       }),
       // Migrações em cadeia: v4/v5 → v6 (classes novas, bolsas; batalhas por turno descartadas) → … → v9.
       migrate: (persisted, version) => {

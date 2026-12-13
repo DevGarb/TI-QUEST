@@ -34,6 +34,8 @@ export type SaveCtx = {
   level?: number;
   /** Tabela do refino do Ferreiro (a do Mestre). Sem ela, vale a tabela inicial do jogo. */
   refineTable?: RefineTable;
+  /** Maior recompensa dos níveis da Masmorra que o herói pode jogar: o crédito de moedas e materiais cresce junto. */
+  rewardMult?: number;
 };
 
 export type SaveResult = { data: Rec; valueCredit: number; materialCredit: number; skillBaseline: number; flags: { kind: string; detail: Rec }[] };
@@ -112,8 +114,9 @@ export function sanitizeSave(c: SaveCtx): SaveResult {
 
   // ───── carteira: valor ganho cabe no crédito de tempo; materiais idem
   const prevWallet = prevOwn('wallets') !== undefined ? walletOf(prevOwn('wallets'), null) : walletOf(undefined, null);
-  let credit = Math.min(LIMITS.value.cap, (c.valueCredit ?? LIMITS.value.cap) + c.elapsedMin * LIMITS.value.perMin);
-  let mcredit = Math.min(LIMITS.materials.cap, (c.materialCredit ?? LIMITS.materials.cap) + c.elapsedMin * LIMITS.materials.perMin);
+  const rm = Math.max(1, Math.min(5, c.rewardMult ?? 1));
+  let credit = Math.min(LIMITS.value.cap * rm, (c.valueCredit ?? LIMITS.value.cap * rm) + c.elapsedMin * LIMITS.value.perMin * rm);
+  let mcredit = Math.min(LIMITS.materials.cap * rm, (c.materialCredit ?? LIMITS.materials.cap * rm) + c.elapsedMin * LIMITS.materials.perMin * rm);
   const sentWallet = own(c.next.wallets) !== undefined;
   if (sentWallet || isRec(g) || isRec(a)) {
     const wallet: Wallet = sentWallet ? walletOf(own(c.next.wallets), prevWallet) : { gold: prevWallet.gold, items: { ...prevWallet.items } };

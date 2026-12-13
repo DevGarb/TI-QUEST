@@ -9,6 +9,7 @@ import SoundToggle from '../components/SoundToggle';
 import InventoryPanel from './InventoryPanel';
 import { gearExtra } from '../domain/gear';
 import { refineLevel, refineWeaponPct } from '../domain/refine';
+import { dungeonLevel } from '../domain/dungeon';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK, type Appearance } from '../domain/appearance';
 import { lookOf } from '../store/lookOf';
@@ -102,7 +103,7 @@ function safeFx(o: Record<string, unknown>): ArenaEvent | null {
   return o as unknown as ArenaEvent;
 }
 
-export default function ArenaScreen({ quest, tickets = [], field = false, raid = null, character, level, practice, onExit }: {
+export default function ArenaScreen({ quest, tickets = [], field = false, raid = null, depth = 1, character, level, practice, onExit }: {
   /** Monstro de um chamado (Torre) ou null para o mapa de caça. */
   quest: Quest | null;
   /** Caça: chamados abertos da pessoa, que viram elites no mapa. */
@@ -111,8 +112,12 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
   field?: boolean;
   /** Raid em grupo (T93): os monstros são chamados de quem chamou; a vida vem do servidor. */
   raid?: RaidInfo | null;
+  /** Nível da Masmorra escolhido na entrada (só nos Campos de Caça; 1 = normal). */
+  depth?: number;
   character: Character; level: number; practice: boolean; onExit: (result: ArenaResult) => void;
 }) {
+  const dungeonTable = useGame((s) => s.dungeonTable);
+  const dungeon = useMemo(() => ({ depth, ...dungeonLevel(dungeonTable, depth) }), [dungeonTable, depth]);
   const wallets = useGame((s) => s.wallets);
   const wallet = useMemo(() => walletOf(wallets, character.id), [wallets, character.id]);
   const settleLoot = useGame((s) => s.settleLoot);
@@ -331,6 +336,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
           attrCapLeft: ATTR_HUNT_RULES.dailyCap - (progress?.attrDay?.date === day ? progress.attrDay.points : 0),
           attrProgress: progress?.attrProgress ?? 0,
           ...(raid ? raidTickets(raid) : field ? fieldTickets() : {
+            dungeon,
             tickets: tickets.map((t) => monsterFromQuest(t)),
             rewardable: tickets.filter((t) => rewardDays[`${character.id}:hunt:${t.id}`] !== day).map((t) => t.id),
           }),
@@ -1011,7 +1017,7 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center px-3 pt-2 sm:pl-[calc(min(46vw,260px)+1.5rem)] sm:pr-[5.5rem]" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
           <div data-hud="top" className="px-plate px-plate--caca w-full max-w-xl px-3 py-1.5">
             <div className="flex items-baseline justify-between gap-2">
-              <p className="truncate font-tome text-sm font-bold">{raid ? `Raid em grupo · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : field ? `Campo dos Chamados · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : 'Campos de Caça'}</p>
+              <p className="truncate font-tome text-sm font-bold">{raid ? `Raid em grupo · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : field ? `Campo dos Chamados · ${hud.hunt.tickets}/${stateRef.current?.hunt?.field?.total ?? 0}` : `Masmorra nível ${stateRef.current?.hunt?.dungeon?.depth ?? 1}`}</p>
               <span className="shrink-0 font-tome text-xs text-gilt">+{hud.hunt.earned} pontos · restam hoje {hud.hunt.capLeft}</span>
             </div>
             <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/60 ring-1 ring-gilt/40" role="progressbar" aria-label="Próximo ponto de habilidade" aria-valuenow={Math.round(hud.hunt.progress * 100)} aria-valuemax={100}>

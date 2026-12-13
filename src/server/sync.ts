@@ -1,4 +1,4 @@
-import { useGame } from '../store/gameStore';
+import { useGame, type Progress } from '../store/gameStore';
 import { isKicked } from './session';
 import { scheduleUpdate } from './update';
 import { useLive } from './live';
@@ -19,7 +19,7 @@ import type { Character } from '../domain/types';
  */
 
 export type ServerMe = { userId: string; email: string | null; isMaster: boolean; characterId: string | null };
-type ServerState = Record<string, unknown> & { me: ServerMe; save: Record<string, unknown> | null; levels: Record<string, number>; exams: unknown[] };
+type ServerState = Record<string, unknown> & { me: ServerMe; save: Record<string, unknown> | null; levels: Record<string, number>; exams: unknown[]; attrTotal?: number };
 
 const SAVE_KEYS = ['wallets', 'rewardDays', 'armory', 'gear', 'progress', 'battles'] as const;
 type Listener = (msg: string) => void;
@@ -48,12 +48,21 @@ export async function loadState(): Promise<ServerMe> {
     examAttempts: st.examAttempts,
     // Tabela do refino do Ferreiro (a do Mestre, ou a inicial do jogo)
     ...(st.refineTable ? { refineTable: st.refineTable, refineMeta: st.refineMeta } : {}),
+    // Níveis da Masmorra (os do Mestre, ou os iniciais)
+    ...(st.dungeonTable ? { dungeonTable: st.dungeonTable, dungeonMeta: st.dungeonMeta } : {}),
   };
   // O save recreativo só entra na primeira carga: depois, quem manda nele é o navegador (que grava de volta).
   if (!saveLoaded) {
     saving = true;
     for (const k of SAVE_KEYS) patch[k] = (st.save?.[k] as object | undefined) ?? (k === 'battles' ? [] : {});
     saveLoaded = true;
+  }
+  // Pontos de atributo da caça: vale o que o servidor contou (o save corta o que passar disso).
+  const id = st.me.characterId;
+  if (id && typeof st.attrTotal === 'number') {
+    const all = (patch.progress ?? useGame.getState().progress) as Record<string, Progress>;
+    const pr = all[id];
+    if (pr && (pr.attrBonus ?? 0) !== st.attrTotal) patch.progress = { ...all, [id]: { ...pr, attrBonus: st.attrTotal } };
   }
   useGame.setState(patch as never);
   saving = false;
@@ -148,6 +157,12 @@ function installMirrors() {
     if (err === null) void api('/api/gm/refine', { method: 'PUT', body: { table: t } }).then(() => scheduleReload(), (e) => { report(e); scheduleReload(0); });
     return err;
   };
+  const setDungeon = st.setDungeonTable as (t: unknown) => string | null;
+  patch.setDungeonTable = (t: unknown) => {
+    const err = setDungeon(t);
+    if (err === null) void api('/api/gm/dungeon', { method: 'PUT', body: { table: t } }).then(() => scheduleReload(), (e) => { report(e); scheduleReload(0); });
+    return err;
+  };
   useGame.setState(patch as never);
 }
 
@@ -161,10 +176,16 @@ function watchSave() {
     const pr = prev as unknown as Record<string, unknown>;
     const treeChanged = sr.characters !== pr.characters && JSON.stringify(myTree(s) ?? {}) !== JSON.stringify(myTree(prev) ?? {});
     if (!treeChanged && !SAVE_KEYS.some((k) => sr[k] !== pr[k])) return;
+    // Pontos de atributo gastos (ou devolvidos) salvam na hora: é o que a pessoa mais sente se sumir.
+    const attrs = (x: Record<string, unknown>) => JSON.stringify((x.progress as Record<string, Progress> | undefined)?.[me!.characterId!]?.allocated ?? {});
+    const urgent = sr.progress !== pr.progress && attrs(sr) !== attrs(pr);
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => void pushSave().catch(report), 1500);
+    saveTimer = setTimeout(() => void pushSave().catch(report), urgent ? 150 : 1500);
   });
-  window.addEventListener('pagehide', () => { if (saveTimer) void pushSave(); });
+  // Fechou, recarregou ou trocou de aba antes do save sair: manda já, num pedido que sobrevive ao fechamento da página.
+  const leave = () => { if (saveTimer) { clearTimeout(saveTimer); void pushSave(true).catch(report); } };
+  window.addEventListener('pagehide', leave);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
 }
 
 /** Salva já o que estiver pendente (antes de recarregar por versão nova). */
@@ -174,7 +195,7 @@ export async function flushSave() {
   await pushSave().catch(report);
 }
 
-async function pushSave() {
+async function pushSave(keepalive = false) {
   saveTimer = null;
   if (isKicked()) return;                                              // outro computador assumiu o herói: este não salva por cima
   const id = me?.characterId;
@@ -183,6 +204,7 @@ async function pushSave() {
   const mine = (m: unknown) => Object.fromEntries(Object.entries((m as Record<string, unknown>) ?? {}).filter(([k]) => k === id || k.startsWith(`${id}:`)));
   await api('/api/save', {
     method: 'PUT',
+    keepalive,
     body: {
       wallets: mine(s.wallets), rewardDays: mine(s.rewardDays), armory: mine(s.armory), gear: mine(s.gear), progress: mine(s.progress),
       battles: ((s.battles as { characterId: string }[]) ?? []).filter((b) => b.characterId === id).slice(-200),

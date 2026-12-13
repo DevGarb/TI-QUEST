@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import type { Actor } from './auth.js';
-import { DEFAULT_REFINE, difficultyFromPoints, levelFromXp, validRefineTable, visibleChecklists, xpFromPoints, type PdiMilestone, type PdiPlan, type Quest, type QuestActor, type RefineTable, type WeeklyChecklist, type XpLedgerEntry } from './domain.js';
+import { DEFAULT_DUNGEON, DEFAULT_REFINE, difficultyFromPoints, validDungeonTable, type DungeonTable, levelFromXp, validRefineTable, visibleChecklists, xpFromPoints, type PdiMilestone, type PdiPlan, type Quest, type QuestActor, type RefineTable, type WeeklyChecklist, type XpLedgerEntry } from './domain.js';
 
 type Q = pg.Pool | pg.PoolClient;
 
@@ -9,6 +9,13 @@ export async function refineSettings(q: Q): Promise<{ table: RefineTable; meta?:
   const { rows: [s] } = await q.query<{ refine_table: unknown; refine_by: string | null; refine_at: Date | null }>('select refine_table, refine_by, refine_at from settings');
   const table = validRefineTable(s?.refine_table) ?? DEFAULT_REFINE;
   return { table, ...(s?.refine_at ? { meta: { by: s.refine_by ?? 'Mestre', at: s.refine_at.toISOString() } } : {}) };
+}
+
+/** Níveis da Masmorra: os do Mestre, ou os iniciais do jogo se ele nunca gravou (ou se o dado não passa na conferência). */
+export async function dungeonSettings(q: Q): Promise<{ table: DungeonTable; meta?: { by: string; at: string } }> {
+  const { rows: [s] } = await q.query<{ dungeon_table: unknown; dungeon_by: string | null; dungeon_at: Date | null }>('select dungeon_table, dungeon_by, dungeon_at from settings');
+  const table = validDungeonTable(s?.dungeon_table) ?? DEFAULT_DUNGEON;
+  return { table, ...(s?.dungeon_at ? { meta: { by: s.dungeon_by ?? 'Mestre', at: s.dungeon_at.toISOString() } } : {}) };
 }
 
 /** Quem age, no formato das regras do domínio. */
@@ -75,13 +82,18 @@ export async function buildState(q: Q, a: Actor) {
       telemetry: t.telemetry ?? { pastes: [], pasteBlocked: 0, copies: 0, leaves: 0, awayMs: 0, perQuestionMs: [], totalMs: 0 },
       at: t.created_at.toISOString(), ...(t.reviewed_at ? { reviewedAt: t.reviewed_at.toISOString() } : {}), ...(t.note ? { note: t.note } : {}) }));
   const save = me ? (await q.query<{ data: Record<string, unknown> }>('select data from saves where character_id = $1', [me])).rows[0]?.data ?? null : null;
+  // Pontos de atributo que a caça e a raid já deram (o servidor é quem conta): o navegador usa este número, e não o
+  // que somou sozinho, senão mostra pontos que o save depois corta ("gastei e sumiu").
+  const attrTotal = me ? Number((await q.query<{ attr_total: number }>('select attr_total from progress where character_id = $1', [me])).rows[0]?.attr_total ?? 0) : 0;
   const refine = await refineSettings(q);
+  const dungeon = await dungeonSettings(q);
 
   return {
     me: { userId: a.userId, email: a.email, isMaster: gm, characterId: me },
     characters: characters.map(publicCharacter), levels,
-    quests: [...quests, ...tickets], ledger, checklists, pdiPlans, pdiMilestones, monthGrants, exams, examAttempts, save,
+    quests: [...quests, ...tickets], ledger, checklists, pdiPlans, pdiMilestones, monthGrants, exams, examAttempts, save, attrTotal,
     refineTable: refine.table, ...(refine.meta ? { refineMeta: refine.meta } : {}),
+    dungeonTable: dungeon.table, ...(dungeon.meta ? { dungeonMeta: dungeon.meta } : {}),
   };
 }
 
