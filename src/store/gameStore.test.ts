@@ -118,6 +118,15 @@ describe('bolsa, Botica e recompensas', () => {
     expect(useGame.getState().buyItem('char_isabelle', 'elixir')).toBe(false);
   });
 
+  it('entrada da Masmorra: cobra as moedas do nível, recusa sem moedas e nível trancado', () => {
+    useGame.setState((st) => ({ wallets: { ...st.wallets, char_isabelle: { ...st.wallets.char_isabelle!, gold: 150 } } }));
+    expect(useGame.getState().payDungeonEntry('char_isabelle', 1)).toBeNull();
+    expect(useGame.getState().wallets.char_isabelle!.gold).toBe(50);
+    expect(useGame.getState().payDungeonEntry('char_isabelle', 1)).toBe('Faltam 50 moedas para entrar.');
+    expect(useGame.getState().wallets.char_isabelle!.gold).toBe(50);
+    expect(useGame.getState().payDungeonEntry('char_isabelle', 5)).toBe('Este nível ainda está trancado para o seu herói.');
+  });
+
   it('equipamentos: compra com moedas (vai para a mochila), veste no inventário, tira e não vira XP', () => {
     const ledger = useGame.getState().ledger.length;
     useGame.getState().settleLoot('char_isabelle', { gold: 450, items: {} }, {}); // 500 moedas no total (preços ×10, T97)

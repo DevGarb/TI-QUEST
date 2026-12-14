@@ -4,6 +4,15 @@ A versão aparece no canto inferior esquerdo da vila e na tela de entrada (`v1.0
 (`release`). Cada PR sobe a versão no `package.json` com `npm run versao -- patch` (correção) ou `-- minor` (novidade)
 e acrescenta uma linha aqui. `major` só quando o Mestre combinar (mudança grande de regra ou de temporada).
 
+## 1.4.0 — 2026-12-13
+Menu da vila em três grupos (Herói, Vila, Jogo), com aviso em número nos botões que têm algo esperando
+(pontos de atributo, de habilidade e da árvore; chamados para coletar e missões com ajuste pedido), a tecla de atalho
+no canto do ícone e quatro botões por linha no celular (T148).
+Ferreiro: as melhorias de missão que não servem para nenhuma arma (já Rara ou Épica) viram uma linha só, com o motivo,
+e cada botão diz o que acontece ("Arco Longo → Rara" ou "Besta · já é Rara").
+Masmorra com preço de entrada por nível (100, 200, 300, 400 e 500 moedas de início), ajustado pelo Mestre na coluna
+"Entrada" do Console → Masmorra (T149).
+
 ## 1.3.0 — 2026-12-13
 Níveis da Masmorra: na entrada dos Campos de Caça o herói escolhe o nível (1 a 5 de início), e cada nível deixa
 os monstros com mais vida, mais dano, mais rápidos para andar e atacar e em maior número, pagando mais moedas e
