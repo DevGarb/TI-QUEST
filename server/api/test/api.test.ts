@@ -718,6 +718,51 @@ describe('raid: conexão cai e volta (T107)', () => {
   });
 });
 
+describe('teste não grava na produção e teto diário (T150)', () => {
+  it('produção recusa gravar o que não vem do jogo de produção; leitura, GRTI e deploy seguem', async () => {
+    const web = await buildApp({ db, auth: fakeAuth, logger: false, config: { GRTI_EVENTS_SECRET: SECRET, CORS_ORIGINS: 'https://tiquest.gpsceara.shop,http://localhost:3000', TRUST_PROXY: 'true', LOG_LEVEL: 'silent', PROD_CLIENTS_ONLY: 'true' } });
+    const put = (client?: string) => web.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_isa', 'content-type': 'application/json', ...(client ? { 'x-tiquest-client': client } : {}) }, payload: JSON.stringify({ rewardDays: {} }) });
+    expect((await put()).statusCode).toBe(403);
+    expect((await put('dev')).statusCode).toBe(403);
+    expect((await put('prod')).statusCode).toBe(200);
+    expect((await web.inject({ method: 'GET', url: '/api/state', headers: { authorization: 'Bearer tok_isa' } })).statusCode).toBe(200);
+    const raw = JSON.stringify({ event_id: 'x', event_type: 'ticket.scored' });
+    expect((await web.inject({ method: 'POST', url: '/api/grti/events', headers: { 'content-type': 'application/json', 'x-signature': 'sha256=00' }, payload: raw })).statusCode).toBe(401);   // passa pela trava, cai na assinatura
+    // localhost some da lista de origens em produção
+    const cors = await web.inject({ method: 'OPTIONS', url: '/api/save', headers: { origin: 'http://localhost:3000', 'access-control-request-method': 'PUT' } });
+    expect(cors.headers['access-control-allow-origin']).toBeUndefined();
+    await web.close();
+  });
+
+  it('vila ao vivo de produção não aceita versão de teste', async () => {
+    const hub2 = new LiveHub(db, fakeAuth, 'v-prod', { prodOnly: true });
+    const web = await buildApp({ db, auth: fakeAuth, live: hub2, logger: false, config: { GRTI_EVENTS_SECRET: SECRET, CORS_ORIGINS: '', TRUST_PROXY: 'true', LOG_LEVEL: 'silent' } });
+    await web.ready();
+    const ws = await web.injectWS('/api/live');
+    const closed = new Promise<number>((r) => ws.on('close', (code: number) => r(code)));
+    ws.send(JSON.stringify({ t: 'hello', token: 'tok_isa', client: 'dev' }));
+    const code = await Promise.race([closed, new Promise<number>((r) => setTimeout(() => r(-1), 3000))]);
+    expect(code).toBe(4006);
+    hub2.stop();
+    ws.terminate();
+    await web.close();
+  });
+
+  it('teto de valor por dia: depois dele, o ganho do dia é cortado mesmo com crédito por minuto', async () => {
+    const put = (gold: number) => app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_dan', 'content-type': 'application/json' }, payload: JSON.stringify({ wallets: { char_dan: { gold, items: { pocao_vida: 3, pocao_mana: 3, elixir: 0 } } } }) });
+    const me = (await call('GET', '/api/state', 'tok_dan')).json().me.characterId as string;
+    const putMe = (gold: number) => app.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_dan', 'content-type': 'application/json' }, payload: JSON.stringify({ wallets: { [me]: { gold, items: { pocao_vida: 3, pocao_mana: 3, elixir: 0 } } } }) });
+    void put;
+    await putMe(50);
+    await db.query(`update tiquest.saves set value_day = current_date, value_day_gain = 9990, value_credit = 1500, checked_at = now() where character_id = $1`, [me]);
+    await putMe(1050);                                                     // quer ganhar 1.000; só cabem 10 no dia
+    const gold = (await call('GET', '/api/state', 'tok_dan')).json().save.wallets[me].gold as number;
+    expect(gold).toBeLessThanOrEqual(60 + 1);
+    const flag = (await call('GET', '/api/gm/flags', 'tok_gm')).json().find((f: { characterId: string; kind: string }) => f.characterId === me && f.kind === 'valor_acima_do_tempo');
+    expect(flag.detail).toMatchObject({ tetoDoDia: true, moedasEnviadas: 1050 });
+  });
+});
+
 describe('cache da página depois de atualização (T108)', () => {
   it('index.html nunca fica guardado; /assets fica para sempre', async () => {
     const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');

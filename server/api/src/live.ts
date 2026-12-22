@@ -18,7 +18,7 @@ export type LivePos = { x: number; y: number; f: Facing };
 type Peer = { socket: WebSocket; characterId: string; pos: LivePos; window: number[]; away: boolean };
 
 const Pos = z.object({ x: z.number().int().min(0).max(500), y: z.number().int().min(0).max(500), f: z.enum(['up', 'down', 'left', 'right']) });
-const Hello = z.object({ t: z.literal('hello'), token: z.string().min(1).max(4096), pos: Pos.optional(), session: z.string().max(64).optional(), away: z.boolean().optional() });
+const Hello = z.object({ t: z.literal('hello'), token: z.string().min(1).max(4096), client: z.enum(['prod', 'dev']).optional(), pos: Pos.optional(), session: z.string().max(64).optional(), away: z.boolean().optional() });
 const Move = z.object({ t: z.literal('pos') }).merge(Pos);
 
 /** Limite de mensagens por segundo de cada jogador (um passo por casa já fica bem abaixo disso). */
@@ -35,7 +35,8 @@ export class LiveHub {
   private pinger: NodeJS.Timeout;
   readonly raids: RaidManager;
 
-  constructor(private db: Db, private auth: AuthVerifier, readonly version: string) {
+  /** `prodOnly` (T150): só o jogo de produção entra na vila ao vivo e na raid (o teste não dá golpe que vira XP). */
+  constructor(private db: Db, private auth: AuthVerifier, readonly version: string, private opts: { prodOnly?: boolean } = {}) {
     this.raids = new RaidManager(db, {
       sendTo: (id, msg) => { const p = this.peers.get(id); if (p) this.send(p.socket, msg); },
       broadcast: (msg, except) => this.broadcast(msg, except),
@@ -72,6 +73,7 @@ export class LiveHub {
         if (pending) return;
         const h = Hello.safeParse(msg);
         if (!h.success) return socket.close(4002, 'mensagem inválida');
+        if (this.opts.prodOnly && h.data.client !== 'prod') return socket.close(4006, 'versão de teste não entra na produção');
         pending = true;
         void this.join(socket, h.data.token, h.data.pos, h.data.session, h.data.away).then((r) => {
           pending = false;

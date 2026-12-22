@@ -29,6 +29,9 @@ Deploy: `server/vps/DEPLOY.md`.
   (o Victor e o Danilo também fazem merge nela). Depois do merge de um PR, atualize a `Gabriel-TI` a partir da `main`.
 - **Versão do jogo:** todo PR sobe a versão com `npm run versao -- patch` (correção) ou `-- minor` (novidade) e
   acrescenta uma linha no `CHANGELOG.md`. Ela aparece no canto da vila e em `/api/version`.
+- **Teste nunca fala com a produção** (T150): `npm run dev`/`dev:teste` rodam no modo demonstração; nunca aponte
+  `VITE_API_BASE` para `tiquest.gpsceara.shop`. O build recusa modo de teste com `VITE_SERVER=1`, e a API de produção
+  recusa gravar o que não vem do build da VPS.
 - Não suba a versão dos dados salvos (`STORAGE_VERSION`, hoje v12) sem combinar com o time.
   Estado novo entra como campo opcional com padrão.
 - Decisões numeradas em `docs/DECISIONS.md` (Danilo usa T49–T56; este trabalho usa T60 em diante). Toda mudança

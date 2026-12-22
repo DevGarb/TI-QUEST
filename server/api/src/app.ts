@@ -26,7 +26,7 @@ export type Deps = {
   /** Versão do jogo (package.json da raiz), mostrada em /api/version junto com o commit (T109). */
   release?: string;
   deployToken?: string;
-  config: Pick<Config, 'GRTI_EVENTS_SECRET' | 'CORS_ORIGINS' | 'TRUST_PROXY' | 'LOG_LEVEL'> & Partial<Pick<Config, 'GRTI_SUPABASE_URL' | 'GRTI_SUPABASE_ANON_KEY'>>;
+  config: Pick<Config, 'GRTI_EVENTS_SECRET' | 'CORS_ORIGINS' | 'TRUST_PROXY' | 'LOG_LEVEL'> & Partial<Pick<Config, 'GRTI_SUPABASE_URL' | 'GRTI_SUPABASE_ANON_KEY' | 'PROD_CLIENTS_ONLY' | 'NODE_ENV'>>;
   /** Pasta com o jogo já construído (vite build). Servida na mesma origem da API: sem CORS. */
   publicDir?: string;
 };
@@ -70,8 +70,23 @@ export async function buildApp(deps: Deps) {
     bodyLimit: 512 * 1024,
   });
 
-  const origins = config.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
+  // T150: produção só fala com o jogo de produção. Origem local (localhost) é ignorada e o que não vem do build da
+  // VPS não grava (o teste não pode virar dado real).
+  const prodOnly = (config.PROD_CLIENTS_ONLY ?? (config.NODE_ENV === 'production' ? 'true' : 'false')) === 'true';
+  const origins = config.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+    .filter((o) => !prodOnly || !/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|$)/.test(o));
   await app.register(cors, { origin: origins.length ? origins : false, credentials: false });
+
+  if (prodOnly) {
+    app.addHook('onRequest', async (req, reply) => {
+      const path = req.url.split('?')[0] ?? '';
+      if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' || !path.startsWith('/api/')) return;
+      if (path === '/api/grti/events' || path === '/api/admin/maintenance') return;   // GRTI e deploy têm assinatura própria
+      if (req.headers['x-tiquest-client'] !== 'prod') {
+        return reply.status(403).send({ error: 'versão de teste ou de desenvolvimento não grava no servidor de produção' });
+      }
+    });
+  }
 
   // Corpo bruto guardado para conferir a assinatura do webhook.
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
@@ -157,7 +172,8 @@ export async function buildApp(deps: Deps) {
       if (session && active && session !== active) throw new HttpError(409, 'seu herói está aberto em outro computador');
       await c.query(`insert into saves (character_id, data) values ($1, '{}') on conflict do nothing`, [me]);
       await c.query('insert into progress (character_id) values ($1) on conflict do nothing', [me]);
-      const { rows: [s] } = await c.query(`select data, value_credit, material_credit, extract(epoch from (now() - checked_at)) as secs from saves where character_id = $1 for update`, [me]);
+      const { rows: [s] } = await c.query(`select data, value_credit, material_credit, extract(epoch from (now() - checked_at)) as secs,
+                case when value_day = current_date then value_day_gain else 0 end as day_gain from saves where character_id = $1 for update`, [me]);
       const { rows: [p] } = await c.query('select hunt_total, skill_baseline, attr_total from progress where character_id = $1 for update', [me]);
       const months = Number((await c.query(`select coalesce(sum(points), 0) as n from month_grants where character_id = $1 and claimed_at is not null`, [me])).rows[0].n);
       const marcos = Number((await c.query(`select count(*) as n from pdi_milestones where character_id = $1 and data->>'status' = 'CONCLUIDO'`, [me])).rows[0].n);
@@ -172,12 +188,13 @@ export async function buildApp(deps: Deps) {
       const r = sanitizeSave({
         classId, level: levelFromXp(xp), refineTable: refine.table, rewardMult,
         cid: me, prev: s.data as Record<string, unknown>, next, elapsedMin: s.secs === null ? 1e6 : Number(s.secs) / 60,
-        valueCredit: s.value_credit === null ? null : Number(s.value_credit), materialCredit: s.material_credit === null ? null : Number(s.material_credit),
+        valueCredit: s.value_credit === null ? null : Number(s.value_credit), dayGain: Number(s.day_gain ?? 0), materialCredit: s.material_credit === null ? null : Number(s.material_credit),
         attrEarned: attrEarnedOf(months, marcos, levelFromXp(xp)) + p.attr_total, attrHunt: p.attr_total, weaponTier, huntTotal: p.hunt_total, skillBaseline: p.skill_baseline,
       });
       const merged = { ...(s.data as Record<string, unknown>), ...r.data };
-      await c.query('update saves set data = $2, value_credit = $3, material_credit = $4, checked_at = now(), updated_at = now() where character_id = $1',
-        [me, JSON.stringify(merged), r.valueCredit, r.materialCredit]);
+      await c.query(`update saves set data = $2, value_credit = $3, material_credit = $4, checked_at = now(), updated_at = now(),
+                       value_day = current_date, value_day_gain = $5 where character_id = $1`,
+        [me, JSON.stringify(merged), r.valueCredit, r.materialCredit, Number(s.day_gain ?? 0) + r.gained]);
       if (p.skill_baseline === null && 'progress' in next) await c.query('update progress set skill_baseline = $2 where character_id = $1', [me, r.skillBaseline]);
       for (const f of r.flags) await flag(c, me, f.kind, f.detail);
       // Trocou de equipamento: os colegas online veem na hora (o visual do herói é público).
@@ -430,7 +447,8 @@ export async function buildApp(deps: Deps) {
                        attr_total = attr_total + $7, attr_date = $4::date, attr_points = $8, attr_bucket = $9, attr_bucket_at = now()
                      where character_id = $1`,
         [me, ok, b.progress, day, used + ok, bucket - ok, aok, aused + aok, abucket - aok]);
-      return { awarded: ok, usedToday: used + ok, cap: HUNT_RULES.dailyCap, attrAwarded: aok, attrUsedToday: aused + aok, attrCap: ATTR_HUNT_RULES.dailyCap };
+      const { rows: [tot] } = await c.query<{ attr_total: number }>('select attr_total from progress where character_id = $1', [me]);
+      return { awarded: ok, usedToday: used + ok, cap: HUNT_RULES.dailyCap, attrAwarded: aok, attrUsedToday: aused + aok, attrCap: ATTR_HUNT_RULES.dailyCap, attrTotal: tot?.attr_total ?? 0 };
     });
   });
 

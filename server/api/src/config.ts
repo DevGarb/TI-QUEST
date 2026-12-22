@@ -22,6 +22,12 @@ const Env = z.object({
   LOG_LEVEL: z.string().default('info'),
   /** Versão do jogo (vem da imagem: commit). Quando muda, o jogo de cada um recarrega sozinho. */
   BUILD_ID: z.string().default('dev'),
+  /**
+   * T150: só aceita gravar o que vem do jogo de produção (cabeçalho X-TIQuest-Client: prod). Versão de teste ou de
+   * desenvolvimento apontada para cá é recusada. Padrão: ligado em produção (NODE_ENV=production).
+   */
+  PROD_CLIENTS_ONLY: z.enum(['true', 'false']).optional(),
+  NODE_ENV: z.string().default('development'),
   /** Token do deploy.sh para avisar atualização (contagem regressiva). Sem ele, o aviso fica desligado. */
   DEPLOY_TOKEN: z.string().min(24).optional(),
 });

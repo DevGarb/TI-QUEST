@@ -4,7 +4,12 @@ import pkg from './package.json';
 
 declare const process: { env: Record<string, string | undefined> };
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode }) => {
+  // T150: versão de teste (9.999 moedas, botões de raridade) nunca pode falar com o servidor de verdade.
+  if ((mode === 'teste' || process.env.VITE_MODO_TESTE === '1') && process.env.VITE_SERVER === '1') {
+    throw new Error('Modo de teste com VITE_SERVER=1 é proibido: o teste gravaria no banco de produção. Use o servidor de homologação.');
+  }
+  return {
   plugins: [react()],
   // `vite --mode teste` (npm run dev:teste): modo de teste (9999 moedas, botões de raridade) sem variável de
   // ambiente, igual no Windows e no Linux.
@@ -25,4 +30,5 @@ export default defineConfig(({ mode }) => ({
     // A API (server/api) tem testes próprios, contra Postgres: `cd server/api && npm test`.
     exclude: ['**/node_modules/**', '**/dist/**', 'server/**'],
   },
-}));
+  };
+});

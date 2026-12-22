@@ -117,7 +117,20 @@ const MIRRORS: Record<string, Mirror> = {
   claimTicketXp: ((_c: string, questId: string) => api(`/api/tickets/${encodeURIComponent(ticketOf(questId))}/claim`, { body: {} })) as Mirror,
   claimMonth: ((_c: string, grantId: string) => api(`/api/months/${encodeURIComponent(grantId)}/claim`, { body: {} })) as Mirror,
   closeMonth: ((month: string, entries: unknown[]) => api(`/api/gm/months/${month}/close`, { body: { entries } })) as Mirror,
-  addHuntPoints: ((_c: string, points: number, progress: number, _d: string, attrPoints = 0, attrProgress = 0) => api('/api/hunt', { body: { points, progress, attrPoints, attrProgress: Math.min(1, Math.max(0, attrProgress)) } })) as Mirror,
+  addHuntPoints: ((c: string, points: number, progress: number, _d: string, attrPoints = 0, attrProgress = 0) =>
+    api<{ awarded: number; attrTotal?: number }>('/api/hunt', { body: { points, progress, attrPoints, attrProgress: Math.min(1, Math.max(0, attrProgress)) } })
+      .then((r) => {
+        // T150: o servidor é quem conta. Se ele aceitou menos (limite por tempo), o jogo acerta na hora, em vez de
+        // mostrar pontos que o save depois corta.
+        useGame.setState((s) => {
+          const pr = s.progress[c];
+          if (!pr) return {};
+          const skillPoints = Math.max(0, pr.skillPoints - Math.max(0, points - r.awarded));
+          const attrBonus = typeof r.attrTotal === 'number' ? r.attrTotal : pr.attrBonus;
+          return { progress: { ...s.progress, [c]: { ...pr, skillPoints, attrBonus } } };
+        });
+        return r;
+      })) as Mirror,
   reviewExam: ((id: string, status: string, note?: string) => api(`/api/gm/attempts/${id}/review`, { body: { status, ...(note ? { note } : {}) } })) as Mirror,
   createCharacter: ((input: { employeeDisplayName: string; jobTitle: string; classId: string; avatarId: string; appearance?: object; weapon?: string; title?: string }) =>
     api<{ id: string }>('/api/characters', { body: { displayName: input.employeeDisplayName, jobTitle: input.jobTitle, classId: input.classId, avatarId: input.avatarId } })
