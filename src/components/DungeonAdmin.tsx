@@ -3,16 +3,19 @@ import { Minus, Plus, RotateCcw, Save } from 'lucide-react';
 import { useGame } from '../store/gameStore';
 import { Panel } from './ui';
 import {
-  DEFAULT_DUNGEON, DUNGEON_FIELDS, DUNGEON_MAX_HERO_LEVEL, DUNGEON_MAX_LEVELS, DUNGEON_MIN_MULT, dungeonTableError, type DungeonLevel, type DungeonTable,
+  DEFAULT_DUNGEON, DUNGEON_FIELDS, DUNGEON_MAX_COST, DUNGEON_MAX_HERO_LEVEL, DUNGEON_MAX_LEVELS, DUNGEON_MIN_MULT, defaultDungeonCost, dungeonTableError, type DungeonLevel, type DungeonTable,
 } from '../domain/dungeon';
 
 type Key = keyof DungeonLevel;
 type Row = Record<Key, string>;
 
-const KEYS: Key[] = ['hp', 'damage', 'move', 'attackSpeed', 'count', 'reward', 'minLevel'];
-const SHORT: Record<Key, string> = { hp: 'Vida', damage: 'Dano', move: 'Andar', attackSpeed: 'Ataque', count: 'Quantidade', reward: 'Recompensa', minLevel: 'Herói mín.' };
+const KEYS: Key[] = ['hp', 'damage', 'move', 'attackSpeed', 'count', 'reward', 'minLevel', 'cost'];
+const SHORT: Record<Key, string> = { hp: 'Vida', damage: 'Dano', move: 'Andar', attackSpeed: 'Ataque', count: 'Quantidade', reward: 'Recompensa', minLevel: 'Herói mín.', cost: 'Entrada' };
+/** Colunas que são número de verdade (nível, moedas), e não multiplicador "×". */
+const PLAIN: Key[] = ['minLevel', 'cost'];
 
-const toRows = (t: DungeonTable): Row[] => t.map((l) => Object.fromEntries(KEYS.map((k) => [k, String(l[k]).replace('.', ',')])) as Row);
+// Tabela gravada antes do preço de entrada existir: a coluna Entrada começa com 100 por nível
+const toRows = (t: DungeonTable): Row[] => t.map((l, i) => Object.fromEntries(KEYS.map((k) => [k, String(k === 'cost' ? l.cost ?? defaultDungeonCost(i + 1) : l[k]).replace('.', ',')])) as Row);
 const num = (v: string) => (v.trim() === '' ? NaN : Number(v.replace(',', '.')));
 const toTable = (rows: Row[]): DungeonTable => rows.map((r) => Object.fromEntries(KEYS.map((k) => [k, num(r[k])])) as DungeonLevel);
 
@@ -45,7 +48,7 @@ export default function DungeonAdmin() {
     setMsg({ ok: true, text: 'Níveis da Masmorra salvos. Valem na próxima entrada.' });
   };
 
-  const maxOf = (k: Key) => (k === 'minLevel' ? DUNGEON_MAX_HERO_LEVEL : DUNGEON_FIELDS.find((f) => f.key === k)!.max);
+  const maxOf = (k: Key) => (k === 'cost' ? DUNGEON_MAX_COST : k === 'minLevel' ? DUNGEON_MAX_HERO_LEVEL : DUNGEON_FIELDS.find((f) => f.key === k)!.max);
 
   return (
     <Panel title="Níveis da Masmorra">
@@ -54,7 +57,8 @@ export default function DungeonAdmin() {
           Cada nível multiplica os monstros dos Campos de Caça: <b className="font-normal text-slate-200">1 = igual ao normal</b>, 2 = o dobro.
           “Quantidade” põe mais monstros vivos ao mesmo tempo e faz os elites aparecerem mais cedo. “Recompensa” multiplica as moedas e a chance de material
           (pontos de habilidade e de atributo seguem com o limite do dia, e nada vira XP). “Herói mín.” é o nível do herói para entrar.
-          Um nível nunca pode ser mais fácil que o anterior. Vale na próxima entrada na Masmorra.
+          “Entrada” é quanto o herói paga em moedas para entrar no nível (0 = de graça). Um nível nunca pode ser mais fácil que o anterior.
+          Vale na próxima entrada na Masmorra.
         </p>
 
         <div className="overflow-x-auto">
@@ -73,13 +77,13 @@ export default function DungeonAdmin() {
                     <td key={k} className="py-1.5 pr-2">
                       <label className="flex items-center gap-0.5">
                         <span className="sr-only">{SHORT[k]} do nível {i + 1}</span>
-                        {k !== 'minLevel' && <span className="text-xs text-slate-500" aria-hidden>×</span>}
+                        {!PLAIN.includes(k) && <span className="text-xs text-slate-500" aria-hidden>×</span>}
                         <input
-                          className="input w-16 py-1 text-right font-mono"
+                          className={`input ${k === 'cost' ? 'w-20' : 'w-16'} py-1 text-right font-mono`}
                           inputMode="decimal"
                           value={r[k]}
                           onChange={(e) => edit(i, k, e.target.value)}
-                          title={k === 'minLevel' ? `1 a ${maxOf(k)}` : `×${String(DUNGEON_MIN_MULT).replace('.', ',')} a ×${maxOf(k)}`}
+                          title={k === 'cost' ? `0 a ${DUNGEON_MAX_COST.toLocaleString('pt-BR')} moedas` : k === 'minLevel' ? `1 a ${maxOf(k)}` : `×${String(DUNGEON_MIN_MULT).replace('.', ',')} a ×${maxOf(k)}`}
                         />
                       </label>
                     </td>
@@ -96,7 +100,7 @@ export default function DungeonAdmin() {
             className="btn-ghost text-xs"
             disabled={rows.length >= DUNGEON_MAX_LEVELS}
             // O nível novo começa igual ao último: o Mestre sobe o que quiser a partir dele
-            onClick={() => touch([...rows, { ...rows[rows.length - 1]! }])}
+            onClick={() => touch([...rows, { ...rows[rows.length - 1]!, cost: String(defaultDungeonCost(rows.length + 1)) }])}
           >
             <Plus className="h-3.5 w-3.5" /> Adicionar nível
           </button>

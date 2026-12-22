@@ -718,7 +718,7 @@ describe('raid: conexão cai e volta (T107)', () => {
   });
 });
 
-describe('teste não grava na produção e teto diário (T148)', () => {
+describe('teste não grava na produção e teto diário (T150)', () => {
   it('produção recusa gravar o que não vem do jogo de produção; leitura, GRTI e deploy seguem', async () => {
     const web = await buildApp({ db, auth: fakeAuth, logger: false, config: { GRTI_EVENTS_SECRET: SECRET, CORS_ORIGINS: 'https://tiquest.gpsceara.shop,http://localhost:3000', TRUST_PROXY: 'true', LOG_LEVEL: 'silent', PROD_CLIENTS_ONLY: 'true' } });
     const put = (client?: string) => web.inject({ method: 'PUT', url: '/api/save', headers: { authorization: 'Bearer tok_isa', 'content-type': 'application/json', ...(client ? { 'x-tiquest-client': client } : {}) }, payload: JSON.stringify({ rewardDays: {} }) });

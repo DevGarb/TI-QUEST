@@ -26,7 +26,7 @@ import { addLoot, ITEMS, STARTER_WALLET, type ItemId, type Loot, type Wallet } f
 import { CLASS_WEAPONS, canUpgrade, pendingWeaponRewards, type Rarity } from '../domain/weapons';
 import { buyGear as buyGearRule, EMPTY_GEAR, equipGear as equipGearRule, gearMaterial, type GearId, type GearSet, type GearSlot } from '../domain/gear';
 import { DEFAULT_REFINE, payRefine, refineLevel, validRefineTable, weaponMaterial, type RefineTable } from '../domain/refine';
-import { DEFAULT_DUNGEON, validDungeonTable, type DungeonTable } from '../domain/dungeon';
+import { canEnterDungeon, DEFAULT_DUNGEON, dungeonCost, validDungeonTable, type DungeonTable } from '../domain/dungeon';
 import type { WeaponId } from '../domain/types';
 
 import { ATTR_HUNT_RULES, ATTR_POINTS_PER_LEVEL, START_ATTR_POINTS, COMBAT_ATTRS, PDI_MILESTONE_POINTS, attrSpent, monthPoints, respecCost, sumAttrs, type CombatAttrs } from '../domain/attributes';
@@ -261,6 +261,8 @@ type GameState = {
   setRefineTable: (table: RefineTable) => string | null;
   /** Somente GM: grava os níveis da Masmorra. Devolve o erro, ou null se gravou. */
   setDungeonTable: (table: DungeonTable) => string | null;
+  /** Paga a entrada de um nível da Masmorra. Devolve o erro (nível trancado, moedas faltando), ou null se pagou. */
+  payDungeonEntry: (characterId: string, depth: number) => string | null;
 
   /** Somente o próprio jogador aprende skills na sua árvore. */
   learnSkill: (characterId: string, nodeId: string) => LearnResult;
@@ -638,6 +640,16 @@ export const useGame = create<GameState>()(
         const ok = validRefineTable(table);
         if (!ok) return 'Tabela inválida.';
         set({ refineTable: ok, refineMeta: { by: GM_USER.displayName, at: new Date().toISOString() } });
+        return null;
+      },
+
+      payDungeonEntry: (characterId, depth) => {
+        const st = get();
+        if (!canEnterDungeon(st.dungeonTable, depth, heroLevel(st.ledger, st.publicLevels, characterId))) return 'Este nível ainda está trancado para o seu herói.';
+        const cost = dungeonCost(st.dungeonTable, depth);
+        const w = walletOf(st.wallets, characterId);
+        if (w.gold < cost) return `Faltam ${cost - w.gold} moedas para entrar.`;
+        if (cost > 0) set((s) => ({ wallets: { ...s.wallets, [characterId]: { ...w, gold: w.gold - cost } } }));
         return null;
       },
 

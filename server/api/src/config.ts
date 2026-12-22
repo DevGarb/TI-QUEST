@@ -23,7 +23,7 @@ const Env = z.object({
   /** Versão do jogo (vem da imagem: commit). Quando muda, o jogo de cada um recarrega sozinho. */
   BUILD_ID: z.string().default('dev'),
   /**
-   * T148: só aceita gravar o que vem do jogo de produção (cabeçalho X-TIQuest-Client: prod). Versão de teste ou de
+   * T150: só aceita gravar o que vem do jogo de produção (cabeçalho X-TIQuest-Client: prod). Versão de teste ou de
    * desenvolvimento apontada para cá é recusada. Padrão: ligado em produção (NODE_ENV=production).
    */
   PROD_CLIENTS_ONLY: z.enum(['true', 'false']).optional(),

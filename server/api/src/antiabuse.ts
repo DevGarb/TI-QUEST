@@ -19,7 +19,7 @@ export type SaveCtx = {
   next: Rec;
   elapsedMin: number;
   valueCredit: number | null;
-  /** Valor já ganho hoje (T148): o crédito não passa do teto diário. */
+  /** Valor já ganho hoje (T150): o crédito não passa do teto diário. */
   dayGain?: number;
   materialCredit: number | null;
   /** Pontos de atributo realmente ganhos (mês + marcos + nível + caça/raid). Os 40 do começo entram se começou do zero. */
@@ -156,7 +156,7 @@ export function sanitizeSave(c: SaveCtx): SaveResult {
     const attempted = excess + credit;
     if (excess > 0) {
       // 1) tira o ouro; 2) poções acima do que tinha; 3) peças novas, das mais caras; 4) refino que subiu.
-      // T148: o aviso guarda o que foi cortado (antes e depois), para a investigação ter rastro.
+      // T150: o aviso guarda o que foi cortado (antes e depois), para a investigação ter rastro.
       const goldSent = wallet.gold;
       const cut = Math.min(wallet.gold, excess);
       wallet.gold -= cut; excess -= cut;

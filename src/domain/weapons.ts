@@ -143,3 +143,17 @@ export function pendingWeaponRewards(quests: Quest[], characterId: string, claim
 export function canUpgrade(current: Rarity, tier: Exclude<Rarity, 'comum'>): boolean {
   return RARITY_ORDER.indexOf(tier) > RARITY_ORDER.indexOf(current);
 }
+
+/**
+ * Separa as melhorias que ainda sobem alguma arma da classe das que não servem para nenhuma (todas as armas já têm
+ * essa raridade ou melhor). As sem uso o Ferreiro mostra numa linha só por raridade, em vez de um cartão apagado cada.
+ */
+export function sortWeaponRewards(rewards: WeaponReward[], rarity: Partial<Record<WeaponId, Rarity>>, kinds: WeaponId[]) {
+  const usable: WeaponReward[] = [];
+  const unused: Record<Exclude<Rarity, 'comum'>, WeaponReward[]> = { rara: [], epica: [] };
+  for (const rw of rewards) {
+    if (kinds.some((w) => canUpgrade(rarity[w] ?? 'comum', rw.tier))) usable.push(rw);
+    else unused[rw.tier].push(rw);
+  }
+  return { usable, unused };
+}

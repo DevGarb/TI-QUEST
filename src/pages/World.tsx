@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Award, Backpack, BookOpen, Coins, Dumbbell, GitBranch, Hammer, Compass, Network, ScrollText, Swords, User } from 'lucide-react';
+import { Backpack, BookOpen, Coins, Dumbbell, GitBranch, Hammer, Compass, Network, ScrollText, Swords, User } from 'lucide-react';
 import GameClock from '../components/GameClock';
 import PxIcon from '../components/PxIcon';
 import VersionTag from '../components/VersionTag';
@@ -29,7 +29,8 @@ import type { ArenaResult } from './Arena';
 import { ITEM_LIST } from '../domain/items';
 import { armoryOf, attrPointsFree, gearOf, progressOf, TEST_MODE, walletOf } from '../store/gameStore';
 import { AttributesPanel, ExamsSection, MonthCheckin, RespecSection, SkillsPanel } from './ProgressPanels';
-import { HUNT_RULES } from '../domain/skills';
+import { HUNT_RULES, skillCost } from '../domain/skills';
+import { availableSkillPoints } from '../domain/skillTree';
 import { allExams } from '../store/gameStore';
 import { SERVER_MODE } from '../server/config';
 import { raidActions, setInVillage, stopLive, useLive, type RaidInfo } from '../server/live';
@@ -39,13 +40,13 @@ import type { LiveHero } from '../game/bus';
 import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
 import RefineSection from './RefinePanel';
-import { canEnterDungeon, describeDungeon, dungeonLevel } from '../domain/dungeon';
+import { canEnterDungeon, describeDungeon, dungeonCost, dungeonLevel } from '../domain/dungeon';
 import GearSection from './GearPanel';
 import InventoryPanel from './InventoryPanel';
 import SoundToggle from '../components/SoundToggle';
 import TouchPad from '../components/TouchPad';
 import { sound } from '../game/audio';
-import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponStats } from '../domain/weapons';
+import { CLASS_WEAPONS, RARITY_COLOR, RARITY_LABEL, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, sortWeaponRewards, weaponStats } from '../domain/weapons';
 import { PlayerQuestActions, lastGmNote } from '../components/quests';
 import MonsterFace, { type FaceId } from '../components/MonsterFace';
 import type { Appearance } from '../domain/appearance';
@@ -76,17 +77,59 @@ const STATUS: Partial<Record<Quest['status'], string>> = {
 const UI_ICONS = import.meta.glob<string>('../assets/ui/icon_*.png', { eager: true, query: '?url', import: 'default' });
 const MENU_ICON = (id: string): string | undefined => UI_ICONS[`../assets/ui/icon_${id}.png`];
 
-const MENU: Array<{ id: PanelId; label: string; key: string; icon: typeof User }> = [
-  { id: 'inventario', label: 'Inventário', key: 'I', icon: Backpack },
-  { id: 'ficha', label: 'Ficha', key: 'C', icon: User },
-  { id: 'missoes', label: 'Missões', key: 'M', icon: ScrollText },
-  { id: 'grimorio', label: 'Grimório', key: 'G', icon: BookOpen },
-  { id: 'atributos', label: 'Atributos', key: 'T', icon: Dumbbell },
-  { id: 'skills', label: 'Skills', key: 'K', icon: Network },
-  { id: 'arvore', label: 'Árvore', key: 'V', icon: GitBranch },
-  { id: 'loja', label: 'Botica', key: 'B', icon: Coins },
-  { id: 'ferreiro', label: 'Ferreiro', key: 'F', icon: Hammer },
+type MenuGroup = 'heroi' | 'vila' | 'jogo';
+const MENU_GROUPS: Array<{ id: MenuGroup; label: string }> = [
+  { id: 'heroi', label: 'Herói' },
+  { id: 'vila', label: 'Vila' },
+  { id: 'jogo', label: 'Jogo' },
 ];
+
+const MENU: Array<{ id: PanelId; label: string; key: string; icon: typeof User; group: MenuGroup }> = [
+  { id: 'inventario', label: 'Inventário', key: 'I', icon: Backpack, group: 'heroi' },
+  { id: 'ficha', label: 'Ficha', key: 'C', icon: User, group: 'heroi' },
+  { id: 'atributos', label: 'Atributos', key: 'T', icon: Dumbbell, group: 'heroi' },
+  { id: 'skills', label: 'Skills', key: 'K', icon: Network, group: 'heroi' },
+  { id: 'arvore', label: 'Árvore', key: 'V', icon: GitBranch, group: 'heroi' },
+  { id: 'missoes', label: 'Missões', key: 'M', icon: ScrollText, group: 'vila' },
+  { id: 'grimorio', label: 'Grimório', key: 'G', icon: BookOpen, group: 'vila' },
+  { id: 'loja', label: 'Botica', key: 'B', icon: Coins, group: 'vila' },
+  { id: 'ferreiro', label: 'Ferreiro', key: 'F', icon: Hammer, group: 'vila' },
+];
+
+/** O que cada aviso do menu quer dizer (para quem usa leitor de tela e para a dica do mouse). */
+const BADGE_TEXT: Partial<Record<PanelId, (n: number) => string>> = {
+  atributos: (n) => `${n} ${n === 1 ? 'ponto' : 'pontos'} para distribuir`,
+  skills: (n) => `${n} ${n === 1 ? 'ponto' : 'pontos'} de habilidade, dá para subir um poder`,
+  arvore: (n) => `${n} ${n === 1 ? 'ponto' : 'pontos'} na árvore`,
+  missoes: (n) => `${n} ${n === 1 ? 'coisa esperando' : 'coisas esperando'} você`,
+};
+
+/** Número vermelho no canto: tem algo esperando a pessoa. */
+function Badge({ n }: { n: number }) {
+  return (
+    <span aria-hidden className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full border border-[#2c0f07] bg-[#b3261e] px-1 font-tome text-xs leading-none text-white shadow-[0_1px_0_#000]">
+      {n > 99 ? '99+' : n}
+    </span>
+  );
+}
+
+/** Um botão do menu da vila: ícone na moldura, tecla de atalho no canto, aviso em número e o nome embaixo. */
+function MenuSlot({ label, hotkey, badge = 0, badgeText, note, onClick, children }: {
+  label: string; hotkey?: string; badge?: number; badgeText?: string; note?: string; onClick: () => void; children: ReactNode;
+}) {
+  const extra = [badge > 0 ? badgeText : null, note].filter(Boolean).join(' · ');
+  const name = `${label}${extra ? ` — ${extra}` : ''}${hotkey ? ` (tecla ${hotkey})` : ''}`;
+  return (
+    <button type="button" onClick={onClick} className="group flex w-[4.1rem] flex-col sm:w-[4.6rem] items-center gap-0.5 focus:outline-none" title={name} aria-label={name}>
+      <span className="px-slot relative grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
+        {children}
+        {hotkey && <span aria-hidden className="absolute -bottom-1 -right-1 min-w-4 rounded-sm border border-gilt/50 bg-[#1a0d06] px-0.5 text-center font-tome text-xs leading-[14px] text-gilt">{hotkey}</span>}
+        {badge > 0 && <Badge n={badge} />}
+      </span>
+      <span className="text-center font-tome text-xs font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">{label}</span>
+    </button>
+  );
+}
 
 /** Qual janela cada lugar da vila abre. Fica fora do componente porque o dono do lugar também usa. */
 const PANEL_DO_LUGAR: Record<string, PanelId> = {
@@ -237,6 +280,21 @@ function WorldScreen() {
       abertos,
     };
   }, [wallets, progressMap, pointsState, armory, active.id, active.classId, active.weapon, progress.level, quests, ledger]);
+
+  // Avisos do menu: pontos para gastar e missões que dependem da pessoa
+  const badges = useMemo<Partial<Record<PanelId, number>>>(() => {
+    const pr = progressOf(progressMap, active.id);
+    const sobePoder = powersOf(active.classId).some((p) => isUnlocked(p, progress.level) && pr.skillPoints >= skillCost((pr.skillLevels[p.id] ?? 1) + 1));
+    const ajustes = quests.filter((q) => q.status === 'NEEDS_CHANGES' && q.assignedCharacterIds.includes(active.id)).length;
+    return {
+      atributos: villageState.attrPoints,
+      skills: sobePoder ? pr.skillPoints : 0,
+      arvore: availableSkillPoints(active, progress.level),
+      missoes: villageState.prontos + ajustes,
+    };
+  }, [progressMap, active, progress.level, quests, villageState]);
+  // No botão do menu: quantos botões têm aviso (e não a soma dos pontos, que vira um número enorme)
+  const waiting = Object.values(badges).filter((v) => (v ?? 0) > 0).length;
 
   const onInteract = useCallback(
     (t: InteractTarget) => {
@@ -414,50 +472,53 @@ function WorldScreen() {
       {/* Barra de poderes */}
       {!paused && <PowerBar classId={active.classId} level={progress.level} />}
 
-      {/* Menu flutuante */}
+      {/* Menu flutuante: três grupos (herói, vila, jogo); o número vermelho avisa o que está esperando a pessoa */}
       <nav className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center gap-3 p-4 [&>*]:pointer-events-auto" style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }} aria-label="Menu do jogo">
         {menuOpen && (
-          <div className="hud-frame flex max-w-[95vw] flex-wrap justify-center gap-1.5">
-            {[...MENU, { id: 'creditos' as PanelId, label: 'Créditos', key: '·', icon: Award }].map(({ id, label, key, icon: Icon }) => (
-              <button key={id} onClick={() => { setPanel(id); setMenuOpen(false); }} className="group flex w-[4.6rem] flex-col items-center gap-0.5 focus:outline-none" title={`${label} (${key})`}>
-                <span className="px-slot grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
-                  {MENU_ICON(id) ? <img src={MENU_ICON(id)} alt="" className="px-icon h-9 w-9 transition group-hover:-translate-y-0.5" /> : <Icon className="h-6 w-6 text-gilt" />}
-                </span>
-                <span className="font-tome text-xs font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">{label}</span>
-                <span className="font-tome text-xs leading-none text-gilt/70">{key}</span>
-              </button>
+          <div className="hud-frame flex max-h-[70vh] max-w-[95vw] flex-wrap items-start justify-center gap-x-4 gap-y-2 overflow-y-auto">
+            {MENU_GROUPS.map((g, gi) => (
+              <section key={g.id} aria-labelledby={`menu-${g.id}`} className={gi > 0 ? 'sm:border-l sm:border-gilt/25 sm:pl-4' : ''}>
+                <h2 id={`menu-${g.id}`} className="mb-1 text-center font-tome text-xs uppercase tracking-widest text-gilt/80">{g.label}</h2>
+                <div className="flex flex-wrap justify-center gap-1">
+                  {MENU.filter((m) => m.group === g.id).map(({ id, label, key, icon: Icon }) => (
+                    <MenuSlot key={id} label={label} hotkey={key} badge={badges[id] ?? 0} badgeText={BADGE_TEXT[id]?.(badges[id] ?? 0)} onClick={() => { setPanel(id); setMenuOpen(false); }}>
+                      {MENU_ICON(id) ? <img src={MENU_ICON(id)} alt="" className="px-icon h-9 w-9 transition group-hover:-translate-y-0.5" /> : <Icon className="h-6 w-6 text-gilt" />}
+                    </MenuSlot>
+                  ))}
+                  {g.id === 'jogo' && (
+                    <>
+                      <MenuSlot label="Painel" note="Minhas missões e Meu PDI (continua com o mesmo herói)" onClick={() => navigate('/missions')}>
+                        <img src={MENU_ICON('missoes')} alt="" className="px-icon h-9 w-9 transition group-hover:-translate-y-0.5" />
+                      </MenuSlot>
+                      <MenuSlot label="Créditos" note="Arte e sons usados no jogo" onClick={() => { setPanel('creditos'); setMenuOpen(false); }}>
+                        <img src={MENU_ICON('creditos')} alt="" className="px-icon h-9 w-9 transition group-hover:-translate-y-0.5" />
+                      </MenuSlot>
+                      <MenuSlot label="Trocar herói" onClick={() => { logout(); navigate('/characters'); }}>
+                        <img src={MENU_ICON('trocar')} alt="" className="px-icon h-9 w-9 transition group-hover:-translate-y-0.5" />
+                      </MenuSlot>
+                      <MenuSlot label="Sair" note="Salva e desconecta" onClick={() => void exitGame()}>
+                        <PxIcon name="fechar" className="h-8 w-8" />
+                      </MenuSlot>
+                    </>
+                  )}
+                </div>
+              </section>
             ))}
-            <button onClick={() => navigate('/missions')} className="group flex w-[4.6rem] flex-col items-center gap-0.5 focus:outline-none" title="Painel: Minhas missões e Meu PDI (continua com o mesmo herói)">
-              <span className="px-slot grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
-                <img src={MENU_ICON('missoes')} alt="" className="px-icon h-9 w-9" />
-              </span>
-              <span className="font-tome text-xs font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">Painel</span>
-              <span className="font-tome text-xs leading-none text-gilt/70">PDI</span>
-            </button>
-            <button onClick={() => { logout(); navigate('/characters'); }} className="group flex w-[4.6rem] flex-col items-center gap-0.5 focus:outline-none" title="Trocar de herói">
-              <span className="px-slot grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
-                <img src={MENU_ICON('trocar')} alt="" className="px-icon h-9 w-9" />
-              </span>
-              <span className="font-tome text-xs font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">Trocar</span>
-              <span className="font-tome text-xs leading-none text-gilt/70">herói</span>
-            </button>
-            <button onClick={() => void exitGame()} className="group flex w-[4.6rem] flex-col items-center gap-0.5 focus:outline-none" title="Sair do jogo (salva e desconecta)">
-              <span className="px-slot grid h-14 w-14 place-items-center transition group-hover:brightness-125 group-focus-visible:ring-2 group-focus-visible:ring-gilt">
-                <PxIcon name="fechar" className="h-8 w-8" />
-              </span>
-              <span className="font-tome text-xs font-semibold leading-tight text-parchment [text-shadow:0_1px_0_#000]">Sair</span>
-              <span className="font-tome text-xs leading-none text-gilt/70">do jogo</span>
-            </button>
           </div>
         )}
         <button
           onClick={() => setMenuOpen((v) => !v)}
           aria-expanded={menuOpen}
           aria-label={menuOpen ? 'Fechar menu' : 'Abrir menu'}
-          className="px-slot grid h-16 w-16 place-items-center transition hover:brightness-125 focus:outline-none focus-visible:ring-4 focus-visible:ring-gilt/50"
+          aria-describedby={!menuOpen && waiting > 0 ? 'menu-avisos' : undefined}
+          title={`${menuOpen ? 'Fechar menu' : 'Abrir menu'} (Esc)`}
+          className={`${menuOpen ? 'px-slot px-slot-sel' : 'px-slot'} relative grid h-16 w-16 place-items-center transition hover:brightness-125 focus:outline-none focus-visible:ring-4 focus-visible:ring-gilt/50`}
         >
-          {menuOpen ? <PxIcon name="fechar" className="h-8 w-8" /> : <img src={MENU_ICON('menu')} alt="" className="px-icon h-10 w-10" />}
+          {/* Aberto ou fechado é o mesmo ícone (o X fica só para "Sair"); aberto, a moldura acende */}
+          <img src={MENU_ICON('menu')} alt="" className="px-icon h-10 w-10" />
+          {!menuOpen && waiting > 0 && <Badge n={waiting} />}
           <span className="sr-only">Menu</span>
+          {!menuOpen && waiting > 0 && <span id="menu-avisos" className="sr-only">{waiting} {waiting === 1 ? 'botão com aviso' : 'botões com aviso'} no menu</span>}
         </button>
       </nav>
 
@@ -765,6 +826,17 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: (dept
     return canEnterDungeon(table, saved, hero) ? saved : 1;
   });
   const chosen = dungeonLevel(table, depth);
+  const gold = useGame((s) => walletOf(s.wallets, characterId).gold);
+  const payDungeonEntry = useGame((s) => s.payDungeonEntry);
+  const [err, setErr] = useState<string | null>(null);
+  const cost = dungeonCost(table, depth);
+  const short = Math.max(0, cost - gold);
+  const enter = () => {
+    const e = payDungeonEntry(characterId, depth);
+    if (e) { setErr(e); return; }
+    if (cost > 0) sound.play('coin', { vol: 0.5 });
+    onHunt(depth);
+  };
   const today = new Date().toISOString().slice(0, 10);
   const used = progress?.huntDay.date === today ? progress.huntDay.points : 0;
   return (
@@ -793,7 +865,7 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: (dept
                 aria-checked={depth === n}
                 aria-pressed={depth === n}
                 disabled={!open}
-                onClick={() => { setDepth(n); localStorage.setItem(DEPTH_KEY, String(n)); sound.play('ui', { vol: 0.3 }); }}
+                onClick={() => { setDepth(n); setErr(null); localStorage.setItem(DEPTH_KEY, String(n)); sound.play('ui', { vol: 0.3 }); }}
                 className="px-btn flex items-center gap-1 px-3 py-1 text-sm"
                 title={open ? describeDungeon(l) : `Abre no nível ${l.minLevel} do herói`}
               >
@@ -805,10 +877,22 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: (dept
           })}
         </div>
         <p className="mt-1.5 text-sm text-parchment/80"><span className="font-tome text-gilt">Nível {depth}:</span> {describeDungeon(chosen)}.</p>
+        <p className="mt-1 flex items-center gap-1.5 text-sm text-parchment/80">
+          <PxIcon name="moeda" className="h-4 w-4" />
+          {cost > 0 ? <>Entrada: <span className="font-tome text-gilt">{cost.toLocaleString('pt-BR')} moedas</span> · você tem {gold.toLocaleString('pt-BR')}</> : 'Entrada de graça'}
+        </p>
       </section>
-      <button onClick={() => onHunt(depth)} className="flex items-center gap-2 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
-        <PxIcon name="lutar" className="h-5 w-5" /> Entrar no nível {depth}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          onClick={enter}
+          disabled={short > 0}
+          className="flex items-center gap-2 rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:brightness-100"
+        >
+          <PxIcon name="lutar" className="h-5 w-5" /> Entrar no nível {depth}{cost > 0 ? ` · ${cost.toLocaleString('pt-BR')} moedas` : ''}
+        </button>
+        {short > 0 && <p className="text-sm text-[#ff9f43]">Faltam {short.toLocaleString('pt-BR')} moedas. {table.some((_, i) => canEnterDungeon(table, i + 1, hero) && dungeonCost(table, i + 1) <= gold) ? 'Escolha um nível mais barato.' : 'Os monstros dos seus chamados na Torre também dão moedas.'}</p>}
+        {err && short === 0 && <p role="alert" className="text-sm text-[#ff9f43]">{err}</p>}
+      </div>
       <p className="text-xs text-parchment/55">A caça dá pontos de habilidade, não XP. XP vem dos seus chamados (Torre) e das missões validadas.</p>
     </div>
   );
@@ -824,6 +908,7 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
   const armory = stored ?? armoryOf({}, characterId);
   const equipped = equippedWeapon(character.classId, character.weapon);
   const rewards = pendingWeaponRewards(quests, characterId, armory.claimed);
+  const sorted = sortWeaponRewards(rewards, armory.rarity, CLASS_WEAPONS[character.classId]);
   const [msg, setMsg] = useState<string | null>(null);
   const kinds = CLASS_WEAPONS[character.classId];
   const [aba, setAba] = useState<'loja' | 'refinar'>('loja');
@@ -901,27 +986,29 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
       <GearSection characterId={characterId} onInventory={onInventory} />
       <section>
         <h3 className="font-tome text-sm font-bold uppercase tracking-widest text-gilt">Melhorias de missões validadas</h3>
-        {rewards.length === 0 ? (
-          <p className="mt-2 text-sm text-parchment/65">Nenhuma melhoria disponível. Missões médias e difíceis dão Rara; chefes e projetos difíceis dão Épica, quando o Mestre valida.</p>
-        ) : (
+        <p className="mt-1 text-sm text-parchment/65">
+          Cada missão ou chamado aprovado com 3 pontos ou mais vira uma melhoria de uso único: a arma escolhida passa a ser Rara (3 a 7 pontos) ou Épica (8 ou mais, ou chefe). Melhoria não soma: só vale numa arma que ainda é de raridade menor.
+        </p>
+        {rewards.length === 0 && <p className="mt-2 text-sm text-parchment/65">Nenhuma melhoria por enquanto.</p>}
+        {sorted.usable.length > 0 && (
           <ul className="mt-2 space-y-2">
-            {rewards.map((rw) => (
+            {sorted.usable.map((rw) => (
               <li key={rw.questId} className="px-card p-1">
                 <p className="text-sm">
                   <b style={{ color: RARITY_COLOR[rw.tier] }}>Melhoria {RARITY_LABEL[rw.tier]}</b> · <span className="text-parchment/75">{rw.title}</span>
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {kinds.map((wid) => {
-                    const ok = canUpgrade(armory.rarity[wid] ?? 'comum', rw.tier);
+                    const cur = armory.rarity[wid] ?? 'comum';
+                    const ok = canUpgrade(cur, rw.tier);
                     return (
                       <button
                         key={wid}
                         disabled={!ok}
                         onClick={() => setMsg(applyWeaponReward(characterId, rw.questId, wid) ? `${WEAPON_TYPES[wid].type} agora é ${RARITY_LABEL[rw.tier]}!` : 'Não foi possível aplicar.')}
-                        className="flex items-center gap-1.5 rounded border border-gilt/50 px-2 py-1 text-xs text-parchment hover:bg-white/10 disabled:opacity-35 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt"
-                        title={ok ? '' : 'Essa arma já é desta raridade ou melhor'}
+                        className="flex items-center gap-1.5 rounded border border-gilt/50 px-2 py-1 text-xs text-parchment hover:bg-white/10 disabled:opacity-45 focus:outline-none focus-visible:ring-2 focus-visible:ring-gilt"
                       >
-                        <WeaponIcon weapon={wid} size={20} /> {WEAPON_TYPES[wid].type}
+                        <WeaponIcon weapon={wid} size={20} /> {ok ? `${WEAPON_TYPES[wid].type} → ${RARITY_LABEL[rw.tier]}` : `${WEAPON_TYPES[wid].type} · já é ${RARITY_LABEL[cur]}`}
                       </button>
                     );
                   })}
@@ -930,6 +1017,24 @@ function SmithPanel({ characterId, onInventory }: { characterId: string; onInven
             ))}
           </ul>
         )}
+        {(['rara', 'epica'] as const).filter((t) => sorted.unused[t].length > 0).map((t) => {
+          const n = sorted.unused[t].length;
+          return (
+            <details key={t} className="px-card mt-2 p-1">
+              <summary className="cursor-pointer text-sm">
+                <b style={{ color: RARITY_COLOR[t] }}>{n} {n === 1 ? `melhoria ${RARITY_LABEL[t]}` : `melhorias ${t === 'rara' ? 'Raras' : 'Épicas'}`} sem uso</b>
+                <span className="block text-xs text-parchment/70">
+                  {t === 'rara'
+                    ? `Suas armas (${kinds.map((w) => WEAPON_TYPES[w].type).join(', ')}) já são Raras ou melhores. Só uma melhoria Épica ainda sobe elas.`
+                    : 'Suas armas já são Épicas: não há mais raridade para subir.'}
+                </span>
+              </summary>
+              <ul className="mt-1 space-y-0.5 pl-3 text-xs text-parchment/65">
+                {sorted.unused[t].map((rw) => <li key={rw.questId}>• {rw.title}</li>)}
+              </ul>
+            </details>
+          );
+        })}
       </section>
       <RespecSection characterId={characterId} />
       {msg && <p className="text-sm text-[#8affc1]" aria-live="polite">{msg}</p>}

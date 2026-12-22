@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CLASS_LIST } from './classes';
-import { CLASS_WEAPONS, FAVORITE_BONUS, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, weaponRewardOf, weaponStats } from './weapons';
+import { CLASS_WEAPONS, FAVORITE_BONUS, WEAPON_TYPES, canUpgrade, equippedWeapon, pendingWeaponRewards, sortWeaponRewards, weaponRewardOf, weaponStats } from './weapons';
 import { createArena, IDLE_INPUT, step } from './arena';
 import { monsterFromQuest } from './monsters';
 import { powersOf } from './powers';
@@ -74,5 +74,30 @@ describe('armas', () => {
     };
     expect(shoot('arqueiro_nuvem', 'arco_longo').pierce).toBe(true);
     expect(shoot('arquimago', 'livro').bounce).toBe(1);
+  });
+});
+
+describe('melhorias do Ferreiro: as que servem e as sem uso', () => {
+  const rara = (id: string) => ({ questId: id, title: 'Avulso Complexo', tier: 'rara' as const });
+  const epica = (id: string) => ({ questId: id, title: 'Chefe', tier: 'epica' as const });
+  const kinds = CLASS_WEAPONS.arquimago;
+
+  it('armas já Raras: as Raras ficam sem uso, a Épica ainda serve', () => {
+    const r = sortWeaponRewards([rara('a'), rara('b'), epica('c')], { livro: 'rara', cajado: 'rara' }, kinds);
+    expect(r.usable.map((x) => x.questId)).toEqual(['c']);
+    expect(r.unused.rara.map((x) => x.questId)).toEqual(['a', 'b']);
+    expect(r.unused.epica).toEqual([]);
+  });
+
+  it('basta uma arma ainda Comum para a melhoria Rara servir', () => {
+    const r = sortWeaponRewards([rara('a')], { livro: 'epica' }, kinds);
+    expect(r.usable).toHaveLength(1);
+  });
+
+  it('armas Épicas: nenhuma melhoria serve', () => {
+    const r = sortWeaponRewards([rara('a'), epica('b')], { livro: 'epica', cajado: 'epica' }, kinds);
+    expect(r.usable).toEqual([]);
+    expect(r.unused.rara).toHaveLength(1);
+    expect(r.unused.epica).toHaveLength(1);
   });
 });

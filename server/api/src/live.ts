@@ -35,7 +35,7 @@ export class LiveHub {
   private pinger: NodeJS.Timeout;
   readonly raids: RaidManager;
 
-  /** `prodOnly` (T148): só o jogo de produção entra na vila ao vivo e na raid (o teste não dá golpe que vira XP). */
+  /** `prodOnly` (T150): só o jogo de produção entra na vila ao vivo e na raid (o teste não dá golpe que vira XP). */
   constructor(private db: Db, private auth: AuthVerifier, readonly version: string, private opts: { prodOnly?: boolean } = {}) {
     this.raids = new RaidManager(db, {
       sendTo: (id, msg) => { const p = this.peers.get(id); if (p) this.send(p.socket, msg); },

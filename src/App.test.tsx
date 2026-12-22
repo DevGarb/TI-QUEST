@@ -88,6 +88,18 @@ describe('jornada principal (Fase 1)', () => {
     expect(panel).toHaveTextContent('CC-BY-SA');
   });
 
+  it('o menu da vila separa Herói, Vila e Jogo e avisa os pontos para gastar', async () => {
+    useGame.getState().loginAsPlayer('char_felipe');
+    renderAt('/mundo');
+    await screen.findByTestId('game-canvas');
+    // Fechado, o botão do menu já diz que tem algo esperando
+    expect(screen.getByRole('button', { name: 'Abrir menu' })).toHaveAccessibleDescription(/com aviso no menu/);
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir menu' }));
+    for (const g of ['Herói', 'Vila', 'Jogo']) expect(screen.getByRole('heading', { name: g })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Atributos — \d+ pontos para distribuir \(tecla T\)$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ficha (tecla C)' })).toBeInTheDocument();
+  });
+
   it('árvore de skills no mundo: aprende a raiz e libera o próximo nó', async () => {
     useGame.getState().loginAsPlayer('char_danilo');
     renderAt('/mundo');

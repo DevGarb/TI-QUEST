@@ -5,7 +5,7 @@ import pkg from './package.json';
 declare const process: { env: Record<string, string | undefined> };
 
 export default defineConfig(({ mode }) => {
-  // T148: versão de teste (9.999 moedas, botões de raridade) nunca pode falar com o servidor de verdade.
+  // T150: versão de teste (9.999 moedas, botões de raridade) nunca pode falar com o servidor de verdade.
   if ((mode === 'teste' || process.env.VITE_MODO_TESTE === '1') && process.env.VITE_SERVER === '1') {
     throw new Error('Modo de teste com VITE_SERVER=1 é proibido: o teste gravaria no banco de produção. Use o servidor de homologação.');
   }

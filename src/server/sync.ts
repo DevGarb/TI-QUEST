@@ -120,7 +120,7 @@ const MIRRORS: Record<string, Mirror> = {
   addHuntPoints: ((c: string, points: number, progress: number, _d: string, attrPoints = 0, attrProgress = 0) =>
     api<{ awarded: number; attrTotal?: number }>('/api/hunt', { body: { points, progress, attrPoints, attrProgress: Math.min(1, Math.max(0, attrProgress)) } })
       .then((r) => {
-        // T148: o servidor é quem conta. Se ele aceitou menos (limite por tempo), o jogo acerta na hora, em vez de
+        // T150: o servidor é quem conta. Se ele aceitou menos (limite por tempo), o jogo acerta na hora, em vez de
         // mostrar pontos que o save depois corta.
         useGame.setState((s) => {
           const pr = s.progress[c];

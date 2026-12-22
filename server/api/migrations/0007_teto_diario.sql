@@ -1,5 +1,5 @@
 -- ============================================================================
--- TI QUEST — teto diário de valor no save (T148): além do crédito por minuto, um limite de ganho por dia, para um
+-- TI QUEST — teto diário de valor no save (T150): além do crédito por minuto, um limite de ganho por dia, para um
 -- jogo que insiste em salvar valor a mais não ir passando aos poucos ao longo dos dias.
 -- ============================================================================
 set search_path = tiquest;

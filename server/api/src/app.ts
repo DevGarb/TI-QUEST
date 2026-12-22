@@ -70,7 +70,7 @@ export async function buildApp(deps: Deps) {
     bodyLimit: 512 * 1024,
   });
 
-  // T148: produção só fala com o jogo de produção. Origem local (localhost) é ignorada e o que não vem do build da
+  // T150: produção só fala com o jogo de produção. Origem local (localhost) é ignorada e o que não vem do build da
   // VPS não grava (o teste não pode virar dado real).
   const prodOnly = (config.PROD_CLIENTS_ONLY ?? (config.NODE_ENV === 'production' ? 'true' : 'false')) === 'true';
   const origins = config.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
