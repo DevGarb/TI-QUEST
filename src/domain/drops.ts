@@ -20,3 +20,13 @@ export const DROPS = {
   /** Chamado já coletado no dia. */
   repeatGold: 5,
 } as const;
+
+/** Média de moedas que cada monstro da caça deixa no nível da Masmorra (`reward`), com o arredondamento do motor. */
+export function huntGold(reward = 1): { common: number; elite: number } {
+  const avg = ({ goldMin, goldMax }: { goldMin: number; goldMax: number }) => {
+    let sum = 0;
+    for (let g = goldMin; g <= goldMax; g++) sum += Math.round(g * reward);
+    return sum / (goldMax - goldMin + 1);
+  };
+  return { common: avg(DROPS.common), elite: avg(DROPS.elite) };
+}
