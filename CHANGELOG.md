@@ -4,6 +4,11 @@ A versão aparece no canto inferior esquerdo da vila e na tela de entrada (`v1.0
 (`release`). Cada PR sobe a versão no `package.json` com `npm run versao -- patch` (correção) ou `-- minor` (novidade)
 e acrescenta uma linha aqui. `major` só quando o Mestre combinar (mudança grande de regra ou de temporada).
 
+## 1.6.0 — 2026-12-24
+Masmorra (T151): "Caçar de novo" cobra a entrada do nível, como na porta (antes repetia de graça), mostra o preço e trava
+quando faltam moedas. A entrada mostra quantas moedas cada monstro deixa e com quantos comuns ela se paga. Na luta, os
+quadrinhos das poções escurecem durante a espera de 1 segundo entre uma e outra.
+
 ## 1.5.0 — 2026-12-22
 Teste nunca grava na produção (T150): o build recusa juntar modo de teste e servidor; o jogo diz à API se é de
 produção, e o servidor de produção recusa gravar (e recusa a vila ao vivo) o que vier de teste ou de desenvolvimento;

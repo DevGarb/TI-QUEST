@@ -41,6 +41,7 @@ import WeaponIcon from '../components/WeaponIcon';
 import ItemIcon from '../components/ItemIcon';
 import RefineSection from './RefinePanel';
 import { canEnterDungeon, describeDungeon, dungeonCost, dungeonLevel } from '../domain/dungeon';
+import { huntGold } from '../domain/drops';
 import GearSection from './GearPanel';
 import InventoryPanel from './InventoryPanel';
 import SoundToggle from '../components/SoundToggle';
@@ -830,6 +831,8 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: (dept
   const payDungeonEntry = useGame((s) => s.payDungeonEntry);
   const [err, setErr] = useState<string | null>(null);
   const cost = dungeonCost(table, depth);
+  const pays = huntGold(chosen.reward);
+  const coins = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
   const short = Math.max(0, cost - gold);
   const enter = () => {
     const e = payDungeonEntry(characterId, depth);
@@ -880,6 +883,10 @@ function HuntPanel({ characterId, onHunt }: { characterId: string; onHunt: (dept
         <p className="mt-1 flex items-center gap-1.5 text-sm text-parchment/80">
           <PxIcon name="moeda" className="h-4 w-4" />
           {cost > 0 ? <>Entrada: <span className="font-tome text-gilt">{cost.toLocaleString('pt-BR')} moedas</span> · você tem {gold.toLocaleString('pt-BR')}</> : 'Entrada de graça'}
+        </p>
+        <p className="mt-1 text-sm text-parchment/80">
+          Moedas: comum <span className="font-tome text-gilt">~{coins(pays.common)}</span> · elite <span className="font-tome text-gilt">~{coins(pays.elite)}</span>
+          {cost > 0 && <> · a entrada se paga com ~{Math.ceil(cost / pays.common).toLocaleString('pt-BR')} comuns</>}
         </p>
       </section>
       <div className="flex flex-wrap items-center gap-3">

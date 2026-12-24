@@ -9,7 +9,7 @@ import SoundToggle from '../components/SoundToggle';
 import InventoryPanel from './InventoryPanel';
 import { gearExtra } from '../domain/gear';
 import { refineLevel, refineWeaponPct } from '../domain/refine';
-import { dungeonLevel } from '../domain/dungeon';
+import { dungeonCost, dungeonLevel } from '../domain/dungeon';
 import { CLASSES } from '../domain/classes';
 import { CLASS_LOOK, type Appearance } from '../domain/appearance';
 import { lookOf } from '../store/lookOf';
@@ -46,7 +46,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 type Hud = {
   hp: number; maxHp: number; mana: number; maxMana: number; shield: number; stamina: number; maxStamina: number; tiredAt: number;
-  cds: Record<string, number>; items: Record<ItemId, number>; gold: number;
+  cds: Record<string, number>; itemCd: number; items: Record<ItemId, number>; gold: number;
   bossHp: number; bossMax: number; t: number;
   hunt?: { earned: number; capLeft: number; progress: number; attr: number; attrCapLeft: number; attrProgress: number; kills: number; elites: number; tickets: number };
 };
@@ -61,7 +61,7 @@ const hudOf = (s: ArenaState): Hud => {
   return {
     hp: Math.ceil(s.hero.hp), maxHp: s.hero.maxHp, mana: Math.floor(s.hero.mana), maxMana: s.hero.maxMana,
     stamina: Math.floor(s.hero.stamina), maxStamina: s.hero.maxStamina, tiredAt: tiredAt.t,
-    shield: s.hero.shieldUntil > s.t ? Math.round(s.hero.shield) : 0, cds, items: { ...s.hero.items }, gold: s.loot.gold,
+    shield: s.hero.shieldUntil > s.t ? Math.round(s.hero.shield) : 0, cds, itemCd: Math.max(0, s.hero.itemCd - s.t), items: { ...s.hero.items }, gold: s.loot.gold,
     bossHp: boss ? Math.ceil(boss.hp) : 0, bossMax: boss?.maxHp ?? 1, t: s.t,
     hunt: s.hunt ? { earned: s.hunt.earned, capLeft: s.hunt.capLeft, progress: s.hunt.progress, attr: s.hunt.attrEarned, attrCapLeft: s.hunt.attrCapLeft, attrProgress: s.hunt.attrProgress, kills: s.hunt.kills.common, elites: s.hunt.kills.elite, tickets: s.hunt.kills.ticket } : undefined,
   };
@@ -125,6 +125,19 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
   const claimDailyReward = useGame((s) => s.claimDailyReward);
 
   const hunting = quest === null;
+  // Masmorra: cada caçada paga a entrada, inclusive "Caçar de novo" (Campo dos Chamados, raid e Torre são de graça)
+  const payDungeonEntry = useGame((s) => s.payDungeonEntry);
+  const again = hunting && !field && !raid ? dungeonCost(dungeonTable, depth) : 0;
+  const short = Math.max(0, again - wallet.gold);
+  const [entryErr, setEntryErr] = useState<string | null>(null);
+  const playAgain = () => {
+    const err = hunting && !field && !raid ? payDungeonEntry(character.id, depth) : null;
+    setEntryErr(err);
+    if (err) return;
+    if (again > 0) sound.play('coin', { vol: 0.5 });
+    setRound((r) => r + 1);
+    setPaused(false);
+  };
   const ledger = useGame((s) => s.ledger);
   const battles = useGame((s) => s.battles);
   const claimTicketXp = useGame((s) => s.claimTicketXp);
@@ -1079,11 +1092,15 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
             key={it.id}
             onClick={() => drinkBtn(it.id)}
             disabled={!hud || hud.items[it.id] <= 0}
-            className="px-slot relative flex h-11 w-11 items-center justify-center disabled:opacity-40 sm:h-12 sm:w-12"
+            className="px-slot relative flex h-11 w-11 items-center justify-center overflow-hidden disabled:opacity-40 sm:h-12 sm:w-12"
             title={`${it.name}: ${it.effect} (tecla ${it.key})`}
             aria-label={`${it.name}, ${hud?.items[it.id] ?? 0} na bolsa`}
           >
             <ItemIcon item={it.id} size={28} />
+            {/* Espera entre uma poção e outra: vale para as três, igual à recarga dos poderes */}
+            {!!hud && hud.itemCd > 0 && hud.items[it.id] > 0 && (
+              <span aria-hidden className="absolute inset-x-0 bottom-0 bg-black/60 transition-[height] duration-100 ease-linear" style={{ height: `${(hud.itemCd / RULES.itemCooldown) * 100}%` }} />
+            )}
             <span className="absolute bottom-0 right-1 font-tome text-xs font-bold text-parchment">{hud?.items[it.id] ?? 0}</span>
             {!TOUCH && <span className="absolute left-1 top-0 font-tome text-xs text-parchment/50">{it.key}</span>}
           </button>
@@ -1244,10 +1261,12 @@ export default function ArenaScreen({ quest, tickets = [], field = false, raid =
                       ? `Tente de novo: a cada derrota o monstro volta 25% mais fraco (até a metade da vida). O XP de +${xpValue} continua esperando você.`
                       : 'Treino: sem XP.'}
           </p>
-          <div className="mt-4 flex justify-center gap-2">
+          {short > 0 && <p className="mt-3 text-sm text-[#ff9f43]">Faltam {short.toLocaleString('pt-BR')} moedas para caçar de novo no nível {depth}.</p>}
+          {entryErr && short === 0 && <p role="alert" className="mt-3 text-sm text-[#ff9f43]">{entryErr}</p>}
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
 {!raid && !(field && result.res === 'WON') && (
-            <button onClick={() => { setRound((r) => r + 1); setPaused(false); }} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10">
-              <PxIcon name="lutar" className="h-4 w-4" /> {hunting ? 'Caçar de novo' : 'Lutar de novo'}
+            <button onClick={playAgain} disabled={short > 0} className="flex items-center gap-1 rounded border border-gilt/60 px-4 py-1.5 font-tome text-sm text-gilt hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent">
+              <PxIcon name="lutar" className="h-4 w-4" /> {hunting ? 'Caçar de novo' : 'Lutar de novo'}{again > 0 ? ` · ${again.toLocaleString('pt-BR')} moedas` : ''}
             </button>
             )}
             <button onClick={() => onExit(result.res)} autoFocus className="rounded border-2 border-gilt bg-gradient-to-b from-[#5a2615] to-[#2c0f07] px-4 py-1.5 font-tome text-sm text-gilt hover:brightness-125">
